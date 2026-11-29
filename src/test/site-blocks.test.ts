@@ -681,3 +681,40 @@ describe("dividers and more animations", () => {
     expect(parseSiteDesign({ animate: "spin", animSpeed: "warp" })).toBeUndefined();
   });
 });
+
+describe("background art", () => {
+  it("parses the kind, up to three hex colours and the speed", async () => {
+    const { parseBlockLayout } = await import("@/server/services/dfy/site-blocks");
+    expect(parseBlockLayout({ art: { kind: "blobs", colors: ["#0F172A", "red", "#38bdf8", "#111111", "#222222"], speed: "slow" } }, "text")).toEqual({
+      art: { kind: "blobs", colors: ["#0f172a", "#38bdf8", "#111111"], speed: "slow" },
+    });
+    expect(parseBlockLayout({ art: { kind: "particles", colors: "nope", speed: "warp" } }, "text")).toEqual({ art: { kind: "particles" } });
+    expect(parseBlockLayout({ art: { kind: "<script>" } }, "text")).toBeUndefined();
+  });
+
+  it("draws the art layer in place of a photo, with a pause button, its styles and script only when used", () => {
+    const html = renderSitePage(
+      content([
+        { id: "night", type: "cta", heading: "Night", layout: { bgImage: "https://img.example/x.jpg", art: { kind: "particles", colors: ["#0f172a", "#38bdf8"], speed: "fast" } } },
+        { id: "site", type: "text", body: "Site colours", layout: { art: { kind: "waves" } } },
+        { id: "cream", type: "text", body: "Cream", layout: { art: { kind: "grain", colors: ["#fef3c7"] } } },
+      ]),
+      opts,
+    );
+    const night = /<section[^>]*id="b-night"[^>]*>[\s\S]*?<div class="wrap">/.exec(html)?.[0] ?? "";
+    expect(night).toContain("has-art");
+    expect(night).toContain("ink-light");
+    expect(night).not.toContain("blk-bg");
+    expect(night).toContain('<div class="blk-art art-particles" aria-hidden="true" style="--c1:#0f172a;--c2:#38bdf8;--c3:color-mix(in srgb,var(--c1) 55%,#ffffff);--art-k:0.55"><canvas></canvas></div>');
+    expect(night).toContain('<button type="button" class="art-pause" aria-pressed="false" aria-label="Pause the background animation"></button>');
+    expect(/<section[^>]*id="b-site"/.exec(html)?.[0]).toContain("ink-brand");
+    expect(/<section[^>]*id="b-cream"/.exec(html)?.[0]).toContain("ink-dark");
+    expect(html).toContain("--c1:var(--p);--c2:var(--a)");
+    expect(html).toContain(".art-waves>i{");
+    expect(html).toContain("prefers-reduced-motion:reduce){.blk-art");
+    expect(html).toContain('querySelectorAll(".has-art")');
+    const plain = renderSitePage(content([{ id: "calm", type: "text", body: "Calm" }]), opts);
+    expect(plain).not.toContain(".art-waves");
+    expect(plain).not.toContain(".has-art");
+  });
+});
