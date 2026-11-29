@@ -17,7 +17,10 @@ export function BuilderPreview({
   device,
   selectedId,
   onSelect,
+  fill = false,
 }: {
+  /** Phone layout: the page fills the space, no frame around it. */
+  fill?: boolean;
   html: string | null;
   loading: boolean;
   device: PreviewDevice;
@@ -58,15 +61,15 @@ export function BuilderPreview({
   useEffect(() => setReady(false), [html]);
 
   return (
-    <div className="relative flex h-full justify-center overflow-hidden bg-muted/40 p-3">
+    <div className={fill ? "relative h-full overflow-hidden" : "relative flex h-full justify-center overflow-hidden bg-muted/40 p-3"}>
       {html ? (
         <iframe
           ref={frame}
           title="Page preview"
           sandbox="allow-scripts"
           srcDoc={withPreviewScript(html)}
-          className="h-full rounded-lg border border-border bg-white shadow-sm transition-[width] duration-200"
-          style={{ width: WIDTH[device], maxWidth: "100%" }}
+          className={fill ? "block h-full w-full bg-white" : "h-full rounded-lg border border-border bg-white shadow-sm transition-[width] duration-200"}
+          style={fill ? undefined : { width: WIDTH[device], maxWidth: "100%" }}
         />
       ) : null}
       {loading ? (

@@ -195,10 +195,10 @@ export function WebsiteSitePanel({ orgId, companyId }: { orgId: string; companyI
         {site.status !== "published" && <p className={hintCls}>This link shows a "not available" page until you publish.</p>}
         <div className="flex flex-wrap gap-2">
           {canManage && (
-            // The drag-and-drop builder (docs/site-builder.md): computers and tablets only for now.
+            // The drag-and-drop builder (docs/site-builder.md); phones get its one-column layout.
             <Link
               to={`/website/builder?company=${encodeURIComponent(companyId)}`}
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90"
             >
               <LayoutTemplate className="w-3.5 h-3.5" /> Edit in the builder
             </Link>

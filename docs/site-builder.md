@@ -13,7 +13,7 @@ Delivery, one PR at a time:
 3. **Pages and menu**: the owner's own pages built from the same blocks, plus a top menu
    (see "Pages and menu" below).
 
-Phones keep the simple Settings → Your website editing until a touch version follows.
+On phones the same builder switches to a one-column layout (see "On phones").
 
 ## Blocks
 
@@ -76,8 +76,8 @@ Only the home page has blocks for now; service and town pages are unchanged.
 
 ## The editor (`/website/builder`)
 
-Settings → Your website → **Edit in the builder** (owners and admins, on screens 900 px and
-wider; the button is hidden on phones, and the page itself says to use a computer or tablet).
+Settings → Your website → **Edit in the builder** (owners and admins). 900 px and wider gets the
+three-panel layout below; narrower screens get the phone layout ("On phones").
 `?company=` picks the business, the same rule as Settings.
 
 ```
@@ -112,6 +112,20 @@ wider; the button is hidden on phones, and the page itself says to use a compute
   at once. Blocks with nothing to show yet are listed first ("they'll be removed"). After a save
   the editor shows what the server stored. Leaving with unsaved changes asks first, and the
   browser warns on close or reload.
+
+### On phones
+
+Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:
+
+- Top bar: back, name and status, undo/redo, **Publish** (or Save).
+- A row with the page picker (Home, each page, "+ Add a page"), Page settings (on a page),
+  Menu, and a **Blocks / Preview** switch.
+- **Blocks**: the list with bigger touch targets, the eye always shown, and up/down arrows on
+  every row. Dragging the handle starts after a short press (150 ms) so swiping still scrolls.
+  **Add block** at the bottom opens the block types in a bottom sheet.
+- **Preview**: the page full-width; tapping a block opens its editor.
+- The block editor, Page settings and Menu open as a sheet from the bottom (92% of the screen),
+  with inputs at 16 px so phones don't zoom in on focus.
 
 ## Pages and menu
 
