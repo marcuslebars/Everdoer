@@ -23,7 +23,7 @@ import { useCompanies } from "@/lib/api-hooks";
 import { useOrg } from "@/lib/org-context";
 import { useSettingsCompany } from "@/lib/settings-company";
 import { fetchBuilderPreview, uploadBlockImage, useSaveSiteEdits, useSite, type BuilderDraft, type SiteView } from "@/lib/site-api";
-import { SITE_BLOCK_LIMITS, type CustomBlockType, type CustomSiteBlock, type SiteBlock, type SiteCustomPage } from "@/lib/site-blocks";
+import { SITE_BLOCK_LIMITS, type BlockLayout, type CustomBlockType, type CustomSiteBlock, type SiteBlock, type SiteCustomPage } from "@/lib/site-blocks";
 import {
   applyTextEdit,
   createBlock,
@@ -31,6 +31,7 @@ import {
   duplicateBlock,
   incompleteBlocks,
   insertBlock,
+  mergeLayout,
   moveBlock,
   pushHistory,
   redo,
@@ -212,6 +213,18 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
       });
     },
     [site, pageId],
+  );
+  /** A block's handles were dragged on the page: height (0 = fit the content) or width. */
+  const onLayout = useCallback(
+    (id: string, patch: { minHeight?: number; width?: string }) => {
+      const block = blocks.find((b) => b.id === id);
+      if (!block) return;
+      const next: Partial<BlockLayout> = {};
+      if (patch.minHeight !== undefined) next.minHeight = patch.minHeight || undefined;
+      if (patch.width !== undefined) next.width = patch.width === "normal" ? undefined : (patch.width as BlockLayout["width"]);
+      changeBlocks(blocks.map((b) => (b.id === id ? ({ ...b, layout: mergeLayout(b.layout, next) } as SiteBlock) : b)));
+    },
+    [blocks, changeBlocks],
   );
   const onTextStart = useCallback(() => {
     typingOnPage.current = true;
@@ -512,7 +525,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {!page || page.showQuote ? fixedRow("Quote form (always last)") : null}
             </div>
           ) : (
-            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={selectedId} onSelect={onSelect} onText={onText} onTextStart={onTextStart} onTextDone={onTextDone} />
+            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} />
           )}
         </main>
 
@@ -641,7 +654,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
         {/* Preview */}
         <main className="min-w-0 flex-1">
-          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={selectedId} onSelect={onSelect} onText={onText} onTextStart={onTextStart} onTextDone={onTextDone} />
+          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} />
         </main>
 
         {/* Inspector */}

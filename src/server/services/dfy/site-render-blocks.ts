@@ -1,4 +1,4 @@
-import type { BlockImage, BlockLink, CustomSiteBlock, SocialNetwork } from "./site-blocks";
+import type { BlockImage, BlockLayout, BlockLink, CustomSiteBlock, SocialNetwork } from "./site-blocks";
 import type { SiteFacts } from "./site-content";
 import { editAttr, esc, safeHref } from "./site-render";
 
@@ -101,6 +101,11 @@ export const EMBED_SANDBOX = "allow-scripts allow-forms allow-popups allow-popup
 
 export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContext): string {
   if (block.hidden) return "";
+  const html = renderBlockBody(block, ctx);
+  return html ? applyLayout(html, block.layout) : "";
+}
+
+function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): string {
   const id = `b-${block.id}`;
   const t = (field: string) => `block.${block.id}.${field}`;
   const h2 = (heading: string) => (heading ? `<h2 id="${id}-title"${editAttr(ctx, t("heading"))}>${esc(heading)}</h2>` : "");
@@ -173,6 +178,59 @@ export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContex
   }
 }
 
+// ── Sizing and layout ───────────────────────────────────────────────────────
+
+function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * ch((n >> 16) & 255) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+}
+
+/** An https URL safe inside CSS url('…') within an HTML attribute: quotes, brackets and spaces percent-encoded. */
+export function cssUrl(url: string): string | null {
+  if (!safeHref(url)) return null;
+  const encoded = new URL(url).toString().replace(/['"()\\\s<>]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+  return esc(encoded);
+}
+
+/**
+ * A block's layout (width, alignment, spacing, height, background colour or photo, text colour,
+ * columns, image share) put on its <section>: classes, an inline style built only from numbers,
+ * a checked hex colour and a percent-encoded https URL, and the photo layer first inside.
+ */
+export function applyLayout(html: string, layout: BlockLayout | undefined): string {
+  if (!layout) return html;
+  const cls: string[] = ["lay"];
+  const style: string[] = [];
+  if (layout.width && layout.width !== "normal") cls.push(`w-${layout.width}`);
+  if (layout.align === "center") cls.push("al-center");
+  if (typeof layout.space === "number") style.push(`padding-top:${layout.space}px`, `padding-bottom:${layout.space}px`);
+  if (layout.minHeight) {
+    cls.push("has-minh");
+    style.push(`min-height:${layout.minHeight}px`);
+  }
+  const color = layout.bgColor && /^#[0-9a-f]{6}$/i.test(layout.bgColor) ? layout.bgColor : null;
+  const photo = layout.bgImage ? cssUrl(layout.bgImage) : null;
+  if (color) style.push(`background-color:${color}`);
+  if (color || photo) cls.push("has-bg");
+  const ink = layout.ink && layout.ink !== "auto" ? layout.ink : photo ? "light" : color ? (luminance(color) < 0.4 ? "light" : "dark") : null;
+  if (ink) cls.push(`ink-${ink}`);
+  if (layout.columns) cls.push(`cols-${Math.round(layout.columns)}`);
+  if (typeof layout.split === "number") {
+    cls.push("has-split");
+    style.push(`--split:${Math.round(layout.split)}%`);
+  }
+  const dim = Math.min(85, Math.max(0, Math.round(layout.bgDim ?? 40))) / 100;
+  const bg = photo ? `<div class="blk-bg" aria-hidden="true" style="background-image:url('${photo}')"><span style="opacity:${dim}"></span></div>` : "";
+  return html.replace(/^<section([^>]*?) class="([^"]*)"([^>]*)>/, (_m, before: string, classes: string, after: string) => {
+    const styleAttr = style.length ? ` style="${style.join(";")}"` : "";
+    return `<section${before} class="${classes} ${cls.join(" ")}"${after.replace(/ style="[^"]*"/, "")}${styleAttr}>${bg}`;
+  });
+}
+
 /** Block styles, shared by every look (looks restyle `.section`, `.btn` and headings around them). */
 export const BLOCK_CSS = `
 .blk.tone-tinted{background:var(--p-soft)}
@@ -205,6 +263,29 @@ export const BLOCK_CSS = `
 .blk-social a{display:inline-block;padding:6px 14px;border:1px solid currentColor;border-radius:999px;text-decoration:none;font-size:15px}
 .blk-map{position:relative;min-height:300px;border-radius:12px;overflow:hidden;background:var(--rule)}
 .blk-embed{display:block;width:100%;border:0;background:transparent}
+.lay{position:relative}
+.blk-bg{position:absolute;inset:0;background-size:cover;background-position:center;z-index:0}
+.blk-bg span{position:absolute;inset:0;background:#000}
+.lay>.wrap{position:relative;z-index:1}
+.has-minh{display:flex;flex-direction:column;justify-content:center}
+.has-minh>.wrap{width:100%}
+.w-narrow>.wrap{max-width:760px}
+.w-wide>.wrap{max-width:1360px}
+.w-full>.wrap{max-width:none}
+.al-center{text-align:center}
+.al-center .section-head{justify-content:center}
+.al-center .blk-body,.al-center .about-copy p{margin-inline:auto}
+.al-center .blk-buttons,.al-center .blk-social{justify-content:center}
+.al-center .blk-split .blk-copy{justify-items:center}
+.al-center .blk-contact li{justify-content:center}
+.has-bg+.flow{padding-top:56px}
+.ink-light{color:#fff}
+.ink-light h2,.ink-light h3,.ink-light a:not(.btn){color:inherit}
+.ink-light .section-head p,.ink-light .blk-caption,.ink-light .rate p{color:rgba(255,255,255,.82)}
+.ink-dark{color:var(--ink)}
+.ink-dark h2,.ink-dark h3{color:var(--ink)}
+.cols-1 .blk-quotes{grid-template-columns:1fr;max-width:760px;margin-inline:auto}
+.cols-2 .blk-gallery,.cols-3 .blk-gallery,.cols-4 .blk-gallery,.cols-5 .blk-gallery,.cols-6 .blk-gallery{grid-template-columns:repeat(2,1fr)}
 .menu ul{list-style:none;margin:0;padding:0;display:flex;gap:4px 20px;flex-wrap:wrap}
 .menu a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px;padding:6px 0;display:inline-block;border-bottom:2px solid transparent}
 .menu a:hover,.menu a[aria-current="page"]{border-bottom-color:var(--a)}
@@ -220,5 +301,15 @@ export const BLOCK_CSS = `
   .blk-split.no-image{grid-template-columns:1fr}
   .blk-split.img-right .blk-figure{order:2}
   .blk.tone-tinted,.blk.tone-brand,.blk.tone-tinted+.flow,.blk.tone-brand+.flow{padding-top:80px}
+  .has-bg+.flow{padding-top:80px}
+  .cols-3 .blk-gallery{grid-template-columns:repeat(3,1fr)}
+  .cols-4 .blk-gallery{grid-template-columns:repeat(4,1fr)}
+  .cols-5 .blk-gallery{grid-template-columns:repeat(5,1fr)}
+  .cols-6 .blk-gallery{grid-template-columns:repeat(6,1fr)}
+  .cols-2 .blk-quotes{grid-template-columns:repeat(2,1fr)}
+  .cols-3 .blk-quotes{grid-template-columns:repeat(3,1fr)}
+  .has-split .blk-split.img-left{grid-template-columns:var(--split) 1fr}
+  .has-split .blk-split.img-right,.has-split.blk--contact .blk-split{grid-template-columns:1fr var(--split)}
+  .has-split .blk-split.no-image{grid-template-columns:1fr}
 }
 `;

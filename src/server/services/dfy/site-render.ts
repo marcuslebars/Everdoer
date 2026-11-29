@@ -14,7 +14,7 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
-import { BLOCK_CSS, blockHref, renderCustomBlock, type BlockRenderContext } from "./site-render-blocks";
+import { applyLayout, BLOCK_CSS, blockHref, renderCustomBlock, type BlockRenderContext } from "./site-render-blocks";
 import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
@@ -843,7 +843,7 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
   const middle = siteBlocks(content).map((block) => {
     if (block.type !== "section") return renderCustomBlock(block, blockCtx);
     if (block.hidden) return "";
-    const html = byId[block.section];
+    const html = applyLayout(byId[block.section], block.layout);
     return html && opts.editor ? html.replace(/^<section /, `<section data-block="${esc(block.id)}" `) : html;
   });
   return documentHtml(content, opts, theme, look, homeMeta(content, opts), [hero, ...middle, quoteForm(content, opts)], { topLinks, home: true });
