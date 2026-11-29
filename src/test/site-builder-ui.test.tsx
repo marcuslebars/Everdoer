@@ -52,7 +52,7 @@ function view(blocks: SiteBlock[] = sections, over: Partial<NonNullable<SiteView
     domainsEnabled: false,
     style: { theme: "auto", color: null },
     autoTheme: "bold",
-    site: { slug: "northshore", status: "published", url: "https://pages.example/northshore", blocks, blocksCustomised: false, ...over } as NonNullable<SiteView["site"]>,
+    site: { slug: "northshore", status: "published", url: "https://pages.example/northshore", blocks, blocksCustomised: false, customPages: [], menu: null, ...over } as NonNullable<SiteView["site"]>,
   };
 }
 
@@ -68,7 +68,9 @@ beforeEach(() => {
   vi.useRealTimers();
   Object.defineProperty(window, "innerWidth", { value: 1400, configurable: true, writable: true });
   siteView = view();
-  save.mockReset().mockImplementation(async ({ blocks }: { blocks: SiteBlock[] }) => view(blocks));
+  save.mockReset().mockImplementation(async ({ blocks, customPages, menu }: { blocks: SiteBlock[]; customPages: unknown[]; menu: unknown }) =>
+    view(blocks, { customPages: (customPages as Array<Record<string, unknown>>).map((p) => ({ ...p, livePath: p.hidden ? null : p.path })) as never, menu: menu as never }),
+  );
   preview.mockReset().mockResolvedValue("<!doctype html><html><body><main>page</main></body></html>");
   upload.mockReset().mockResolvedValue("https://cdn.example/new.jpg");
 });
@@ -126,7 +128,7 @@ describe("the screen", () => {
     renderPage();
     expect(screen.getByText("Services and prices")).toBeInTheDocument();
     expect(screen.getByText(/Quote form \(always last\)/)).toBeInTheDocument();
-    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", sections));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null }, null));
     const frame = await screen.findByTitle("Page preview");
     expect(frame).toHaveAttribute("sandbox", "allow-scripts");
   });
@@ -211,5 +213,54 @@ describe("the screen", () => {
     siteView = { ...view(), site: null };
     renderPage();
     expect(screen.getByText(/doesn't have a page yet/)).toBeInTheDocument();
+  });
+});
+
+describe("pages and menu", () => {
+  it("add a page, rename it, give it blocks, add it to the menu, and save everything", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Add page/ }));
+    // The new page opens with its settings.
+    const title = screen.getByDisplayValue("New page");
+    fireEvent.change(title, { target: { value: "About us" } });
+    fireEvent.change(screen.getByDisplayValue("new-page"), { target: { value: "about us" } });
+    expect(screen.getByText("https://pages.example/northshore/about-us")).toBeInTheDocument();
+    // Its preview is asked for by page id.
+    await waitFor(() => expect(preview.mock.calls.at(-1)?.[3]).toMatch(/^p-/));
+    // Built-in sections only live on the home page.
+    expect(screen.queryByText("Services and prices")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Add block/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Call to action/ }));
+
+    fireEvent.click(screen.getByRole("button", { name: /^Menu$/ }));
+    fireEvent.click(screen.getByRole("switch", { name: "Show a menu at the top" }));
+    expect(screen.getByDisplayValue("Home")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("About us")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const body = save.mock.calls[0][0];
+    expect(body.blocks).toEqual(sections);
+    expect(body.customPages).toHaveLength(1);
+    expect(body.customPages[0]).toMatchObject({ title: "About us", path: "about-us", showQuote: true });
+    expect(body.customPages[0].blocks.map((b: SiteBlock) => b.type)).toEqual(["text", "cta"]);
+    expect(body.menu.map((m: { kind: string }) => m.kind)).toEqual(["home", "page"]);
+  });
+
+  it("deleting a page asks, then drops it and its menu link; back on the home page", async () => {
+    siteView = view(sections, {
+      customPages: [{ id: "p-about", path: "about", title: "About", description: "", showQuote: true, hidden: false, blocks: [], livePath: "about" }] as never,
+      menu: [{ id: "m-home", label: "Home", kind: "home" }, { id: "m-about", label: "About", kind: "page", pageId: "p-about" }] as never,
+    });
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /^About$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Delete page/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete page" }));
+    expect(screen.getByRole("heading", { name: "Home page" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0].customPages).toEqual([]);
+    expect(save.mock.calls[0][0].menu).toEqual([{ id: "m-home", label: "Home", kind: "home" }]);
   });
 });

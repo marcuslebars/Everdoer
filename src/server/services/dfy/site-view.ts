@@ -8,10 +8,10 @@ import { parseAppliedIndustryPack } from "@/server/services/packs/types";
 import { loadOrganizationBrand } from "@/server/services/platform-brand";
 import type { TenantServiceContext } from "@/server/services/shared";
 
-import type { SiteBlock } from "./site-blocks";
+import type { SiteBlock, SiteCustomPage, SiteMenuItem } from "./site-blocks";
 import { defaultSiteSteps, effectiveCopy, effectiveSteps, parseSiteContent, siteBlocks, SITE_SECTION_LABELS, type SiteContent } from "./site-content";
 import { cloudflareConfig, type DomainDns, type DomainStatus } from "./site-domain";
-import { parseServiceTowns, sitePages, sitePageUrl } from "./site-pages";
+import { customPagePaths, parseServiceTowns, sitePages, sitePageUrl } from "./site-pages";
 import { unsplashAccessKey } from "./site-stock";
 import { MAX_SITE_PHOTOS, profilePhotos } from "./site-images";
 import { sitePublicUrl } from "./site-public";
@@ -111,6 +111,9 @@ const EMPTY_EDITING = {
   /** The builder's blocks (the built-in sections when not customised) and whether it's been customised. */
   blocks: [] as SiteBlock[],
   blocksCustomised: false,
+  /** The owner's own pages, each with the address it actually got (null while hidden). */
+  customPages: [] as Array<SiteCustomPage & { livePath: string | null }>,
+  menu: null as SiteMenuItem[] | null,
 };
 
 /** The owner-editable parts: sections, service lines, questions, steps and the writer note. */
@@ -147,6 +150,11 @@ function contentEditing(content: SiteContent): typeof EMPTY_EDITING {
     stepsEdited: Array.isArray(content.edits.steps),
     blocks: siteBlocks(content),
     blocksCustomised: content.settings.blocks !== null,
+    customPages: (() => {
+      const paths = customPagePaths(content);
+      return content.settings.customPages.map((p) => ({ ...p, livePath: paths.get(p.id) ?? null }));
+    })(),
+    menu: content.settings.menu,
   };
 }
 
@@ -158,7 +166,7 @@ function pagesView(content: SiteContent, homeUrl: string, previewBase: string) {
     areas: content.settings.pages.areas,
     towns: content.settings.pages.towns,
     areaTowns: parseServiceTowns(content.facts.serviceArea),
-    list: sitePages(content).map((p) => ({
+    list: sitePages(content).filter((p) => p.kind !== "custom").map((p) => ({
       kind: p.kind,
       label: p.label,
       url: sitePageUrl(homeUrl, p.path),

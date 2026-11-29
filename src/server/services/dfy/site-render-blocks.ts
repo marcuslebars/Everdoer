@@ -20,6 +20,8 @@ export interface BlockRenderContext {
   hasQuote: boolean;
   /** Marks blocks for the builder's live preview (data-block="<id>"). */
   editor?: boolean;
+  /** On another page: where "#quote" goes when this page has no form of its own (the home page's). */
+  homeHref?: string;
   icons: { phone: string; pin: string; clock: string };
 }
 
@@ -48,6 +50,8 @@ function external(href: string): string {
 
 function linkButton(link: BlockLink | null, cls: string, ctx: BlockRenderContext): string {
   if (!link) return "";
+  const homeQuote = link.href === "#quote" && !ctx.hasQuote && ctx.homeHref ? safeHref(ctx.homeHref) : null;
+  if (homeQuote) return `<a class="${cls}" href="${homeQuote}#quote">${esc(link.label)}</a>`;
   const href = blockHref(link.href, ctx.hasQuote);
   return href ? `<a class="${cls}" href="${href}"${external(href)}>${esc(link.label)}</a>` : "";
 }
@@ -195,6 +199,16 @@ export const BLOCK_CSS = `
 .blk-social a{display:inline-block;padding:6px 14px;border:1px solid currentColor;border-radius:999px;text-decoration:none;font-size:15px}
 .blk-map{position:relative;min-height:300px;border-radius:12px;overflow:hidden;background:var(--rule)}
 .blk-embed{display:block;width:100%;border:0;background:transparent}
+.menu ul{list-style:none;margin:0;padding:0;display:flex;gap:4px 20px;flex-wrap:wrap}
+.menu a{color:var(--ink);text-decoration:none;font-weight:600;font-size:15px;padding:6px 0;display:inline-block;border-bottom:2px solid transparent}
+.menu a:hover,.menu a[aria-current="page"]{border-bottom-color:var(--a)}
+.page-hero{padding-top:40px;padding-bottom:40px}
+.page-hero .hero-text{max-width:760px}
+@media (max-width:759px){
+  .top .wrap{flex-wrap:wrap}
+  .menu{order:3;width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch;margin:0 -20px;padding:0 20px 6px}
+  .menu ul{flex-wrap:nowrap;white-space:nowrap}
+}
 @media (min-width:760px){
   .blk-split{grid-template-columns:1fr 1fr;gap:48px}
   .blk-split.no-image{grid-template-columns:1fr}

@@ -51,7 +51,7 @@ import {
   type SiteStatus,
   type SiteStockPhoto,
 } from "./site-content";
-import { applySectionsToBlocks, blocksToSections, parseSiteBlocks } from "./site-blocks";
+import { applySectionsToBlocks, blocksToSections, parseCustomPages, parseSiteBlocks, parseSiteMenu } from "./site-blocks";
 import { findStockPhoto, stockQuery } from "./site-stock";
 import { siteUrl } from "./site-url";
 import { loadOwnerTextBlock, newFlowCompanyIds } from "./eligibility";
@@ -344,6 +344,10 @@ export interface SiteEditInput extends Omit<SiteEdits, "serviceBlurbs"> {
   stockPhoto?: boolean;
   /** The builder's block list (untrusted; parsed by parseSiteBlocks). Null = back to the built-in sections. */
   blocks?: unknown[] | null;
+  /** The owner's pages (untrusted; parseCustomPages). */
+  customPages?: unknown[];
+  /** The top menu (untrusted; parseSiteMenu). Null = no menu. */
+  menu?: unknown[] | null;
 }
 
 /**
@@ -358,6 +362,14 @@ function sectionsAndBlocks(current: SiteSettings, input: SiteEditInput): Partial
   }
   if (input.sections !== undefined && current.blocks) return { blocks: applySectionsToBlocks(current.blocks, input.sections) };
   return {};
+}
+
+/** The owner's pages and the menu; a menu item to a page that's gone is dropped. */
+function pagesAndMenu(current: SiteSettings, input: SiteEditInput): Partial<SiteSettings> {
+  if (input.customPages === undefined && input.menu === undefined) return {};
+  const customPages = input.customPages !== undefined ? parseCustomPages(input.customPages) : current.customPages;
+  const menu = input.menu !== undefined ? parseSiteMenu(input.menu, customPages) : current.menu ? parseSiteMenu(current.menu, customPages) : null;
+  return { customPages, menu };
 }
 
 /**
@@ -394,6 +406,7 @@ export async function updateSiteEdits(admin: AdminClient, companyId: string, inp
     ...(input.showPrices !== undefined ? { showPrices: input.showPrices } : {}),
     ...(input.sections !== undefined ? { sections: parseSiteSections(input.sections) } : {}),
     ...sectionsAndBlocks(content.settings, input),
+    ...pagesAndMenu(content.settings, input),
     ...(input.stockPhoto !== undefined ? { stockPhoto: input.stockPhoto } : {}),
     ...(input.pages !== undefined ? { pages: parseSitePagesSettings({ ...content.settings.pages, ...input.pages }) } : {}),
   };

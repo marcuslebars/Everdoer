@@ -51,7 +51,11 @@ import {
   templateSiteCopy,
   type SiteContent,
 } from "@/server/services/dfy/site-content";
-import { generateSite, updateSiteEdits } from "@/server/services/dfy/site-generator";
+import { generateSite, setSiteStatus, updateSiteEdits } from "@/server/services/dfy/site-generator";
+import { parseCustomPages, parseSiteMenu } from "@/server/services/dfy/site-blocks";
+import { findSitePage, sitePages, siteSitemapXml } from "@/server/services/dfy/site-pages";
+import { loadPublishedSitePage } from "@/server/services/dfy/site-public";
+import { renderSiteSubpage } from "@/server/services/dfy/site-render";
 import { renderSitePage } from "@/server/services/dfy/site-render";
 import { EMBED_SANDBOX } from "@/server/services/dfy/site-render-blocks";
 
@@ -69,7 +73,7 @@ function content(blocks: unknown[] | null, settings: Partial<SiteContent["settin
     copySource: "template",
     copyNotes: [],
     edits: {},
-    settings: { showPrices: true, stockPhoto: true, theme: "auto", color: null, sections: parseSiteSections(null), pages: defaultSitePagesSettings(), blocks: parseSiteBlocks(blocks), ...settings },
+    settings: { showPrices: true, stockPhoto: true, theme: "auto", color: null, sections: parseSiteSections(null), pages: defaultSitePagesSettings(), blocks: parseSiteBlocks(blocks), customPages: [], menu: null, ...settings },
     copyNote: null,
     stockPhoto: null,
     generatedAt: "2026-11-29T12:00:00.000Z",
@@ -348,5 +352,154 @@ describe("the builder's live preview", () => {
     expect((await PREVIEW(previewReq({ blocks: "x" }), ctx)).status).toBe(400);
     seed("member");
     expect((await PREVIEW(previewReq({ blocks: [] }), ctx)).status).toBe(403);
+  });
+});
+
+// ── The owner's pages and the menu ──────────────────────────────────────────
+
+describe("pages and menu (model)", () => {
+  it("pages: title required, clean ids and addresses, only custom blocks, capped", () => {
+    const pages = parseCustomPages([
+      { id: "p-about", title: "About us", blocks: [{ type: "section", section: "services" }, { id: "t1x", type: "text", body: "Hi" }] },
+      { id: "p-about", title: "About us", path: "About Us!" },
+      { title: "" },
+      { id: "<bad>", title: "Careers & jobs", description: "We're hiring.", showQuote: false, hidden: true },
+      ...Array.from({ length: 20 }, (_, i) => ({ title: `Page ${i}` })),
+    ]);
+    expect(pages).toHaveLength(SITE_BLOCK_LIMITS.pages);
+    expect(pages[0]).toMatchObject({ id: "p-about", path: "about-us", showQuote: true, hidden: false });
+    expect(pages[0].blocks.map((b) => b.type)).toEqual(["text"]);
+    expect(pages[1].id).not.toBe("p-about");
+    expect(pages[1].path).toBe("about-us-2");
+    expect(pages[2]).toMatchObject({ path: "careers-and-jobs", showQuote: false, hidden: true, description: "We're hiring." });
+  });
+
+  it("menu: null is no menu; links to missing pages and unsafe links are dropped", () => {
+    const pages = parseCustomPages([{ id: "p-about", title: "About" }]);
+    expect(parseSiteMenu(null, pages)).toBeNull();
+    const menu = parseSiteMenu(
+      [
+        { kind: "home", label: "Home" },
+        { kind: "page", label: "About", pageId: "p-about" },
+        { kind: "page", label: "Gone", pageId: "p-gone" },
+        { kind: "link", label: "Quote", href: "#quote" },
+        { kind: "link", label: "Bad", href: "javascript:alert(1)" },
+        { kind: "home", label: "" },
+      ],
+      pages,
+    )!;
+    expect(menu.map((m) => m.label)).toEqual(["Home", "About", "Quote"]);
+    expect(new Set(menu.map((m) => m.id)).size).toBe(3);
+  });
+
+  it("generated pages keep their addresses; an owner page that clashes gets -2; hidden pages aren't served", () => {
+    const c = content(null, {
+      customPages: parseCustomPages([
+        { id: "p-clash", title: "Roof snow removal" },
+        { id: "p-hidden", title: "Secret", hidden: true },
+        { id: "p-about", title: "About us" },
+      ]),
+    });
+    const pages = sitePages(c);
+    const service = pages.find((p) => p.kind === "service" && p.label === "Roof snow removal")!;
+    expect(service.path).toBe("roof-snow-removal");
+    expect(pages.find((p) => p.kind === "custom" && p.page.id === "p-clash")!.path).toBe("roof-snow-removal-2");
+    expect(findSitePage(c, "secret")).toBeNull();
+    expect(findSitePage(c, "about-us")).toMatchObject({ kind: "custom", label: "About us" });
+    expect(siteSitemapXml(c, "https://x.example/n", null)).toContain("<loc>https://x.example/n/about-us</loc>");
+    // A price page has no generated pages, but the owner's own pages still show.
+    expect(sitePages({ ...c, mode: "price_page" }).map((p) => p.kind)).toEqual(["custom", "custom"]);
+  });
+});
+
+describe("pages and menu (drawing)", () => {
+  const pages = parseCustomPages([
+    { id: "p-about", title: "About us", description: "Our story.", blocks: [{ id: "story", type: "text", heading: "Since 2009", body: "Family run." }, { id: "go", type: "cta", heading: "Ready?", button: { label: "Get a quote", href: "#quote" } }] },
+    { id: "p-noform", title: "Gallery", showQuote: false, blocks: [{ id: "cta2", type: "cta", heading: "Like it?", button: { label: "Get a quote", href: "#quote" } }] },
+    { id: "p-hidden", title: "Secret", hidden: true },
+  ]);
+  const menu = parseSiteMenu(
+    [
+      { kind: "home", label: "Home" },
+      { kind: "page", label: "About", pageId: "p-about" },
+      { kind: "page", label: "Secret", pageId: "p-hidden" },
+      { kind: "link", label: "Reviews", href: "#reviews-title" },
+      { kind: "link", label: "Facebook", href: "https://facebook.com/x" },
+    ],
+    pages,
+  );
+  const c = content(null, { customPages: pages, menu });
+
+  it("an owner page: header with breadcrumb, its blocks, the quote form, its own meta", () => {
+    const entry = findSitePage(c, "about-us")!;
+    const html = renderSiteSubpage(c, opts, entry);
+    expect(html).toContain("<title>About us | Northshore");
+    expect(html).toContain('<meta name="description" content="Our story.">');
+    expect(html).toContain('<link rel="canonical" href="https://pages.crankleads.com/northshore/about-us">');
+    expect(html).toMatch(/<h1[^>]*>About us<\/h1>/);
+    expect(html).toContain('id="b-story"');
+    expect(html).toContain('id="quote-title"');
+    expect(html).toContain('href="#quote">Get a quote');
+  });
+
+  it("without its own form, a quote button goes to the home page's form", () => {
+    const html = renderSiteSubpage(c, opts, findSitePage(c, "gallery")!);
+    expect(html).not.toContain('id="quote-title"');
+    expect(html).toContain('href="https://pages.crankleads.com/northshore#quote">Get a quote');
+  });
+
+  it("the menu: on every page, current page marked, hidden pages left out, anchors go home from other pages", () => {
+    const home = renderSitePage(c, opts);
+    expect(home).toContain('<nav class="menu" aria-label="Site menu">');
+    expect(home).toContain('<a href="https://pages.crankleads.com/northshore" aria-current="page">Home</a>');
+    expect(home).toContain('<a href="https://pages.crankleads.com/northshore/about-us">About</a>');
+    expect(home).not.toContain(">Secret</a>");
+    expect(home).toContain('<a href="#reviews-title">Reviews</a>');
+    expect(home).toContain('<a href="https://facebook.com/x" rel="noopener">Facebook</a>');
+    const about = renderSiteSubpage(c, opts, findSitePage(c, "about-us")!);
+    expect(about).toContain('<a href="https://pages.crankleads.com/northshore/about-us" aria-current="page">About</a>');
+    expect(about).toContain('<a href="https://pages.crankleads.com/northshore#reviews-title">Reviews</a>');
+    // A service page gets the menu too.
+    const service = renderSiteSubpage(c, opts, sitePages(c).find((p) => p.kind === "service")!);
+    expect(service).toContain('class="menu"');
+    // No menu: nothing changes.
+    expect(renderSitePage(content(null), opts)).not.toContain('class="menu"');
+  });
+});
+
+describe("pages and menu (saving, serving, preview)", () => {
+  it("saved, served at their address once published, and a deleted page leaves the menu", async () => {
+    await generateSite(db.client, "c1");
+    await updateSiteEdits(db.client, "c1", {
+      customPages: [{ id: "p-about", title: "About us", blocks: [{ id: "story", type: "text", body: "Family run." }] }],
+      menu: [{ kind: "home", label: "Home" }, { kind: "page", label: "About", pageId: "p-about" }],
+    });
+    expect(stored().settings.customPages[0]).toMatchObject({ path: "about-us" });
+    expect(stored().settings.menu).toHaveLength(2);
+    await setSiteStatus(db.client, "c1", "published");
+    const slug = String(db.tables.company_sites[0].slug);
+    const served = await loadPublishedSitePage(slug, db.client, { kind: "page", path: "about-us" });
+    expect(served?.html).toContain("Family run.");
+    expect(await loadPublishedSitePage(slug, db.client, { kind: "page", path: "nope" })).toBeNull();
+
+    // Blocks still survive regenerating, pages too.
+    await generateSite(db.client, "c1");
+    expect(stored().settings.customPages).toHaveLength(1);
+
+    await updateSiteEdits(db.client, "c1", { customPages: [] });
+    expect(stored().settings.customPages).toEqual([]);
+    expect(stored().settings.menu).toEqual([expect.objectContaining({ kind: "home" })]);
+  });
+
+  it("the preview draws one of the draft's pages, hidden or not", async () => {
+    await POST(req("POST", { action: "generate" }), ctx);
+    const r = (body: unknown) =>
+      PREVIEW(new Request(`http://test/api/organizations/${ORG}/companies/c1/site/preview`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }), ctx);
+    const res = await r({ blocks: [], customPages: [{ id: "p-wip", title: "Work in progress", hidden: true, blocks: [{ id: "wip", type: "text", body: "Draft" }] }], page: "p-wip" });
+    expect(res.status).toBe(200);
+    const html = (await res.json()).data.html as string;
+    expect(html).toContain('data-block="wip"');
+    expect(html).toMatch(/<h1[^>]*>Work in progress<\/h1>/);
+    expect((await r({ blocks: [], page: "p-missing" })).status).toBe(404);
   });
 });

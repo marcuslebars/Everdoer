@@ -2,6 +2,7 @@ import {
   BLOCK_TONES,
   cleanLine,
   parseVideoUrl,
+  pageSlug,
   SITE_BLOCK_LIMITS,
   SOCIAL_NETWORKS,
   type BlockImage,
@@ -9,6 +10,8 @@ import {
   type BlockTone,
   type CustomSiteBlock,
   type SiteBlock,
+  type SiteCustomPage,
+  type SiteMenuItem,
   type SocialNetwork,
 } from "@/lib/site-blocks";
 
@@ -49,6 +52,8 @@ export {
   type CustomSiteBlock,
   type SiteBlock,
   type SiteBlockType,
+  type SiteCustomPage,
+  type SiteMenuItem,
   type SocialNetwork,
 } from "@/lib/site-blocks";
 
@@ -325,4 +330,82 @@ export function applySectionsToBlocks(blocks: SiteBlock[], sections: SiteSection
     const s = order[i++];
     return { id: sectionBlockId(s.id), type: "section", section: s.id, hidden: s.hidden };
   });
+}
+
+// ── The owner's pages and the menu ──────────────────────────────────────────
+
+/** A page's own blocks: custom blocks only (built-in sections live on the home page). */
+export function parsePageBlocks(raw: unknown): CustomSiteBlock[] {
+  const all = parseSiteBlocks(Array.isArray(raw) ? raw.filter((b) => (b as { type?: unknown } | null)?.type !== "section") : []) ?? [];
+  return all.filter((b): b is CustomSiteBlock => b.type !== "section");
+}
+
+const PAGE_ID_RE = /^p-[a-z0-9-]{2,38}$/;
+const MENU_ID_RE = /^m-[a-z0-9-]{2,38}$/;
+
+/**
+ * The owner's pages from untrusted JSON: at most SITE_BLOCK_LIMITS.pages, each with a title, a
+ * clean unique id and an address (from the title when missing). Their blocks are cleaned like
+ * the home page's.
+ */
+export function parseCustomPages(raw: unknown): SiteCustomPage[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SiteCustomPage[] = [];
+  const ids = new Set<string>();
+  const paths = new Set<string>();
+  let n = 0;
+  for (const item of raw) {
+    if (out.length >= L.pages) break;
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const title = cleanLine(r.title, L.pageTitle);
+    if (!title) continue;
+    let id = typeof r.id === "string" && PAGE_ID_RE.test(r.id) && !ids.has(r.id) ? r.id : null;
+    while (!id || ids.has(id)) id = `p-page-${(n += 1)}`;
+    ids.add(id);
+    const base = pageSlug(cleanLine(r.path, 80) || title) || `page-${out.length + 1}`;
+    let path = base;
+    for (let k = 2; paths.has(path); k += 1) path = `${base}-${k}`.slice(0, 64);
+    paths.add(path);
+    out.push({
+      id,
+      path,
+      title,
+      description: cleanLine(r.description, L.pageDescription),
+      showQuote: r.showQuote !== false,
+      hidden: r.hidden === true,
+      blocks: parsePageBlocks(r.blocks),
+    });
+  }
+  return out;
+}
+
+/**
+ * The top menu from untrusted JSON, or null (no menu). Items to a page that doesn't exist are
+ * dropped; links follow the block link rules.
+ */
+export function parseSiteMenu(raw: unknown, pages: SiteCustomPage[]): SiteMenuItem[] | null {
+  if (!Array.isArray(raw)) return null;
+  const pageIds = new Set(pages.map((p) => p.id));
+  const out: SiteMenuItem[] = [];
+  const ids = new Set<string>();
+  let n = 0;
+  for (const item of raw) {
+    if (out.length >= L.menuItems) break;
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const label = cleanLine(r.label, L.label);
+    if (!label) continue;
+    let id = typeof r.id === "string" && MENU_ID_RE.test(r.id) && !ids.has(r.id) ? r.id : null;
+    while (!id || ids.has(id)) id = `m-item-${(n += 1)}`;
+    if (r.kind === "home") out.push({ id, label, kind: "home" });
+    else if (r.kind === "page" && typeof r.pageId === "string" && pageIds.has(r.pageId)) out.push({ id, label, kind: "page", pageId: r.pageId });
+    else if (r.kind === "link") {
+      const href = cleanBlockHref(r.href);
+      if (href) out.push({ id, label, kind: "link", href });
+      else continue;
+    } else continue;
+    ids.add(id);
+  }
+  return out;
 }

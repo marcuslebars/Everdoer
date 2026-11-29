@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, ExternalLink, Loader2, Monitor, MousePointerClick, Redo2, Smartphone, Tablet, Undo2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, EyeOff, FileText, Home, Loader2, Menu as MenuIcon, Monitor, MousePointerClick, Plus, Redo2, Settings2, Smartphone, Tablet, Undo2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -17,13 +17,15 @@ import { AddBlockMenu } from "@/components/website/builder/AddBlockMenu";
 import { BlockInspector } from "@/components/website/builder/BlockInspector";
 import { BlockList } from "@/components/website/builder/BlockList";
 import { BuilderPreview, type PreviewDevice } from "@/components/website/builder/BuilderPreview";
+import { MenuPanel, PageSettingsPanel } from "@/components/website/builder/PagePanels";
 import { useCompanies } from "@/lib/api-hooks";
 import { useOrg } from "@/lib/org-context";
 import { useSettingsCompany } from "@/lib/settings-company";
-import { fetchBuilderPreview, uploadBlockImage, useSaveSiteEdits, useSite } from "@/lib/site-api";
-import type { CustomBlockType, SiteBlock } from "@/lib/site-blocks";
+import { fetchBuilderPreview, uploadBlockImage, useSaveSiteEdits, useSite, type BuilderDraft, type SiteView } from "@/lib/site-api";
+import { SITE_BLOCK_LIMITS, type CustomBlockType, type CustomSiteBlock, type SiteBlock, type SiteCustomPage } from "@/lib/site-blocks";
 import {
   createBlock,
+  createPage,
   duplicateBlock,
   incompleteBlocks,
   insertBlock,
@@ -31,6 +33,7 @@ import {
   pushHistory,
   redo,
   removeBlock,
+  removePage,
   startHistory,
   undo,
   updateBlock,
@@ -42,6 +45,8 @@ import { cn } from "@/lib/utils";
 const MIN_WIDTH = 900;
 const PREVIEW_DEBOUNCE_MS = 350;
 const SETTINGS_HREF = "/settings?section=website";
+
+type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | null;
 
 function useWide(): boolean {
   const [wide, setWide] = useState(() => typeof window === "undefined" || window.innerWidth >= MIN_WIDTH);
@@ -56,6 +61,15 @@ function useWide(): boolean {
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   return Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable));
+}
+
+/** What the server sent, as the editor's draft (the pages without their live addresses). */
+function draftOf(site: NonNullable<SiteView["site"]>): BuilderDraft {
+  return {
+    blocks: site.blocks,
+    customPages: (site.customPages ?? []).map(({ livePath: _livePath, ...p }) => p),
+    menu: site.menu ?? null,
+  };
 }
 
 export default function SiteBuilderPage() {
@@ -92,35 +106,48 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
   const save = useSaveSiteEdits(orgId, companyId);
   const site = data?.site ?? null;
 
-  const [history, setHistory] = useState<History | null>(null);
+  const [history, setHistory] = useState<History<BuilderDraft> | null>(null);
   const [saved, setSaved] = useState<string>("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pageId, setPageId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<Panel>(null);
   const [device, setDevice] = useState<PreviewDevice>("desktop");
   const [html, setHtml] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [confirmSave, setConfirmSave] = useState<string[] | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmDeletePage, setConfirmDeletePage] = useState<SiteCustomPage | null>(null);
   const lastTypingKey = useRef<string | null>(null);
 
   // Load once per company: later refetches (after a save) don't throw away the editor's state.
   useEffect(() => {
     if (!site || history) return;
-    setHistory(startHistory(site.blocks));
-    setSaved(JSON.stringify(site.blocks));
+    const draft = draftOf(site);
+    setHistory(startHistory(draft));
+    setSaved(JSON.stringify(draft));
   }, [site, history]);
 
-  const blocks = useMemo(() => history?.present ?? [], [history]);
-  const dirty = history !== null && JSON.stringify(blocks) !== saved;
+  const draft = history?.present ?? null;
+  const dirty = draft !== null && JSON.stringify(draft) !== saved;
+  const page = pageId ? (draft?.customPages.find((p) => p.id === pageId) ?? null) : null;
+  // The page being edited went away (undo past its creation, or deleted): back home.
+  useEffect(() => {
+    if (pageId && draft && !draft.customPages.some((p) => p.id === pageId)) {
+      setPageId(null);
+      setPanel(null);
+    }
+  }, [pageId, draft]);
+  const blocks: SiteBlock[] = useMemo(() => (page ? page.blocks : (draft?.blocks ?? [])), [page, draft]);
+  const selectedId = panel?.kind === "block" ? panel.id : null;
   const selected = blocks.find((b) => b.id === selectedId) ?? null;
 
   // Redraw the preview shortly after each change; a slow, older response never wins.
   const requestNo = useRef(0);
   useEffect(() => {
-    if (!history) return;
+    if (!draft) return;
     const n = (requestNo.current += 1);
     setPreviewLoading(true);
     const t = setTimeout(() => {
-      fetchBuilderPreview(orgId, companyId, blocks)
+      fetchBuilderPreview(orgId, companyId, draft, pageId)
         .then((next) => {
           if (n === requestNo.current) setHtml(next);
         })
@@ -132,16 +159,29 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
         });
     }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [blocks, history, orgId, companyId]);
+  }, [draft, pageId, orgId, companyId]);
 
-  const change = useCallback((next: SiteBlock[], typingKey: string | null = null) => {
+  const changeDraft = useCallback((update: (d: BuilderDraft) => BuilderDraft, typingKey: string | null = null) => {
     setHistory((h) => {
       if (!h) return h;
       const coalesce = typingKey !== null && typingKey === lastTypingKey.current;
       lastTypingKey.current = typingKey;
-      return pushHistory(h, next, coalesce);
+      return pushHistory(h, update(h.present), coalesce);
     });
   }, []);
+
+  /** Change the blocks of the page being edited (home or one of the owner's pages). */
+  const changeBlocks = useCallback(
+    (next: SiteBlock[], typingKey: string | null = null) =>
+      changeDraft(
+        (d) =>
+          pageId
+            ? { ...d, customPages: d.customPages.map((p) => (p.id === pageId ? { ...p, blocks: next.filter((b): b is CustomSiteBlock => b.type !== "section") } : p)) }
+            : { ...d, blocks: next },
+        typingKey,
+      ),
+    [changeDraft, pageId],
+  );
 
   const doUndo = useCallback(() => {
     lastTypingKey.current = null;
@@ -175,19 +215,32 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
 
   const add = (type: CustomBlockType) => {
     const block = createBlock(type, blocks.map((b) => b.id));
-    change(insertBlock(blocks, block, selectedId));
-    setSelectedId(block.id);
+    changeBlocks(insertBlock(blocks, block, selectedId));
+    setPanel({ kind: "block", id: block.id });
+  };
+
+  const addPage = () => {
+    if (!draft) return;
+    const created = createPage("New page", draft.customPages);
+    changeDraft((d) => ({ ...d, customPages: [...d.customPages, created] }));
+    setPageId(created.id);
+    setPanel({ kind: "page" });
+  };
+
+  const openPage = (id: string | null) => {
+    setPageId(id);
+    setPanel(id ? { kind: "page" } : null);
   };
 
   const doSave = async () => {
+    if (!draft) return;
     setConfirmSave(null);
     try {
-      const view = await save.mutateAsync({ blocks });
-      const fresh = view.site?.blocks ?? blocks;
+      const view = await save.mutateAsync({ blocks: draft.blocks, customPages: draft.customPages, menu: draft.menu });
       // The server cleans what it stores: show exactly that, as a fresh undo point.
+      const fresh = view.site ? draftOf(view.site) : draft;
       setHistory((h) => (h ? pushHistory(h, fresh) : startHistory(fresh)));
       setSaved(JSON.stringify(fresh));
-      if (selectedId && !fresh.some((b) => b.id === selectedId)) setSelectedId(null);
       toast.success(view.site?.status === "published" ? "Saved. Your changes are live." : "Saved. Publish your page in Settings when you're ready.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't save.");
@@ -195,13 +248,14 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
   };
 
   const onSave = () => {
-    const incomplete = incompleteBlocks(blocks);
+    if (!draft) return;
+    const incomplete = [...incompleteBlocks(draft.blocks), ...draft.customPages.flatMap((p) => incompleteBlocks(p.blocks).map((t) => `${t} (${p.title || "Untitled page"})`))];
     if (incomplete.length) setConfirmSave(incomplete);
     else void doSave();
   };
 
   const uploadImage = useCallback((file: File) => uploadBlockImage(orgId, companyId, file), [orgId, companyId]);
-  const onSelect = useCallback((id: string | null) => setSelectedId(id), []);
+  const onSelect = useCallback((id: string | null) => setPanel(id ? { kind: "block", id } : null), []);
 
   if (isLoading || (site && !history)) {
     return (
@@ -220,7 +274,7 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
       </div>
     );
   }
-  if (!site || !data.canManage) {
+  if (!site || !data.canManage || !draft) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center text-sm">
         <p>{!site ? `${data.companyName} doesn't have a page yet. Build it in Settings first.` : "Only owners and admins can change the website."}</p>
@@ -233,6 +287,46 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
 
   const leave = () => (dirty ? setConfirmLeave(true) : navigate(SETTINGS_HREF));
   const published = site.status === "published";
+  const livePath = (id: string) => site.customPages?.find((p) => p.id === id)?.livePath ?? null;
+
+  let inspector: React.ReactNode = null;
+  if (panel?.kind === "block" && selected) {
+    inspector = (
+      <BlockInspector
+        key={selected.id}
+        block={selected}
+        photos={data.photos}
+        settingsHref={SETTINGS_HREF}
+        uploadImage={uploadImage}
+        onClose={() => setPanel(null)}
+        onChange={(patch, typing) => changeBlocks(updateBlock(blocks, selected.id, patch as Partial<SiteBlock>), typing ? `${pageId ?? "home"}:${selected.id}:${Object.keys(patch).join(",")}` : null)}
+        onDuplicate={() => {
+          const r = duplicateBlock(blocks, selected.id);
+          changeBlocks(r.blocks);
+          if (r.id) setPanel({ kind: "block", id: r.id });
+        }}
+        onRemove={() => {
+          changeBlocks(removeBlock(blocks, selected.id));
+          setPanel(null);
+          toast("Block deleted.", { action: { label: "Undo", onClick: doUndo } });
+        }}
+      />
+    );
+  } else if (panel?.kind === "page" && page) {
+    inspector = (
+      <PageSettingsPanel
+        key={page.id}
+        page={page}
+        siteUrl={site.url}
+        livePath={livePath(page.id)}
+        onClose={() => setPanel(null)}
+        onChange={(patch, typing) => changeDraft((d) => ({ ...d, customPages: d.customPages.map((p) => (p.id === page.id ? { ...p, ...patch } : p)) }), typing ? `page:${page.id}:${Object.keys(patch).join(",")}` : null)}
+        onRemove={() => setConfirmDeletePage(page)}
+      />
+    );
+  } else if (panel?.kind === "menu") {
+    inspector = <MenuPanel menu={draft.menu} pages={draft.customPages} onClose={() => setPanel(null)} onChange={(next, typing) => changeDraft((d) => ({ ...d, menu: next }), typing ? "menu" : null)} />;
+  }
 
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
@@ -243,7 +337,10 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
         </button>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{data.companyName}</p>
-          <p className="text-[11px] text-muted-foreground">{published ? "Live" : "Not published yet"}{dirty ? " · Unsaved changes" : ""}</p>
+          <p className="text-[11px] text-muted-foreground">
+            {published ? "Live" : "Not published yet"}
+            {dirty ? " · Unsaved changes" : ""}
+          </p>
         </div>
         <div className="mx-auto flex items-center gap-0.5 rounded-lg border border-border p-0.5">
           {(
@@ -278,25 +375,61 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        {/* Blocks */}
+        {/* Pages + blocks */}
         <aside className="flex w-72 flex-none flex-col border-r border-border">
-          <div className="space-y-1 px-3 pb-2 pt-3">
-            <h2 className="text-sm font-semibold">Your page</h2>
-            <p className="text-xs text-muted-foreground">Drag blocks to move them. Click one, here or on the page, to change it.</p>
-          </div>
-          <div className="flex-1 space-y-1.5 overflow-y-auto px-3 pb-3">
-            <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">Top of the page (headline and buttons)</p>
-            <BlockList
-              blocks={blocks}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
-              onMove={(from, to) => change(moveBlock(blocks, from, to))}
-              onToggleHidden={(id) => change(blocks.map((b) => (b.id === id ? ({ ...b, hidden: !b.hidden } as SiteBlock) : b)))}
-            />
-            <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">Quote form (always last)</p>
+          <div className="flex-1 overflow-y-auto">
+            <div className="space-y-1 border-b border-border px-3 py-3">
+              <h2 className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Pages</h2>
+              <ul className="space-y-0.5">
+                <li>
+                  <button type="button" onClick={() => openPage(null)} className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", pageId === null ? "bg-secondary font-medium" : "hover:bg-secondary/60")}>
+                    <Home className="h-4 w-4 text-muted-foreground" /> Home
+                  </button>
+                </li>
+                {draft.customPages.map((p) => (
+                  <li key={p.id}>
+                    <button type="button" onClick={() => openPage(p.id)} className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm", pageId === p.id ? "bg-secondary font-medium" : "hover:bg-secondary/60")}>
+                      <FileText className="h-4 w-4 flex-none text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">{p.title || "Untitled page"}</span>
+                      {p.hidden ? <EyeOff className="h-3.5 w-3.5 text-muted-foreground" aria-label="Hidden" /> : null}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex gap-1.5 pt-1">
+                <button type="button" onClick={addPage} disabled={draft.customPages.length >= SITE_BLOCK_LIMITS.pages} className="inline-flex flex-1 items-center justify-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium hover:bg-secondary disabled:opacity-50">
+                  <Plus className="h-3.5 w-3.5" /> Add page
+                </button>
+                <button type="button" onClick={() => setPanel({ kind: "menu" })} className={cn("inline-flex flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-secondary", panel?.kind === "menu" ? "border-primary" : "border-border")}>
+                  <MenuIcon className="h-3.5 w-3.5" /> Menu
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 px-3 py-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold">{page ? page.title || "Untitled page" : "Home page"}</h2>
+                {page ? (
+                  <button type="button" onClick={() => setPanel({ kind: "page" })} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground">
+                    <Settings2 className="h-3.5 w-3.5" /> Page settings
+                  </button>
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground">Drag blocks to move them. Click one, here or on the page, to change it.</p>
+              <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">{page ? "Page title" : "Top of the page (headline and buttons)"}</p>
+              {blocks.length === 0 ? <p className="rounded-md border border-dashed border-border px-2.5 py-3 text-center text-xs text-muted-foreground">No blocks yet. Use Add block below.</p> : null}
+              <BlockList
+                blocks={blocks}
+                selectedId={selectedId}
+                onSelect={(id) => setPanel({ kind: "block", id })}
+                onMove={(from, to) => changeBlocks(moveBlock(blocks, from, to))}
+                onToggleHidden={(id) => changeBlocks(blocks.map((b) => (b.id === id ? ({ ...b, hidden: !b.hidden } as SiteBlock) : b)))}
+              />
+              {!page || page.showQuote ? <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">Quote form (always last)</p> : null}
+            </div>
           </div>
           <div className="border-t border-border p-3">
-            <AddBlockMenu onAdd={add} label={selected ? "Add block below" : "Add block"} />
+            <AddBlockMenu onAdd={add} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
           </div>
         </aside>
 
@@ -306,29 +439,7 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
         </main>
 
         {/* Inspector */}
-        {selected ? (
-          <aside className="w-80 flex-none border-l border-border">
-            <BlockInspector
-              key={selected.id}
-              block={selected}
-              photos={data.photos}
-              settingsHref={SETTINGS_HREF}
-              uploadImage={uploadImage}
-              onClose={() => setSelectedId(null)}
-              onChange={(patch, typing) => change(updateBlock(blocks, selected.id, patch as Partial<SiteBlock>), typing ? `${selected.id}:${Object.keys(patch).join(",")}` : null)}
-              onDuplicate={() => {
-                const r = duplicateBlock(blocks, selected.id);
-                change(r.blocks);
-                if (r.id) setSelectedId(r.id);
-              }}
-              onRemove={() => {
-                change(removeBlock(blocks, selected.id));
-                setSelectedId(null);
-                toast("Block deleted.", { action: { label: "Undo", onClick: doUndo } });
-              }}
-            />
-          </aside>
-        ) : null}
+        {inspector ? <aside className="w-80 flex-none border-l border-border">{inspector}</aside> : null}
       </div>
 
       <AlertDialog open={confirmSave !== null} onOpenChange={(open) => !open && setConfirmSave(null)}>
@@ -342,6 +453,29 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
           <AlertDialogFooter>
             <AlertDialogCancel>Keep editing</AlertDialogCancel>
             <AlertDialogAction onClick={() => void doSave()}>Save anyway</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmDeletePage !== null} onOpenChange={(open) => !open && setConfirmDeletePage(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete "{confirmDeletePage?.title || "Untitled page"}"?</AlertDialogTitle>
+            <AlertDialogDescription>The page and its menu link go away when you save. You can undo until then.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const id = confirmDeletePage?.id;
+                setConfirmDeletePage(null);
+                if (!id) return;
+                changeDraft((d) => ({ ...d, ...removePage(d, id) }));
+                openPage(null);
+              }}
+            >
+              Delete page
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

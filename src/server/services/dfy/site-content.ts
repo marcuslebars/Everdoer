@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { toE164 } from "@/server/services/retell/payload";
 
-import { parseSiteBlocks, sectionsToBlocks, type SiteBlock } from "./site-blocks";
+import { parseCustomPages, parseSiteBlocks, parseSiteMenu, sectionsToBlocks, type SiteBlock, type SiteCustomPage, type SiteMenuItem } from "./site-blocks";
 
 /**
  * Generated sites — the PURE half (docs/done-for-you.md → "Generated sites").
@@ -243,11 +243,15 @@ export interface SiteSettings {
    * the built-in sections in `sections` order. When set, `sections` is kept in step with it.
    */
   blocks: SiteBlock[] | null;
+  /** The owner's own pages (the builder); [] = none. */
+  customPages: SiteCustomPage[];
+  /** The top menu; null = no menu (the page as it was before the builder). */
+  menu: SiteMenuItem[] | null;
 }
 
 /** Settings for a new page: prices shown, and the look the owner picked before it existed. */
 export function initialSiteSettings(siteStyle: unknown): SiteSettings {
-  return { showPrices: true, stockPhoto: true, ...parseSiteStyle(siteStyle), sections: parseSiteSections(null), pages: defaultSitePagesSettings(), blocks: null };
+  return { showPrices: true, stockPhoto: true, ...parseSiteStyle(siteStyle), sections: parseSiteSections(null), pages: defaultSitePagesSettings(), blocks: null, customPages: [], menu: null };
 }
 
 /**
@@ -1102,11 +1106,17 @@ export function parseSiteContent(raw: unknown): SiteContent | null {
     copySource: c.copySource ?? "template",
     copyNotes: Array.isArray(c.copyNotes) ? c.copyNotes : [],
     edits: parseEdits(c.edits),
-    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks) },
+    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks), ...pagesAndMenu(c.settings) },
     stockPhoto: parseStockPhoto(c.stockPhoto),
     copyNote: typeof c.copyNote === "string" && c.copyNote.trim() ? c.copyNote.trim().slice(0, SITE_COPY_NOTE_MAX) : null,
     generatedAt: typeof c.generatedAt === "string" ? c.generatedAt : "",
   };
+}
+
+function pagesAndMenu(settings: unknown): Pick<SiteSettings, "customPages" | "menu"> {
+  const r = (settings ?? {}) as { customPages?: unknown; menu?: unknown };
+  const customPages = parseCustomPages(r.customPages);
+  return { customPages, menu: parseSiteMenu(r.menu, customPages) };
 }
 
 /** The blocks the page shows, in order: the builder's list, else the built-in sections. */
