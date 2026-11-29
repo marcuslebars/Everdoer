@@ -5,6 +5,7 @@
 // active form key (publishable by design) and its booking link when online booking is on.
 // docs/done-for-you.md → "Generated sites".
 // ─────────────────────────────────────────────────────────────────────────────
+import { SITE_FX_FILE } from "@/lib/site-fx-asset";
 import { isDoneForYou } from "@/lib/product-line";
 import { createHash } from "node:crypto";
 
@@ -81,6 +82,7 @@ export async function siteRuntime(
     creditUrl: isDoneForYou(content.facts.brand) ? siteCreditUrl() : null,
     faviconUrl: site.favicon_url ?? null,
     embedFormOrigin: options.onCustomDomain ? appBaseUrlFor(content.facts.brand ?? "empirevu") : null,
+    fxScriptUrl: `${appBaseUrlFor(content.facts.brand ?? "empirevu")}/site-fx/${SITE_FX_FILE}`,
     // Counted on the app (works from our pages host and the business's own domain alike).
     stats: { endpoint: `${appBaseUrlFor(content.facts.brand ?? "empirevu")}/api/public/sites/hit`, slug: site.slug },
     // Live Google reviews need a Google listing and the Places key.

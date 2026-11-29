@@ -273,6 +273,41 @@ How it's drawn (`renderArt`, `ART_CSS`, `ART_SCRIPT` in `site-render-blocks.ts`)
 **In the builder:** "Background art" in the block's panel: pictures of each kind, colours (site
 colours, presets such as Night, Sunset, Ocean, or picked), speed.
 
+### 3D and WebGL effects
+
+Two kinds, both drawn by the **site effects bundle** (three.js plus our shaders, `src/site-fx/`):
+
+- **3D scenes**: art kinds `shapes3d` (floating shapes), `wavegrid3d` (wave grid), `galaxy3d`,
+  `globe3d`, `blob3d` (liquid blob), in the art's colours. They follow the pointer and leave the
+  middle (where the text is) clear on wide blocks.
+- **Photo effects** (`layout.photoFx`, only with a background photo and no art): `liquid`,
+  `grain` (film grain), `lines` (reeded glass), `circles` (lens rings) with WebGL; `tilt` (follows
+  the pointer), `pan` and `zoom` (slow Ken Burns) with CSS only.
+
+How it loads (`fxLoaderScript`, inline on pages with `data-fx` or tilt):
+
+- Every effect has a still version that shows first and stays wherever the effect can't run: a
+  still gradient in the art's colours for a 3D scene, the plain photo for a photo effect.
+- The bundle (~540 KB, ~135 KB gzipped) is fetched only when such a block comes near the screen
+  (500 px), and only with WebGL, no reduced motion, no data saver, 4+ CPU cores and 4+ GB of memory
+  where the browser reports them. Each effect then starts when its own block comes near.
+- Each effect is one canvas, faded in over the still version after its first frame, with the
+  pixel ratio capped (2, or 1.5 on phones), fewer things drawn on narrow screens, paused with the
+  pause button, off screen or in a hidden tab (the same `art-paused` / `art-idle` as art), and
+  removed if the WebGL context is lost or anything throws.
+- WebGL photo effects load the photo with CORS; if the host doesn't allow it, nothing changes.
+  Photos uploaded in the builder (our storage) and stock photos allow it.
+- The bundle is served by the app at `/site-fx/fx.<hash>.js`, an absolute URL in
+  `SiteRenderOptions.fxScriptUrl` (`siteRuntime`), so it loads on custom domains too. Without that
+  option, the still versions stay.
+
+**Rebuilding the bundle:** after changing `src/site-fx/`, run `npm run build:site-fx`. It writes
+`public/site-fx/fx.<hash>.js` (removing the old one) and `src/lib/site-fx-asset.ts` with the new
+name; commit both. A test checks that the file and the name match.
+
+**In the builder:** the 3D scenes are a "3D" row in "Background art"; photo effects are under
+Effects → "Background photo effect" when the block has a background photo.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

@@ -85,9 +85,25 @@ export interface BlockLayout {
   dividerBottom?: BlockDivider;
   /** Animated background art (docs/site-builder.md → "Background art"), in place of a background photo. */
   art?: BlockArt;
+  /** An effect on the background photo (docs/site-builder.md → "3D and WebGL effects"). */
+  photoFx?: PhotoFx;
 }
 
-export const ART_KINDS = ["gradient", "blobs", "aurora", "waves", "particles", "bubbles", "dots", "lines", "grain"] as const;
+export const PHOTO_FX = ["liquid", "grain", "lines", "circles", "tilt", "pan", "zoom"] as const;
+export type PhotoFx = (typeof PHOTO_FX)[number];
+export const PHOTO_FX_LABELS: Record<PhotoFx, string> = {
+  liquid: "Liquid",
+  grain: "Film grain",
+  lines: "Reeded glass",
+  circles: "Lens rings",
+  tilt: "Tilt with the pointer",
+  pan: "Slow pan",
+  zoom: "Slow zoom",
+};
+/** Photo effects drawn with WebGL (the rest are CSS). */
+export const GL_PHOTO_FX = new Set<PhotoFx>(["liquid", "grain", "lines", "circles"]);
+
+export const ART_KINDS = ["gradient", "blobs", "aurora", "waves", "particles", "bubbles", "dots", "lines", "grain", "shapes3d", "wavegrid3d", "galaxy3d", "globe3d", "blob3d"] as const;
 export type ArtKind = (typeof ART_KINDS)[number];
 export const ART_LABELS: Record<ArtKind, string> = {
   gradient: "Flowing gradient",
@@ -99,7 +115,14 @@ export const ART_LABELS: Record<ArtKind, string> = {
   dots: "Drifting dots",
   lines: "Moving lines",
   grain: "Film grain",
+  shapes3d: "3D floating shapes",
+  wavegrid3d: "3D wave grid",
+  galaxy3d: "3D galaxy",
+  globe3d: "3D globe",
+  blob3d: "3D liquid blob",
 };
+/** Art drawn as a 3D scene with WebGL (three.js), with a still version until it's ready or where it can't run. */
+export const ART_3D = new Set<ArtKind>(["shapes3d", "wavegrid3d", "galaxy3d", "globe3d", "blob3d"]);
 export interface BlockArt {
   kind: ArtKind;
   /** Up to three colours (#rrggbb): the base, then the shapes. None = the site's colours. */

@@ -15,7 +15,7 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
-import { applyLayout, ART_CSS, ART_SCRIPT, BLOCK_CSS, blockHref, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, usesArt, usesReveal, type BlockRenderContext } from "./site-render-blocks";
+import { applyLayout, ART_CSS, ART_SCRIPT, BLOCK_CSS, blockHref, fxLoaderScript, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, usesArt, usesFx, usesReveal, type BlockRenderContext } from "./site-render-blocks";
 import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
@@ -74,6 +74,11 @@ export interface SiteRenderOptions {
    * Implies nothing else (pair it with `preview`).
    */
   editor?: boolean;
+  /**
+   * The site effects bundle on the app (3D scenes, WebGL photo effects), absolute so it loads on
+   * the business's own domain too. Missing = those blocks keep their still version.
+   */
+  fxScriptUrl?: string | null;
 }
 
 // ── Escaping ─────────────────────────────────────────────────────────────────
@@ -993,6 +998,7 @@ ${hasForm && !embedForm && opts.turnstileSiteKey ? '<script src="https://challen
 ${hasForm && !embedForm ? `<script>${FORM_JS}</script>` : ""}
 ${!opts.editor && usesReveal(main) ? `<script>${REVEAL_SCRIPT}</script>` : ""}
 ${art ? `<script>${ART_SCRIPT}</script>` : ""}
+${usesFx(main) ? `<script>${fxLoaderScript(opts.fxScriptUrl ?? null)}</script>` : ""}
 ${statsScript(opts, extra.path ?? "")}
 </body>
 </html>`;

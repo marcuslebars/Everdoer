@@ -1,4 +1,4 @@
-import { BLOCK_ANIMATIONS, DIVIDER_PATHS, revealClasses, type ArtKind, type BlockArt, type BlockDivider } from "@/lib/site-blocks";
+import { ART_3D, BLOCK_ANIMATIONS, DIVIDER_PATHS, GL_PHOTO_FX, revealClasses, type ArtKind, type BlockArt, type BlockDivider } from "@/lib/site-blocks";
 
 import type { BlockImage, BlockLayout, BlockLink, CustomSiteBlock, SocialNetwork } from "./site-blocks";
 import type { SiteFacts } from "./site-content";
@@ -339,6 +339,10 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
   const art = layout.art ?? null;
   // Background art takes the place of a background photo.
   const photo = layout.bgImage && !art ? cssUrl(layout.bgImage) : null;
+  const pfx = photo && layout.photoFx ? layout.photoFx : null;
+  if (pfx) cls.push(`pfx-${pfx}`);
+  // Effects that keep moving get the pause button and off-screen pausing (like art); tilt only follows the pointer.
+  if (pfx && pfx !== "tilt") cls.push("has-art");
   if (color) style.push(`background-color:${color}`);
   if (color || photo || art) cls.push("has-bg");
   if (art) cls.push("has-art");
@@ -355,7 +359,14 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
     style.push(...divider);
   }
   const dim = Math.min(85, Math.max(0, Math.round(layout.bgDim ?? 40))) / 100;
-  const bg = art ? renderArt(art) : photo ? `<div class="blk-bg" aria-hidden="true" style="background-image:url('${photo}')"><span style="opacity:${dim}"></span></div>` : "";
+  const gl = pfx && GL_PHOTO_FX.has(pfx) && layout.bgImage ? ` data-fx="${pfx}" data-src="${esc(layout.bgImage)}"` : "";
+  const bg = art
+    ? renderArt(art)
+    : photo && pfx
+      ? `<div class="blk-bg"${gl} aria-hidden="true"><i class="blk-photo" style="background-image:url('${photo}')"></i><span style="opacity:${dim}"></span></div>${pfx === "tilt" ? "" : PAUSE_BUTTON}`
+      : photo
+        ? `<div class="blk-bg" aria-hidden="true" style="background-image:url('${photo}')"><span style="opacity:${dim}"></span></div>`
+        : "";
   return html.replace(/^<section([^>]*?) class="([^"]*)"([^>]*)>/, (_m, before: string, classes: string, after: string) => {
     const styleAttr = style.length ? ` style="${style.join(";")}"` : "";
     return `<section${before} class="${classes} ${cls.join(" ")}"${after.replace(/ style="[^"]*"/, "")}${styleAttr}>${bg}`;
@@ -377,7 +388,14 @@ const ART_LAYERS: Record<ArtKind, string> = {
   dots: "<i></i>",
   lines: "<i></i>",
   grain: "<i></i>",
+  shapes3d: "",
+  wavegrid3d: "",
+  galaxy3d: "",
+  globe3d: "",
+  blob3d: "",
 };
+
+const PAUSE_BUTTON = '<button type="button" class="art-pause" aria-pressed="false" aria-label="Pause the background animation"></button>';
 
 /** Text colour over art: the site's "on main colour" with the site's colours, else from the base colour. */
 function artInk(art: BlockArt): "light" | "dark" | "brand" {
@@ -394,11 +412,35 @@ export function renderArt(art: BlockArt): string {
   const vars = [`--c1:${c[0] ?? "var(--p)"}`, `--c2:${c[1] ?? "var(--a)"}`, `--c3:${c[2] ?? "color-mix(in srgb,var(--c1) 55%,#ffffff)"}`];
   if (art.speed) vars.push(`--art-k:${art.speed === "slow" ? 1.7 : 0.55}`);
   const layers = ART_LAYERS[art.kind] ?? "";
-  return `<div class="blk-art art-${art.kind}" aria-hidden="true" style="${vars.join(";")}">${layers}</div><button type="button" class="art-pause" aria-pressed="false" aria-label="Pause the background animation"></button>`;
+  // A 3D scene is drawn by the effects bundle over a still version of itself (data-fx).
+  const scene = ART_3D.has(art.kind) ? ` data-fx="${art.kind}"` : "";
+  return `<div class="blk-art${scene ? " art-3d" : ""} art-${art.kind}"${scene} aria-hidden="true" style="${vars.join(";")}">${layers}</div>${PAUSE_BUTTON}`;
 }
 
+/** True when the page needs ART_CSS / ART_SCRIPT (art, a moving photo effect or tilt). */
 export function usesArt(html: string): boolean {
-  return /\bclass="blk-art /.test(html);
+  return /\b(has-art|pfx-tilt)\b/.test(html);
+}
+
+/** True when the page needs FX_LOADER (a 3D scene, a WebGL photo effect, or tilt). */
+export function usesFx(html: string): boolean {
+  return /\sdata-fx="|\bpfx-tilt\b/.test(html);
+}
+
+/**
+ * The effects loader, inline on pages that need it: tilt follows the pointer; the effects bundle
+ * (three.js and our shaders, served by the app) is fetched only when such a block comes near the
+ * screen, and only on devices that can run it: WebGL, no reduced motion or data saver, 4+ cores
+ * and 4+ GB where the browser says. Everywhere else the still version simply stays.
+ */
+export function fxLoaderScript(src: string | null): string {
+  const cfg = JSON.stringify({ src: src && /^https:\/\/[^\s"'<>]+$/.test(src) ? src : null }).replace(/</g, "\\u003c");
+  return `(function(c){var rm=!!(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches);
+if(!rm&&window.matchMedia&&matchMedia("(hover: hover)").matches)Array.prototype.forEach.call(document.querySelectorAll(".pfx-tilt"),function(s){var b=s.querySelector(".blk-photo");if(!b)return;s.addEventListener("pointermove",function(e){var r=s.getBoundingClientRect();b.style.setProperty("--rx",(((e.clientY-r.top)/r.height-.5)*-7).toFixed(2)+"deg");b.style.setProperty("--ry",(((e.clientX-r.left)/r.width-.5)*9).toFixed(2)+"deg")});s.addEventListener("pointerleave",function(){b.style.setProperty("--rx","0deg");b.style.setProperty("--ry","0deg")})});
+var els=document.querySelectorAll("[data-fx]");if(!els.length||rm||!c.src)return;var n=navigator;if(n.connection&&n.connection.saveData)return;if(n.deviceMemory&&n.deviceMemory<4)return;if(n.hardwareConcurrency&&n.hardwareConcurrency<4)return;
+try{var t=document.createElement("canvas");if(!(t.getContext("webgl2")||t.getContext("webgl")))return}catch(e){return}
+var done=false;function load(){if(done)return;done=true;var s=document.createElement("script");s.src=c.src;s.async=true;document.head.appendChild(s)}
+if(!("IntersectionObserver" in window))return load();var io=new IntersectionObserver(function(es){for(var i=0;i<es.length;i++)if(es[i].isIntersecting){io.disconnect();load();return}},{rootMargin:"500px"});for(var i=0;i<els.length;i++)io.observe(els[i])})(${cfg});`;
 }
 
 const WAVE_TILE = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 100" preserveAspectRatio="none"><path d="M0 50C150 0 150 0 300 50S450 100 600 50V100H0Z"/></svg>');
@@ -466,7 +508,20 @@ ${[
 .art-grain{background:radial-gradient(120% 120% at 20% 10%,var(--c3),var(--c1) 60%,color-mix(in srgb,var(--c1) 72%,#000))}
 .art-grain>i{inset:-100%;background-image:url('data:image/svg+xml,${NOISE_TILE}');opacity:.42;mix-blend-mode:overlay;animation:art-grain calc(var(--d) * .9) steps(6) infinite}
 @keyframes art-grain{0%{transform:translate(0,0)}17%{transform:translate(-7%,4%)}33%{transform:translate(5%,-6%)}50%{transform:translate(-3%,8%)}67%{transform:translate(8%,2%)}83%{transform:translate(-6%,-4%)}}
-@media (prefers-reduced-motion:reduce){.blk-art,.blk-art *{animation:none!important}.art-pause{display:none}}
+.fx-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;opacity:0;transition:opacity .9s ease}
+.fx-canvas.fx-ready{opacity:1}
+.blk-bg>.fx-canvas{z-index:1}.blk-bg>span{z-index:2}
+.art-3d{background:radial-gradient(55% 75% at 72% 38%,color-mix(in srgb,var(--c2) 42%,transparent),transparent 70%),radial-gradient(45% 60% at 18% 78%,color-mix(in srgb,var(--c3) 38%,transparent),transparent 70%),var(--c1)}
+.art-galaxy3d,.art-globe3d{background:radial-gradient(40% 55% at 66% 45%,color-mix(in srgb,var(--c2) 35%,transparent),transparent 70%),radial-gradient(120% 120% at 50% 50%,var(--c1),color-mix(in srgb,var(--c1) 70%,#000))}
+.blk-photo{position:absolute;inset:0;background-size:cover;background-position:center}
+:is(.pfx-pan,.pfx-zoom,.pfx-tilt) .blk-bg{overflow:hidden}
+.pfx-pan .blk-photo{animation:pfx-pan calc(var(--fx-dur,.7s) * 50) ease-in-out infinite alternate;will-change:transform}
+.pfx-zoom .blk-photo{animation:pfx-zoom calc(var(--fx-dur,.7s) * 34) ease-in-out infinite alternate;will-change:transform}
+.pfx-tilt .blk-photo{transform:perspective(1100px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) scale(1.1);transition:transform .35s ease-out}
+:is(.art-paused,.art-idle) .blk-photo{animation-play-state:paused!important}
+@keyframes pfx-pan{from{transform:scale(1.16) translateX(-5%)}to{transform:scale(1.16) translateX(5%)}}
+@keyframes pfx-zoom{from{transform:scale(1)}to{transform:scale(1.18)}}
+@media (prefers-reduced-motion:reduce){.blk-art,.blk-art *,.blk-photo{animation:none!important}.art-pause{display:none}}
 `;
 
 /**
