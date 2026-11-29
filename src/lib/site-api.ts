@@ -1,5 +1,5 @@
 /** Settings → Your website: the company's generated page (docs/done-for-you.md → "Generated sites"). */
-import type { SiteBlock } from "@/lib/site-blocks";
+import type { SiteBlock, SiteCustomPage, SiteMenuItem } from "@/lib/site-blocks";
 import type { SiteStyle, SiteThemeChoice, SiteThemeId } from "@/lib/site-style";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -53,6 +53,10 @@ export interface SiteView {
     /** The builder's blocks for the middle of the page (the built-in sections until customised). */
     blocks: SiteBlock[];
     blocksCustomised: boolean;
+    /** The owner's own pages, with the address each actually got (null while hidden). */
+    customPages: Array<SiteCustomPage & { livePath: string | null }>;
+    /** The top menu; null = no menu. */
+    menu: SiteMenuItem[] | null;
     /** The stock photo for the top while the owner has no photos (Unsplash). */
     stock: null | {
       available: boolean;
@@ -123,6 +127,8 @@ export interface SiteEditInput {
   mode?: SiteMode;
   /** The builder's blocks; null goes back to the built-in sections. */
   blocks?: SiteBlock[] | null;
+  customPages?: SiteCustomPage[];
+  menu?: SiteMenuItem[] | null;
   theme?: SiteThemeChoice;
   color?: string | null;
 }
@@ -322,9 +328,15 @@ export function useAddJobPhotoToSite(orgId: string, companyId: string | null) {
 
 // ── Site builder (docs/site-builder.md) ──────────────────────────────────────
 
-/** The home page drawn with unsaved blocks, for the builder's live preview. */
-export async function fetchBuilderPreview(orgId: string, companyId: string, blocks: SiteBlock[]): Promise<string> {
-  const data = await apiFetch<{ html: string }>(`${path(orgId, companyId)}/preview`, { method: "POST", body: JSON.stringify({ blocks }) });
+export interface BuilderDraft {
+  blocks: SiteBlock[];
+  customPages: SiteCustomPage[];
+  menu: SiteMenuItem[] | null;
+}
+
+/** The home page (or one of the owner's pages) drawn from the unsaved draft, for the live preview. */
+export async function fetchBuilderPreview(orgId: string, companyId: string, draft: BuilderDraft, page: string | null = null): Promise<string> {
+  const data = await apiFetch<{ html: string }>(`${path(orgId, companyId)}/preview`, { method: "POST", body: JSON.stringify({ ...draft, page }) });
   return data.html;
 }
 

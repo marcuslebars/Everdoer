@@ -10,7 +10,8 @@ Delivery, one PR at a time:
 2. **Live-preview editor**: a full-screen builder (desktop and tablet first) with the real page
    in an iframe, a block list you drag to reorder, click-to-edit panels, an "Add block"
    library, and draft → publish.
-3. **Pages and menu**: the owner's own pages built from the same blocks, plus a top menu.
+3. **Pages and menu**: the owner's own pages built from the same blocks, plus a top menu
+   (see "Pages and menu" below).
 
 Phones keep the simple Settings → Your website editing until a touch version follows.
 
@@ -111,6 +112,37 @@ wider; the button is hidden on phones, and the page itself says to use a compute
   at once. Blocks with nothing to show yet are listed first ("they'll be removed"). After a save
   the editor shows what the server stored. Leaving with unsaved changes asks first, and the
   browser warns on close or reload.
+
+## Pages and menu
+
+**The owner's pages** (`settings.customPages`, `parseCustomPages`): up to 10, each with a title,
+an address (`path`, from the title if empty), a description for search results, the quote form
+on or off, live or hidden, and its own blocks (custom blocks only: the six built-in sections stay
+on the home page).
+
+- Served at `/<site>/<path>`, and `https://their-domain/<path>` (the edge Worker already forwards
+  one-segment paths). They're in `sitePages` as `kind: "custom"`, so the sitemap, page stats and
+  the owner preview (`?page=`) include them.
+- Generated service and town pages claim their addresses first, so their URLs never move; an
+  owner page that clashes gets `-2` (the builder shows where it actually lives). Price pages
+  (business has its own website) still get no generated pages, but do get the owner's.
+- Hidden pages aren't served (404), aren't in the sitemap and drop out of the menu. The builder
+  still previews them.
+- The page: a short header (breadcrumb, title, description) in the look's hero style, its
+  blocks, then the quote form. Without the form, a "#quote" button goes to the home page's form.
+  Meta: `<title>` "Title | Business", the description (else the first text on the page), canonical,
+  BreadcrumbList JSON-LD.
+
+**The menu** (`settings.menu`, `parseSiteMenu`): null means no menu, so every existing page
+is unchanged. Up to 8 links: Home, one of the owner's pages, or any link (block link rules). It
+shows in the top bar of every page, home, service, town and owner pages, with the current page
+marked `aria-current`. On phones it becomes a scrollable row under the logo. An `#anchor` link
+on another page points at the home page's anchor. Deleting a page drops its menu links.
+
+**In the builder:** a Pages list above the blocks (Home, each page, Add page, Menu). The
+selected page's blocks are edited the same way; Page settings and Menu open in the right panel.
+Undo covers pages and the menu too. Save sends `{ blocks, customPages, menu }`; the preview
+sends the same draft plus `page` (an id).
 
 Not yet: block images aren't cleaned out of storage when a block is deleted; the old Sections
 card in Settings still works alongside the builder (it moves only the built-ins).

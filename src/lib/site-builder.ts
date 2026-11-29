@@ -3,7 +3,7 @@
  * undo history, what a block still needs before it can show, and the script the live preview
  * runs. No React, no I/O.
  */
-import { BLOCK_TYPE_LABELS, blockTemplate, parseVideoUrl, type CustomBlockType, type SiteBlock } from "@/lib/site-blocks";
+import { BLOCK_TYPE_LABELS, blockTemplate, pageSlug, parseVideoUrl, type CustomBlockType, type SiteBlock, type SiteCustomPage, type SiteMenuItem } from "@/lib/site-blocks";
 
 export const SECTION_LABELS: Record<string, string> = {
   services: "Services and prices",
@@ -110,34 +110,84 @@ function structuredCloneSafe<T>(value: T): T {
 
 export const HISTORY_LIMIT = 60;
 
-export interface History {
-  past: SiteBlock[][];
-  present: SiteBlock[];
-  future: SiteBlock[][];
+export interface History<T = SiteBlock[]> {
+  past: T[];
+  present: T;
+  future: T[];
 }
 
-export function startHistory(blocks: SiteBlock[]): History {
-  return { past: [], present: blocks, future: [] };
+export function startHistory<T>(value: T): History<T> {
+  return { past: [], present: value, future: [] };
 }
 
 /**
  * A change. Typing in one field keeps replacing the last step (`coalesce` with the same key) so
  * undo goes back a word-burst, not a letter.
  */
-export function pushHistory(h: History, next: SiteBlock[], coalesce = false): History {
+export function pushHistory<T>(h: History<T>, next: T, coalesce = false): History<T> {
   if (next === h.present) return h;
   if (coalesce && h.past.length) return { past: h.past, present: next, future: [] };
   return { past: [...h.past, h.present].slice(-HISTORY_LIMIT), present: next, future: [] };
 }
 
-export function undo(h: History): History {
+export function undo<T>(h: History<T>): History<T> {
   if (!h.past.length) return h;
   return { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] };
 }
 
-export function redo(h: History): History {
+export function redo<T>(h: History<T>): History<T> {
   if (!h.future.length) return h;
   return { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) };
+}
+
+// ── Pages and menu ───────────────────────────────────────────────────────────
+
+function freshId(prefix: string, taken: Iterable<string>, random: () => number = Math.random): string {
+  const used = new Set(taken);
+  for (;;) {
+    const id = `${prefix}-${Math.floor(random() * 36 ** 6).toString(36).padStart(6, "0")}`;
+    if (!used.has(id)) return id;
+  }
+}
+
+/** A new page, its address from the title (unique among the owner's pages). */
+export function createPage(title: string, pages: SiteCustomPage[]): SiteCustomPage {
+  const base = pageSlug(title) || "page";
+  const paths = new Set(pages.map((p) => p.path));
+  let path = base;
+  for (let n = 2; paths.has(path); n += 1) path = `${base}-${n}`;
+  return {
+    id: freshId("p", pages.map((p) => p.id)),
+    path,
+    title,
+    description: "",
+    showQuote: true,
+    hidden: false,
+    blocks: [createBlock("text", []) as SiteCustomPage["blocks"][number]],
+  };
+}
+
+export function createMenuItem(kind: SiteMenuItem["kind"], items: SiteMenuItem[], extra: { label: string; pageId?: string; href?: string }): SiteMenuItem {
+  const id = freshId("m", items.map((i) => i.id));
+  if (kind === "page") return { id, label: extra.label, kind, pageId: extra.pageId ?? "" };
+  if (kind === "link") return { id, label: extra.label, kind, href: extra.href ?? "" };
+  return { id, label: extra.label, kind: "home" };
+}
+
+/** A starting menu: Home plus each page. */
+export function defaultMenu(pages: SiteCustomPage[]): SiteMenuItem[] {
+  const items: SiteMenuItem[] = [];
+  items.push(createMenuItem("home", items, { label: "Home" }));
+  for (const p of pages.filter((pg) => !pg.hidden)) items.push(createMenuItem("page", items, { label: p.title.slice(0, 40), pageId: p.id }));
+  return items;
+}
+
+/** Deleting a page also drops menu links to it. */
+export function removePage(draft: { customPages: SiteCustomPage[]; menu: SiteMenuItem[] | null }, id: string) {
+  return {
+    customPages: draft.customPages.filter((p) => p.id !== id),
+    menu: draft.menu ? draft.menu.filter((m) => !(m.kind === "page" && m.pageId === id)) : null,
+  };
 }
 
 // ── Live preview ─────────────────────────────────────────────────────────────

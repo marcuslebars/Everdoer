@@ -30,6 +30,10 @@ export const SITE_BLOCK_LIMITS = {
   embedHtml: 20_000,
   embedHeightMin: 80,
   embedHeightMax: 2000,
+  pages: 10,
+  pageTitle: 80,
+  pageDescription: 300,
+  menuItems: 8,
 } as const;
 
 export interface BlockLink {
@@ -75,6 +79,30 @@ export type SiteBlock =
 
 export type CustomSiteBlock = Exclude<SiteBlock, { type: "section" }>;
 
+/**
+ * One of the owner's own pages (docs/site-builder.md → "Pages and menu"): served at
+ * /<site>/<path> (or https://their-domain/<path>), built only from their blocks.
+ */
+export interface SiteCustomPage {
+  id: string;
+  /** The address the owner wants ("about-us"); the page gets "-2" etc. if a generated page has it. */
+  path: string;
+  title: string;
+  /** For search results and link previews; empty = from the first text on the page. */
+  description: string;
+  /** The quote form at the bottom, like every other page. */
+  showQuote: boolean;
+  /** Hidden pages aren't served, listed in the sitemap or linked from the menu. */
+  hidden: boolean;
+  blocks: CustomSiteBlock[];
+}
+
+/** A link in the site's top menu. */
+export type SiteMenuItem =
+  | { id: string; label: string; kind: "home" }
+  | { id: string; label: string; kind: "page"; pageId: string }
+  | { id: string; label: string; kind: "link"; href: string };
+
 export const BLOCK_TYPE_LABELS: Record<SiteBlockType, string> = {
   section: "Built-in section",
   text: "Text",
@@ -93,6 +121,20 @@ export function cleanLine(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
   // eslint-disable-next-line no-control-regex
   return value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** "About us & more" → "about-us-and-more" (page addresses). */
+export function pageSlug(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60)
+    .replace(/-+$/g, "");
 }
 
 /** A YouTube or Vimeo link (or bare id) → provider + id; anything else null. */

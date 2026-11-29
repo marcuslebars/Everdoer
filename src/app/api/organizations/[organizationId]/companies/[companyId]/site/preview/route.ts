@@ -3,9 +3,9 @@ import { z } from "zod";
 
 import type { Tables } from "@/server/db/database.types";
 import { siteRoute } from "@/server/api/site-route";
-import { parseSiteBlocks } from "@/server/services/dfy/site-blocks";
+import { parseCustomPages, parseSiteBlocks, parseSiteMenu } from "@/server/services/dfy/site-blocks";
 import { parseSiteContent, type SiteContent } from "@/server/services/dfy/site-content";
-import { findSitePage } from "@/server/services/dfy/site-pages";
+import { findSitePage, sitePages } from "@/server/services/dfy/site-pages";
 import { siteRuntime } from "@/server/services/dfy/site-public";
 import { renderSitePage, renderSiteSubpage } from "@/server/services/dfy/site-render";
 import { createSupabaseAdminClient } from "@/server/supabase/admin";
@@ -53,7 +53,15 @@ export async function GET(request: Request, context: RouteContext): Promise<Next
   });
 }
 
-const draftSchema = z.object({ blocks: z.array(z.record(z.string(), z.unknown())).max(60, "That's too many blocks.") }).strict();
+const draftSchema = z
+  .object({
+    blocks: z.array(z.record(z.string(), z.unknown())).max(60, "That's too many blocks."),
+    customPages: z.array(z.record(z.string(), z.unknown())).max(20).optional(),
+    menu: z.array(z.record(z.string(), z.unknown())).max(20).nullable().optional(),
+    /** One of the owner's pages (by id) instead of the home page. */
+    page: z.string().max(60).nullable().optional(),
+  })
+  .strict();
 
 /**
  * The builder's live preview (docs/site-builder.md): the home page drawn with the editor's
@@ -77,9 +85,29 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       const site = data as Pick<Tables<"company_sites">, "organization_id" | "company_id" | "slug" | "content" | "favicon_url" | "custom_domain" | "custom_domain_status"> | null;
       const content = site ? parseSiteContent(site.content) : null;
       if (!site || !content) return NextResponse.json({ error: "This company doesn't have a page yet." }, { status: 404 });
-      const draft: SiteContent = { ...content, settings: { ...content.settings, blocks: parseSiteBlocks(body.blocks) } };
-      const options = { ...(await siteRuntime(createSupabaseAdminClient(), site, draft)), preview: true, editor: true, stats: null, reviews: null };
-      return NextResponse.json({ data: { html: renderSitePage(draft, options) } }, { headers: { "cache-control": "private, no-store" } });
+      const customPages = body.customPages !== undefined ? parseCustomPages(body.customPages) : content.settings.customPages;
+      const menu = body.menu !== undefined ? parseSiteMenu(body.menu, customPages) : content.settings.menu;
+      // A hidden page still previews (the owner is working on it): show it for this draw only.
+      const shown = customPages.map((p) => (p.id === body.page ? { ...p, hidden: false } : p));
+      const draft: SiteContent = { ...content, settings: { ...content.settings, blocks: parseSiteBlocks(body.blocks), customPages: shown, menu } };
+      const base = `/api/organizations/${encodeURIComponent(organizationId)}/companies/${encodeURIComponent(companyId)}/site/preview`;
+      const options = {
+        ...(await siteRuntime(createSupabaseAdminClient(), site, draft)),
+        preview: true,
+        editor: true,
+        stats: null,
+        reviews: null,
+        pageHref: (path: string | null) => (path ? `${base}?page=${encodeURIComponent(path)}` : base),
+      };
+      let html: string;
+      if (body.page) {
+        const entry = sitePages(draft).find((p) => p.kind === "custom" && p.page.id === body.page);
+        if (!entry) return NextResponse.json({ error: "That page isn't part of this site." }, { status: 404 });
+        html = renderSiteSubpage(draft, options, entry);
+      } else {
+        html = renderSitePage(draft, options);
+      }
+      return NextResponse.json({ data: { html } }, { headers: { "cache-control": "private, no-store" } });
     },
     { manage: true },
   );

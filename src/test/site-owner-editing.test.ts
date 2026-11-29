@@ -59,7 +59,7 @@ function content(patch: Partial<SiteContent> = {}): SiteContent {
     copySource: "template",
     copyNotes: [],
     edits: {},
-    settings: { showPrices: true, stockPhoto: true, theme: "auto", color: null, sections: parseSiteSections(null), pages: defaultSitePagesSettings(), blocks: null },
+    settings: { showPrices: true, stockPhoto: true, theme: "auto", color: null, sections: parseSiteSections(null), pages: defaultSitePagesSettings(), blocks: null, customPages: [], menu: null },
     copyNote: null,
     stockPhoto: null,
     generatedAt: "2026-11-21T12:00:00.000Z",

@@ -53,6 +53,8 @@ function site(patch: Partial<Site> = {}): Site {
     stepsEdited: false,
     blocks: [],
     blocksCustomised: false,
+    customPages: [],
+    menu: null,
     pages: null,
     stock: null,
     theme: "auto",

@@ -1,3 +1,5 @@
+import { pageSlug, type SiteCustomPage } from "@/lib/site-blocks";
+
 import { defaultSitePagesSettings, MAX_AREA_PAGES, tradeProfile, uniqueTowns, type SiteContent, type SitePagesSettings, type SiteService } from "./site-content";
 
 export { MAX_AREA_PAGES };
@@ -39,19 +41,8 @@ export function parseServiceTowns(serviceArea: string | null | undefined): strin
   return uniqueTowns(parts);
 }
 
-/** "Roof snow removal" → "roof-snow-removal". */
-export function pageSlug(text: string): string {
-  return text
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/&/g, " and ")
-    .replace(/['’]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 60)
-    .replace(/-+$/g, "");
-}
+/** "Roof snow removal" → "roof-snow-removal" (shared with the builder: src/lib/site-blocks.ts). */
+export { pageSlug };
 
 export interface SiteServicePage {
   kind: "service";
@@ -67,7 +58,15 @@ export interface SiteAreaPage {
   town: string;
 }
 
-export type SitePage = SiteServicePage | SiteAreaPage;
+/** One of the owner's own pages (the builder). */
+export interface SiteCustomPageEntry {
+  kind: "custom";
+  path: string;
+  label: string;
+  page: SiteCustomPage;
+}
+
+export type SitePage = SiteServicePage | SiteAreaPage | SiteCustomPageEntry;
 
 /** The towns the area pages are built for (the owner's list, else the service area's). */
 function pagesSettings(content: SiteContent): SitePagesSettings {
@@ -104,7 +103,6 @@ function tradePath(content: SiteContent): string {
  * their own site in search.
  */
 export function sitePages(content: SiteContent): SitePage[] {
-  if (content.mode !== "full") return [];
   const settings = pagesSettings(content);
   const used = new Set<string>(RESERVED);
   const take = (base: string): string | null => {
@@ -116,13 +114,14 @@ export function sitePages(content: SiteContent): SitePage[] {
     return candidate;
   };
   const pages: SitePage[] = [];
-  if (settings.services) {
+  const full = content.mode === "full";
+  if (full && settings.services) {
     for (const service of content.facts.services.slice(0, MAX_SERVICE_PAGES)) {
       const path = take(service.label);
       if (path) pages.push({ kind: "service", path, label: service.label, service });
     }
   }
-  if (settings.areas) {
+  if (full && settings.areas) {
     const noun = tradeNoun(content);
     const prefix = tradePath(content);
     const towns = siteTowns(content);
@@ -134,7 +133,20 @@ export function sitePages(content: SiteContent): SitePage[] {
       }
     }
   }
+  // The owner's own pages, on any site (a price page too: they chose to add them). Generated
+  // pages claim their addresses first, so those never move; a clash gets "-2".
+  for (const page of content.settings.customPages ?? []) {
+    if (page.hidden) continue;
+    const path = take(page.path || page.title);
+    if (path) pages.push({ kind: "custom", path, label: page.title, page });
+  }
   return pages;
+}
+
+/** Where each of the owner's pages lives (id → path), shown or not. Hidden pages get null. */
+export function customPagePaths(content: SiteContent): Map<string, string | null> {
+  const live = new Map(sitePages(content).flatMap((p) => (p.kind === "custom" ? [[p.page.id, p.path] as const] : [])));
+  return new Map((content.settings.customPages ?? []).map((p) => [p.id, live.get(p.id) ?? null]));
 }
 
 export function findSitePage(content: SiteContent, path: string): SitePage | null {

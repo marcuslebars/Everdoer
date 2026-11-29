@@ -13,8 +13,8 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
-import { BLOCK_CSS, renderCustomBlock, type BlockRenderContext } from "./site-render-blocks";
-import { sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SitePage, type SiteServicePage } from "./site-pages";
+import { BLOCK_CSS, blockHref, renderCustomBlock, type BlockRenderContext } from "./site-render-blocks";
+import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
  * Generated sites — the HTML renderer (docs/done-for-you.md → "Generated sites").
@@ -857,6 +857,44 @@ var vk="evd-v:"+c.s+":"+c.p;if(!g(vk)){st(vk,"1");send("view")}
 document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest('a[href^="tel:"]'):null;if(a)send("call")},true)})(${cfg});</script>`;
 }
 
+/**
+ * The owner's top menu (null → none, as before the builder). Links to hidden or missing pages
+ * are left out; an in-page #anchor on another page points at the home page's anchor. The current
+ * page is marked aria-current. On phones it becomes a scrollable row under the logo.
+ */
+function menuHtml(content: SiteContent, opts: SiteRenderOptions, currentPath: string | null): string {
+  const items = content.settings.menu;
+  if (!items?.length) return "";
+  const paths = customPagePaths(content);
+  const home = pageHref(opts, null);
+  const links = items
+    .map((item) => {
+      // `attr` is ready for an attribute: page addresses are escaped here; blockHref escapes its own.
+      let attr: string | null = null;
+      let current = false;
+      let external = false;
+      if (item.kind === "home") {
+        attr = esc(home);
+        current = currentPath === null;
+      } else if (item.kind === "page") {
+        const path = paths.get(item.pageId) ?? null;
+        if (path) {
+          attr = esc(pageHref(opts, path));
+          current = currentPath === path;
+        }
+      } else {
+        const raw = blockHref(item.href, true);
+        if (raw && raw.startsWith("#")) attr = currentPath === null ? raw : `${esc(home)}${raw}`;
+        else attr = raw;
+        external = Boolean(raw && /^https?:/i.test(raw));
+      }
+      if (!attr) return "";
+      return `<li><a href="${attr}"${current ? ' aria-current="page"' : ""}${external ? ' rel="noopener"' : ""}>${esc(item.label)}</a></li>`;
+    })
+    .filter(Boolean);
+  return links.length ? `<nav class="menu" aria-label="Site menu"><ul>${links.join("")}</ul></nav>` : "";
+}
+
 /** Where a link to one of the site's pages goes (null = the home page). */
 function pageHref(opts: SiteRenderOptions, path: string | null): string {
   return opts.pageHref ? opts.pageHref(path) : sitePageUrl(opts.url, path);
@@ -916,6 +954,7 @@ function documentHtml(
     : "";
 
   const homeLink = extra.home ? "#main" : esc(pageHref(opts, null));
+  const menu = menuHtml(content, opts, extra.home ? null : (extra.path ?? null));
   return `<!doctype html>
 <html lang="en-CA">
 <head>
@@ -926,6 +965,7 @@ ${head(content, opts, theme, look, meta)}
 ${opts.preview ? '<div class="preview">Preview. Only you can see this until the page is published.</div>' : ""}
 <div class="top"><div class="wrap">
   <a class="brand" href="${homeLink}" aria-label="${esc(f.name)}${extra.home ? "" : " home page"}">${logo ? `<img src="${logo}" alt="${esc(f.name)} logo">` : `<span class="wordmark">${esc(f.name)}</span>`}</a>
+  ${menu}
   ${extra.topLinks ? `<div class="top-links">${extra.topLinks}</div>` : ""}
 </div></div>
 <main id="main">
@@ -988,6 +1028,15 @@ function subpageMeta(content: SiteContent, opts: SiteRenderOptions, page: SitePa
       jsonLd: [service, breadcrumbLd(opts, f.name, page)],
     };
   }
+  if (page.kind === "custom") {
+    const firstText = page.page.blocks.flatMap((b) => ("body" in b && b.body ? [b.body] : "text" in b && b.text ? [b.text] : [])).find(Boolean) ?? "";
+    return {
+      title: `${page.label} | ${f.name}`.slice(0, 120),
+      description: (page.page.description || firstText.replace(/\s+/g, " ") || `${page.label} from ${f.name}. ${reach}`).slice(0, 300),
+      url,
+      jsonLd: [breadcrumbLd(opts, f.name, page)],
+    };
+  }
   const services = f.services.slice(0, 4).map((s) => s.label.toLowerCase());
   const business = { ...buildJsonLd(content, opts), areaServed: { "@type": "City", name: page.town } };
   return {
@@ -1015,6 +1064,7 @@ function linkList(id: string, title: string, items: Array<{ href: string; label:
  * word); the owner's hidden sections stay hidden here too.
  */
 export function renderSiteSubpage(content: SiteContent, opts: SiteRenderOptions, page: SitePage): string {
+  if (page.kind === "custom") return renderCustomPage(content, opts, page);
   const f = content.facts;
   const copy = effectiveCopy(content);
   const theme = siteTheme(f, content.settings.color);
@@ -1110,6 +1160,33 @@ ${hidden.has("about") ? "" : `<section class="section flow" id="about" aria-labe
     quoteForm(content, opts, service?.label ?? null),
   ];
   return documentHtml(content, opts, theme, look, subpageMeta(content, opts, page), parts, { home: false, path: page.path });
+}
+
+/**
+ * One of the owner's own pages (the builder): a short header with the title, their blocks, and
+ * the quote form unless they turned it off. Same look, top bar, menu, footer and call bar.
+ */
+export function renderCustomPage(content: SiteContent, opts: SiteRenderOptions, entry: SiteCustomPageEntry): string {
+  const f = content.facts;
+  const theme = siteTheme(f, content.settings.color);
+  const look = resolveSiteTheme(content.settings.theme, f.tradeId);
+  const tel = telHref(f.phoneE164);
+  const page = entry.page;
+  const quote = page.showQuote ? quoteForm(content, opts) : "";
+  const heroClass = look === "classic" ? "classic" : look === "clean" ? "clean" : theme.variant;
+  const hero = `<header class="hero ${heroClass} page-hero">
+  <div class="wrap">
+    <div class="hero-text">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="${esc(pageHref(opts, null))}">${esc(f.name)}</a><span aria-hidden="true"> / </span><span aria-current="page">${esc(page.title)}</span></nav>
+      <h1${look === "bold" && page.title.length <= BOLD_CAPS_MAX ? ' class="caps"' : ""}>${esc(page.title)}</h1>
+      ${page.description ? `<p class="sub">${esc(page.description)}</p>` : ""}
+    </div>
+  </div>
+</header>`;
+  // "#quote" on a page without the form goes to the home page's form.
+  const ctx: BlockRenderContext = { facts: f, tel, hasQuote: Boolean(quote), editor: opts.editor, icons: ICON, homeHref: pageHref(opts, null) };
+  const blocks = page.blocks.map((b) => renderCustomBlock(b, ctx));
+  return documentHtml(content, opts, theme, look, subpageMeta(content, opts, entry), [hero, ...blocks, quote], { home: false, path: entry.path });
 }
 
 /** Neutral not-found page (unknown, draft and unpublished slugs all look the same). */
