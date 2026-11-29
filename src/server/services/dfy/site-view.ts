@@ -9,7 +9,7 @@ import { loadOrganizationBrand } from "@/server/services/platform-brand";
 import type { TenantServiceContext } from "@/server/services/shared";
 
 import type { SiteBlock, SiteCustomPage, SiteMenuItem } from "./site-blocks";
-import { defaultSiteSteps, effectiveCopy, effectiveSteps, parseSiteContent, siteBlocks, SITE_SECTION_LABELS, type SiteContent } from "./site-content";
+import { defaultSiteSteps, effectiveCopy, effectiveSteps, parseSiteContent, siteBlocks, SITE_SECTION_LABELS, type SiteContent, type SiteEdits } from "./site-content";
 import { cloudflareConfig, type DomainDns, type DomainStatus } from "./site-domain";
 import { customPagePaths, parseServiceTowns, sitePages, sitePageUrl } from "./site-pages";
 import { unsplashAccessKey } from "./site-stock";
@@ -114,6 +114,8 @@ const EMPTY_EDITING = {
   /** The owner's own pages, each with the address it actually got (null while hidden). */
   customPages: [] as Array<SiteCustomPage & { livePath: string | null }>,
   menu: null as SiteMenuItem[] | null,
+  /** The owner's raw edits (what the builder edits in place and saves back whole). */
+  edits: {} as SiteEdits,
 };
 
 /** The owner-editable parts: sections, service lines, questions, steps and the writer note. */
@@ -155,6 +157,7 @@ function contentEditing(content: SiteContent): typeof EMPTY_EDITING {
       return content.settings.customPages.map((p) => ({ ...p, livePath: paths.get(p.id) ?? null }));
     })(),
     menu: content.settings.menu,
+    edits: content.edits,
   };
 }
 

@@ -3,7 +3,17 @@
  * undo history, what a block still needs before it can show, and the script the live preview
  * runs. No React, no I/O.
  */
-import { BLOCK_TYPE_LABELS, blockTemplate, pageSlug, parseVideoUrl, type CustomBlockType, type SiteBlock, type SiteCustomPage, type SiteMenuItem } from "@/lib/site-blocks";
+import {
+  BLOCK_TYPE_LABELS,
+  blockTemplate,
+  pageSlug,
+  parseVideoUrl,
+  type CustomBlockType,
+  type SiteBlock,
+  type SiteCustomPage,
+  type SiteEditsDraft,
+  type SiteMenuItem,
+} from "@/lib/site-blocks";
 
 export const SECTION_LABELS: Record<string, string> = {
   services: "Services and prices",
@@ -190,6 +200,132 @@ export function removePage(draft: { customPages: SiteCustomPage[]; menu: SiteMen
   };
 }
 
+// ── Editing text on the page ─────────────────────────────────────────────────
+
+interface TextDraft {
+  blocks: SiteBlock[];
+  customPages: SiteCustomPage[];
+  edits: SiteEditsDraft;
+}
+
+/** Longest text each place takes (the server enforces the same). */
+const MAX: Record<string, number> = {
+  headline: 90,
+  subhead: 220,
+  about: 1200,
+  title: 80,
+  serviceBlurb: 200,
+  "faq.question": 140,
+  "faq.answer": 600,
+  "step.title": 60,
+  "step.text": 200,
+  heading: 120,
+  body: 4000,
+  text: 600,
+  caption: 300,
+  quote: 800,
+  name: 80,
+  detail: 80,
+  label: 40,
+  "page.title": 80,
+  "page.description": 300,
+};
+
+function clip(value: string, max: number, multi: boolean): string {
+  const v = multi ? value.replace(/\r\n?/g, "\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n") : value.replace(/\s+/g, " ");
+  return v.trim().slice(0, max);
+}
+
+function setIn<T>(list: T[], i: number, patch: Partial<T>): T[] | null {
+  if (!Number.isInteger(i) || i < 0 || i >= list.length) return null;
+  return list.map((x, j) => (j === i ? { ...x, ...patch } : x));
+}
+
+/**
+ * Text typed on the page (a `data-edit` target from the preview) → the new draft, or null when
+ * the target isn't one we know or the change can't stand (a question or step can't be empty).
+ * `current` is what the page shows for the lists the owner hasn't edited yet (ours).
+ *
+ * Targets: headline · subhead · about · titles.<section> · serviceBlurbs.<key> ·
+ * faqs.<i>.question|answer · steps.<i>.title|text · page.title|description (the open page) ·
+ * block.<id>.<field> · block.<id>.items.<i>.<field> · block.<id>.button.label
+ */
+export function applyTextEdit<D extends TextDraft>(
+  draft: D,
+  target: string,
+  raw: string,
+  where: { pageId: string | null; faqs: Array<{ question: string; answer: string }>; steps: Array<{ title: string; text: string }> },
+): D | null {
+  const parts = target.split(".");
+  const e = draft.edits ?? {};
+  const edits = (next: SiteEditsDraft): D => ({ ...draft, edits: next });
+
+  if (target === "headline" || target === "subhead" || target === "about") {
+    const v = clip(raw, MAX[target], false);
+    return edits({ ...e, [target]: v || null });
+  }
+  if (parts[0] === "titles" && parts.length === 2) {
+    const titles = { ...(e.titles ?? {}) } as Record<string, string>;
+    const v = clip(raw, MAX.title, false);
+    if (v) titles[parts[1]] = v;
+    else delete titles[parts[1]];
+    return edits({ ...e, titles });
+  }
+  if (parts[0] === "serviceBlurbs" && parts.length === 2) {
+    const blurbs = { ...(e.serviceBlurbs ?? {}) };
+    const v = clip(raw, MAX.serviceBlurb, false);
+    if (v) blurbs[parts[1]] = v;
+    else delete blurbs[parts[1]];
+    return edits({ ...e, serviceBlurbs: blurbs });
+  }
+  if ((parts[0] === "faqs" || parts[0] === "steps") && parts.length === 3) {
+    const field = parts[2];
+    const isFaq = parts[0] === "faqs";
+    if (isFaq ? field !== "question" && field !== "answer" : field !== "title" && field !== "text") return null;
+    const v = clip(raw, MAX[`${isFaq ? "faq" : "step"}.${field}`], false);
+    if (!v) return null;
+    const list = (isFaq ? (e.faqs ?? where.faqs) : (e.steps ?? where.steps)) as Array<Record<string, string>>;
+    const next = setIn(list, Number(parts[1]), { [field]: v });
+    return next ? edits({ ...e, [parts[0]]: next }) : null;
+  }
+  if (parts[0] === "page" && parts.length === 2 && where.pageId && (parts[1] === "title" || parts[1] === "description")) {
+    const v = clip(raw, MAX[`page.${parts[1]}`], false);
+    if (parts[1] === "title" && !v) return null;
+    return { ...draft, customPages: draft.customPages.map((p) => (p.id === where.pageId ? { ...p, [parts[1]]: v } : p)) };
+  }
+  if (parts[0] === "block" && parts.length >= 3) {
+    const id = parts[1];
+    const path = parts.slice(2);
+    const list: SiteBlock[] = where.pageId ? (draft.customPages.find((p) => p.id === where.pageId)?.blocks ?? []) : draft.blocks;
+    const block = list.find((b) => b.id === id) as unknown as Record<string, unknown> | undefined;
+    if (!block || block.type === "section") return null;
+    let patch: Record<string, unknown> | null = null;
+    if (path.length === 1 && ["heading", "body", "text", "caption"].includes(path[0]) && path[0] in block) {
+      const multi = path[0] === "body" || path[0] === "text";
+      patch = { [path[0]]: clip(raw, MAX[path[0]], multi) };
+    } else if (path.length === 2 && path[0] === "button" && path[1] === "label" && block.button) {
+      const v = clip(raw, MAX.label, false);
+      if (!v) return null;
+      patch = { button: { ...(block.button as object), label: v } };
+    } else if (path.length === 3 && path[0] === "items" && Array.isArray(block.items)) {
+      const field = path[2];
+      const allowed = block.type === "testimonials" ? ["quote", "name", "detail"] : block.type === "buttons" ? ["label"] : [];
+      if (!allowed.includes(field)) return null;
+      const v = clip(raw, MAX[field], field === "quote");
+      if (!v && field !== "detail") return null;
+      const items = setIn(block.items as Array<Record<string, unknown>>, Number(path[1]), { [field]: v });
+      if (!items) return null;
+      patch = { items };
+    }
+    if (!patch) return null;
+    const nextList = list.map((b) => (b.id === id ? ({ ...b, ...patch } as SiteBlock) : b));
+    return where.pageId
+      ? { ...draft, customPages: draft.customPages.map((p) => (p.id === where.pageId ? { ...p, blocks: nextList as SiteCustomPage["blocks"] } : p)) }
+      : { ...draft, blocks: nextList };
+  }
+  return null;
+}
+
 // ── Live preview ─────────────────────────────────────────────────────────────
 
 /**
@@ -199,10 +335,21 @@ export function removePage(draft: { customPages: SiteCustomPage[]; menu: SiteMen
  */
 export const PREVIEW_SCRIPT = `(function(){
 var st=document.createElement("style");
-st.textContent="[data-block]{cursor:pointer;transition:outline-color .1s}[data-block]:hover{outline:2px dashed rgba(37,99,235,.55);outline-offset:-2px}[data-block].evd-sel{outline:3px solid #2563eb;outline-offset:-3px}.preview{display:none}";
+st.textContent="[data-block]{cursor:pointer;transition:outline-color .1s}[data-block]:hover{outline:2px dashed rgba(37,99,235,.55);outline-offset:-2px}[data-block].evd-sel{outline:3px solid #2563eb;outline-offset:-3px}.preview{display:none}[data-edit]{cursor:text;border-radius:3px}[data-edit]:hover{box-shadow:0 0 0 1px rgba(37,99,235,.6)}[data-edit][contenteditable]{outline:2px solid #2563eb;outline-offset:2px;box-shadow:none}[data-edit]:empty::before{content:'Click to add text';opacity:.45}";
 document.head.appendChild(st);
 function send(m){try{parent.postMessage(Object.assign({evd:1},m),"*")}catch(e){}}
-document.addEventListener("click",function(e){var t=e.target;var b=t&&t.closest?t.closest("[data-block]"):null;e.preventDefault();e.stopPropagation();send({type:"select",id:b?b.getAttribute("data-block"):null})},true);
+var editing=null,tm2=null;
+function blockOf(el){var b=el&&el.closest?el.closest("[data-block]"):null;return b?b.getAttribute("data-block"):null}
+function text(el){return el.innerText.replace(/\\u00a0/g," ")}
+function push(el){send({type:"text",target:el.getAttribute("data-edit"),value:text(el)})}
+function stop(){if(!editing)return;var el=editing;editing=null;clearTimeout(tm2);push(el);el.removeAttribute("contenteditable");send({type:"textdone"})}
+function start(el){if(editing===el)return;stop();editing=el;try{el.contentEditable="plaintext-only"}catch(e){}if(el.contentEditable!=="plaintext-only")el.contentEditable="true";el.focus();send({type:"textstart"})}
+document.addEventListener("mousedown",function(e){var t=e.target;var el=t&&t.closest?t.closest("[data-edit]"):null;if(el){start(el);send({type:"select",id:blockOf(el)})}else if(editing&&!(t&&t.closest&&t.closest("[contenteditable]")))stop()},true);
+document.addEventListener("input",function(e){var el=e.target&&e.target.closest?e.target.closest("[data-edit]"):null;if(!el||el!==editing)return;clearTimeout(tm2);tm2=setTimeout(function(){push(el)},200)},true);
+document.addEventListener("keydown",function(e){if(!editing)return;if(e.key==="Escape"||(e.key==="Enter"&&!editing.hasAttribute("data-multi"))){e.preventDefault();var el=editing;stop();el.blur()}},true);
+document.addEventListener("paste",function(e){if(!editing)return;e.preventDefault();var t=(e.clipboardData||window.clipboardData).getData("text/plain")||"";if(!editing.hasAttribute("data-multi"))t=t.replace(/\\s+/g," ");document.execCommand("insertText",false,t)},true);
+document.addEventListener("focusout",function(e){if(editing&&e.target===editing)setTimeout(function(){if(editing&&document.activeElement!==editing)stop()},0)},true);
+document.addEventListener("click",function(e){var t=e.target;e.preventDefault();if(t&&t.closest&&t.closest("[data-edit]")){e.stopPropagation();return}var b=t&&t.closest?t.closest("[data-block]"):null;e.stopPropagation();send({type:"select",id:b?b.getAttribute("data-block"):null})},true);
 document.addEventListener("submit",function(e){e.preventDefault()},true);
 function mark(id,scroll){var all=document.querySelectorAll("[data-block]");for(var i=0;i<all.length;i++){var el=all[i];var on=el.getAttribute("data-block")===id;el.classList.toggle("evd-sel",on);if(on&&scroll){var r=el.getBoundingClientRect();if(r.top<0||r.top>innerHeight*0.6)el.scrollIntoView({block:"start",behavior:"smooth"})}}}
 window.addEventListener("message",function(e){var d=e.data||{};if(!d.evd)return;if(d.type==="select")mark(d.id,d.scroll);if(d.type==="scroll")window.scrollTo(0,d.y||0)});

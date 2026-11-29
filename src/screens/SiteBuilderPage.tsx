@@ -25,6 +25,7 @@ import { useSettingsCompany } from "@/lib/settings-company";
 import { fetchBuilderPreview, uploadBlockImage, useSaveSiteEdits, useSite, type BuilderDraft, type SiteView } from "@/lib/site-api";
 import { SITE_BLOCK_LIMITS, type CustomBlockType, type CustomSiteBlock, type SiteBlock, type SiteCustomPage } from "@/lib/site-blocks";
 import {
+  applyTextEdit,
   createBlock,
   createPage,
   duplicateBlock,
@@ -70,6 +71,7 @@ function draftOf(site: NonNullable<SiteView["site"]>): BuilderDraft {
     blocks: site.blocks,
     customPages: (site.customPages ?? []).map(({ livePath: _livePath, ...p }) => p),
     menu: site.menu ?? null,
+    edits: site.edits ?? {},
   };
 }
 
@@ -108,6 +110,13 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmDeletePage, setConfirmDeletePage] = useState<SiteCustomPage | null>(null);
   const lastTypingKey = useRef<string | null>(null);
+  /** Text typed on the page is already showing there: don't redraw (it would drop the cursor). */
+  const skipRedraw = useRef(false);
+  /** The owner is typing on the page right now; a redraw waits until they stop. */
+  const typingOnPage = useRef(false);
+  /** The page shows text we didn't keep (an emptied question): redraw once typing stops. */
+  const needRedraw = useRef(false);
+  const [redrawTick, setRedrawTick] = useState(0);
 
   // Load once per company: later refetches (after a save) don't throw away the editor's state.
   useEffect(() => {
@@ -135,6 +144,14 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   const requestNo = useRef(0);
   useEffect(() => {
     if (!draft) return;
+    if (skipRedraw.current) {
+      skipRedraw.current = false;
+      return;
+    }
+    if (typingOnPage.current) {
+      needRedraw.current = true;
+      return;
+    }
     const n = (requestNo.current += 1);
     setPreviewLoading(true);
     const t = setTimeout(() => {
@@ -150,7 +167,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         });
     }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [draft, pageId, orgId, companyId]);
+  }, [draft, pageId, orgId, companyId, redrawTick]);
 
   const changeDraft = useCallback((update: (d: BuilderDraft) => BuilderDraft, typingKey: string | null = null) => {
     setHistory((h) => {
@@ -173,6 +190,43 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
       ),
     [changeDraft, pageId],
   );
+
+  /** Text typed on the page itself (BuilderPreview → data-edit targets). */
+  const onText = useCallback(
+    (target: string, value: string) => {
+      if (!site) return;
+      typingOnPage.current = true;
+      setHistory((h) => {
+        if (!h) return h;
+        const next = applyTextEdit(h.present, target, value, { pageId, faqs: site.faqs ?? [], steps: site.steps ?? [] });
+        if (!next) {
+          needRedraw.current = true;
+          return h;
+        }
+        if (JSON.stringify(next) === JSON.stringify(h.present)) return h;
+        const key = `text:${pageId ?? "home"}:${target}`;
+        const coalesce = key === lastTypingKey.current;
+        lastTypingKey.current = key;
+        skipRedraw.current = true;
+        return pushHistory(h, next, coalesce);
+      });
+    },
+    [site, pageId],
+  );
+  const onTextStart = useCallback(() => {
+    typingOnPage.current = true;
+  }, []);
+  /** Typing in a spot finished: if the page needs to catch up, redraw once they've stopped. */
+  const onTextDone = useCallback(() => {
+    typingOnPage.current = false;
+    lastTypingKey.current = null;
+    setTimeout(() => {
+      if (!typingOnPage.current && needRedraw.current) {
+        needRedraw.current = false;
+        setRedrawTick((t) => t + 1);
+      }
+    }, 600);
+  }, []);
 
   const doUndo = useCallback(() => {
     lastTypingKey.current = null;
@@ -227,7 +281,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
     if (!draft) return;
     setConfirmSave(null);
     try {
-      const view = await save.mutateAsync({ blocks: draft.blocks, customPages: draft.customPages, menu: draft.menu });
+      const view = await save.mutateAsync({ blocks: draft.blocks, customPages: draft.customPages, menu: draft.menu, edits: draft.edits });
       // The server cleans what it stores: show exactly that, as a fresh undo point.
       const fresh = view.site ? draftOf(view.site) : draft;
       setHistory((h) => (h ? pushHistory(h, fresh) : startHistory(fresh)));
@@ -458,7 +512,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {!page || page.showQuote ? fixedRow("Quote form (always last)") : null}
             </div>
           ) : (
-            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={selectedId} onSelect={onSelect} />
+            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={selectedId} onSelect={onSelect} onText={onText} onTextStart={onTextStart} onTextDone={onTextDone} />
           )}
         </main>
 
@@ -567,7 +621,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
                   </button>
                 ) : null}
               </div>
-              <p className="text-xs text-muted-foreground">Drag blocks to move them. Click one, here or on the page, to change it.</p>
+              <p className="text-xs text-muted-foreground">Drag blocks to move them. Click one to change it, or click any text on the page and type.</p>
               <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">{page ? "Page title" : "Top of the page (headline and buttons)"}</p>
               {blocks.length === 0 ? <p className="rounded-md border border-dashed border-border px-2.5 py-3 text-center text-xs text-muted-foreground">No blocks yet. Use Add block below.</p> : null}
               <BlockList
@@ -587,7 +641,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
         {/* Preview */}
         <main className="min-w-0 flex-1">
-          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={selectedId} onSelect={onSelect} />
+          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={selectedId} onSelect={onSelect} onText={onText} onTextStart={onTextStart} onTextDone={onTextDone} />
         </main>
 
         {/* Inspector */}

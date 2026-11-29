@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { Tables } from "@/server/db/database.types";
 import { siteRoute } from "@/server/api/site-route";
 import { parseCustomPages, parseSiteBlocks, parseSiteMenu } from "@/server/services/dfy/site-blocks";
-import { parseSiteContent, type SiteContent } from "@/server/services/dfy/site-content";
+import { parseSiteContent, parseSiteEdits, type SiteContent } from "@/server/services/dfy/site-content";
 import { findSitePage, sitePages } from "@/server/services/dfy/site-pages";
 import { siteRuntime } from "@/server/services/dfy/site-public";
 import { renderSitePage, renderSiteSubpage } from "@/server/services/dfy/site-render";
@@ -58,6 +58,8 @@ const draftSchema = z
     blocks: z.array(z.record(z.string(), z.unknown())).max(60, "That's too many blocks."),
     customPages: z.array(z.record(z.string(), z.unknown())).max(20).optional(),
     menu: z.array(z.record(z.string(), z.unknown())).max(20).nullable().optional(),
+    /** The builder's edits (headline, section titles, questions…); absent = the saved ones. */
+    edits: z.record(z.string(), z.unknown()).optional(),
     /** One of the owner's pages (by id) instead of the home page. */
     page: z.string().max(60).nullable().optional(),
   })
@@ -89,7 +91,11 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       const menu = body.menu !== undefined ? parseSiteMenu(body.menu, customPages) : content.settings.menu;
       // A hidden page still previews (the owner is working on it): show it for this draw only.
       const shown = customPages.map((p) => (p.id === body.page ? { ...p, hidden: false } : p));
-      const draft: SiteContent = { ...content, settings: { ...content.settings, blocks: parseSiteBlocks(body.blocks), customPages: shown, menu } };
+      const draft: SiteContent = {
+        ...content,
+        edits: body.edits !== undefined ? parseSiteEdits(body.edits) : content.edits,
+        settings: { ...content.settings, blocks: parseSiteBlocks(body.blocks), customPages: shown, menu },
+      };
       const base = `/api/organizations/${encodeURIComponent(organizationId)}/companies/${encodeURIComponent(companyId)}/site/preview`;
       const options = {
         ...(await siteRuntime(createSupabaseAdminClient(), site, draft)),

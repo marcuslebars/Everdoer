@@ -1,6 +1,6 @@
 import type { BlockImage, BlockLink, CustomSiteBlock, SocialNetwork } from "./site-blocks";
 import type { SiteFacts } from "./site-content";
-import { esc, safeHref } from "./site-render";
+import { editAttr, esc, safeHref } from "./site-render";
 
 /**
  * Drawing the owner's own blocks (site-blocks.ts) as HTML. Same rules as site-render.ts:
@@ -48,12 +48,13 @@ function external(href: string): string {
   return /^https?:/i.test(href) ? ' rel="noopener" target="_blank"' : "";
 }
 
-function linkButton(link: BlockLink | null, cls: string, ctx: BlockRenderContext): string {
+function linkButton(link: BlockLink | null, cls: string, ctx: BlockRenderContext, target = ""): string {
   if (!link) return "";
+  const label = `<span${target ? editAttr(ctx, target) : ""}>${esc(link.label)}</span>`;
   const homeQuote = link.href === "#quote" && !ctx.hasQuote && ctx.homeHref ? safeHref(ctx.homeHref) : null;
-  if (homeQuote) return `<a class="${cls}" href="${homeQuote}#quote">${esc(link.label)}</a>`;
+  if (homeQuote) return `<a class="${cls}" href="${homeQuote}#quote">${ctx.editor ? label : esc(link.label)}</a>`;
   const href = blockHref(link.href, ctx.hasQuote);
-  return href ? `<a class="${cls}" href="${href}"${external(href)}>${esc(link.label)}</a>` : "";
+  return href ? `<a class="${cls}" href="${href}"${external(href)}>${ctx.editor ? label : esc(link.label)}</a>` : "";
 }
 
 /** Plain text → paragraphs (blank lines) with line breaks. */
@@ -70,8 +71,8 @@ function img(image: BlockImage | null, loading: "lazy" | "eager" = "lazy"): stri
   return src ? `<img src="${src}" alt="${esc(image?.alt ?? "")}" loading="${loading}" decoding="async">` : "";
 }
 
-function head(id: string, heading: string, extra = ""): string {
-  return heading ? `<div class="section-head"><h2 id="${id}-title">${esc(heading)}</h2>${extra}</div>` : "";
+function head(id: string, heading: string, ctx: BlockRenderContext, target: string, extra = ""): string {
+  return heading ? `<div class="section-head"><h2 id="${id}-title"${editAttr(ctx, target)}>${esc(heading)}</h2>${extra}</div>` : "";
 }
 
 function wrap(block: CustomSiteBlock, inner: string, ctx: BlockRenderContext): string {
@@ -101,43 +102,48 @@ export const EMBED_SANDBOX = "allow-scripts allow-forms allow-popups allow-popup
 export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContext): string {
   if (block.hidden) return "";
   const id = `b-${block.id}`;
+  const t = (field: string) => `block.${block.id}.${field}`;
+  const h2 = (heading: string) => (heading ? `<h2 id="${id}-title"${editAttr(ctx, t("heading"))}>${esc(heading)}</h2>` : "");
   switch (block.type) {
     case "text":
-      return wrap(block, `${head(id, block.heading)}<div class="blk-body">${paragraphs(block.body)}</div>`, ctx);
+      return wrap(block, `${head(id, block.heading, ctx, t("heading"))}<div class="blk-body"${editAttr(ctx, t("body"), true)}>${paragraphs(block.body)}</div>`, ctx);
     case "image_text": {
       const picture = img(block.image);
-      const text = `<div class="blk-copy">${block.heading ? `<h2 id="${id}-title">${esc(block.heading)}</h2>` : ""}<div class="blk-body">${paragraphs(block.body)}</div>${linkButton(block.button, "btn btn-accent", ctx)}</div>`;
+      const text = `<div class="blk-copy">${h2(block.heading)}<div class="blk-body"${editAttr(ctx, t("body"), true)}>${paragraphs(block.body)}</div>${linkButton(block.button, "btn btn-accent", ctx, t("button.label"))}</div>`;
       return wrap(block, `<div class="blk-split${picture ? "" : " no-image"} img-${block.imageSide}">${picture ? `<figure class="blk-figure">${picture}</figure>` : ""}${text}</div>`, ctx);
     }
     case "gallery": {
       const items = block.images.map((im) => img(im)).filter(Boolean);
-      return items.length ? wrap(block, `${head(id, block.heading)}<ul class="gallery blk-gallery">${items.map((i) => `<li>${i}</li>`).join("")}</ul>`, ctx) : "";
+      return items.length ? wrap(block, `${head(id, block.heading, ctx, t("heading"))}<ul class="gallery blk-gallery">${items.map((i) => `<li>${i}</li>`).join("")}</ul>`, ctx) : "";
     }
     case "video": {
       const title = block.heading || block.caption || "Video";
       return wrap(
         block,
-        `${head(id, block.heading)}<div class="blk-video"><iframe src="${esc(videoEmbedUrl(block.provider, block.videoId))}" title="${esc(title)}" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${block.caption ? `<p class="blk-caption">${esc(block.caption)}</p>` : ""}`,
+        `${head(id, block.heading, ctx, t("heading"))}<div class="blk-video"><iframe src="${esc(videoEmbedUrl(block.provider, block.videoId))}" title="${esc(title)}" loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>${block.caption ? `<p class="blk-caption"${editAttr(ctx, t("caption"))}>${esc(block.caption)}</p>` : ""}`,
         ctx,
       );
     }
     case "cta":
       return wrap(
         block,
-        `<div class="blk-cta">${block.heading ? `<h2 id="${id}-title">${esc(block.heading)}</h2>` : ""}${block.text ? `<div class="blk-body">${paragraphs(block.text)}</div>` : ""}${linkButton(block.button, "btn btn-accent btn-big", ctx)}</div>`,
+        `<div class="blk-cta">${h2(block.heading)}${block.text || ctx.editor ? `<div class="blk-body"${editAttr(ctx, t("text"), true)}>${paragraphs(block.text)}</div>` : ""}${linkButton(block.button, "btn btn-accent btn-big", ctx, t("button.label"))}</div>`,
         ctx,
       );
     case "testimonials":
       return wrap(
         block,
-        `${head(id, block.heading)}<ul class="blk-quotes">${block.items
-          .map((t) => `<li><blockquote>${paragraphs(t.quote)}</blockquote><p class="blk-who"><strong>${esc(t.name)}</strong>${t.detail ? `<span>${esc(t.detail)}</span>` : ""}</p></li>`)
+        `${head(id, block.heading, ctx, t("heading"))}<ul class="blk-quotes">${block.items
+          .map(
+            (q, i) =>
+              `<li><blockquote${editAttr(ctx, t(`items.${i}.quote`), true)}>${paragraphs(q.quote)}</blockquote><p class="blk-who"><strong${editAttr(ctx, t(`items.${i}.name`))}>${esc(q.name)}</strong>${q.detail || ctx.editor ? `<span${editAttr(ctx, t(`items.${i}.detail`))}>${esc(q.detail)}</span>` : ""}</p></li>`,
+          )
           .join("")}</ul>`,
         ctx,
       );
     case "buttons": {
-      const items = block.items.map((b) => linkButton(b, `btn ${b.style === "primary" ? "btn-accent" : "btn-ghost"}`, ctx)).filter(Boolean);
-      return items.length ? wrap(block, `${head(id, block.heading)}<div class="blk-buttons">${items.join("")}</div>`, ctx) : "";
+      const items = block.items.map((b, i) => linkButton(b, `btn ${b.style === "primary" ? "btn-accent" : "btn-ghost"}`, ctx, t(`items.${i}.label`))).filter(Boolean);
+      return items.length ? wrap(block, `${head(id, block.heading, ctx, t("heading"))}<div class="blk-buttons">${items.join("")}</div>`, ctx) : "";
     }
     case "contact": {
       const f = ctx.facts;
@@ -152,7 +158,7 @@ export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContex
           return href ? `<li><a href="${href}" rel="noopener me" target="_blank">${esc(SOCIAL_LABELS[s.network])}</a></li>` : "";
         })
         .join("");
-      const info = `<div class="blk-copy">${block.heading ? `<h2 id="${id}-title">${esc(block.heading)}</h2>` : ""}${block.text ? `<div class="blk-body">${paragraphs(block.text)}</div>` : ""}${rows ? `<ul class="blk-contact">${rows}</ul>` : ""}${socials ? `<ul class="blk-social" aria-label="Find us online">${socials}</ul>` : ""}</div>`;
+      const info = `<div class="blk-copy">${h2(block.heading)}${block.text || ctx.editor ? `<div class="blk-body"${editAttr(ctx, t("text"), true)}>${paragraphs(block.text)}</div>` : ""}${rows ? `<ul class="blk-contact">${rows}</ul>` : ""}${socials ? `<ul class="blk-social" aria-label="Find us online">${socials}</ul>` : ""}</div>`;
       const map = block.mapQuery
         ? `<div class="blk-map"><iframe src="${esc(mapEmbedUrl(block.mapQuery))}" title="Map: ${esc(block.mapQuery)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe></div>`
         : "";
@@ -161,7 +167,7 @@ export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContex
     case "embed":
       return wrap(
         block,
-        `${head(id, block.heading)}<iframe class="blk-embed" sandbox="${EMBED_SANDBOX}" srcdoc="${esc(block.html)}" title="${esc(block.heading || "Embedded content")}" loading="lazy" referrerpolicy="no-referrer" style="height:${block.height}px"></iframe>`,
+        `${head(id, block.heading, ctx, t("heading"))}<iframe class="blk-embed" sandbox="${EMBED_SANDBOX}" srcdoc="${esc(block.html)}" title="${esc(block.heading || "Embedded content")}" loading="lazy" referrerpolicy="no-referrer" style="height:${block.height}px"></iframe>`,
         ctx,
       );
   }

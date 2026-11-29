@@ -108,7 +108,11 @@ export interface SiteEdits {
   faqs?: SiteFaq[] | null;
   /** The owner's "How it works" steps, replacing ours. */
   steps?: SiteStep[] | null;
+  /** The owner's heading for a built-in section ("Our services" instead of "Services and prices"). */
+  titles?: Partial<Record<SiteSectionId, string>>;
 }
+
+export const SITE_TITLE_MAX = 80;
 
 /** The sections between the hero and the quote form, which owners can reorder or hide. */
 export const SITE_SECTION_IDS = ["services", "steps", "photos", "about", "reviews", "faqs"] as const;
@@ -1089,7 +1093,26 @@ function parseEdits(raw: unknown): SiteEdits {
   if (faqs.success) out.faqs = faqs.data as SiteFaq[];
   const steps = z.array(siteStepEditSchema).min(2).max(4).safeParse(e.steps);
   if (steps.success) out.steps = steps.data as SiteStep[];
+  if (e.titles && typeof e.titles === "object" && !Array.isArray(e.titles)) {
+    const titles: Partial<Record<SiteSectionId, string>> = {};
+    for (const [k, v] of Object.entries(e.titles as Record<string, unknown>)) {
+      if (!(SITE_SECTION_IDS as readonly string[]).includes(k) || typeof v !== "string") continue;
+      const t = v.replace(/\s+/g, " ").trim().slice(0, SITE_TITLE_MAX);
+      if (t) titles[k as SiteSectionId] = t;
+    }
+    if (Object.keys(titles).length) out.titles = titles;
+  }
   return out;
+}
+
+/** The owner's edits from untrusted JSON (the builder saves the whole object). */
+export function parseSiteEdits(raw: unknown): SiteEdits {
+  return parseEdits(raw);
+}
+
+/** A built-in section's heading: the owner's, else ours. */
+export function sectionTitle(content: SiteContent, id: SiteSectionId, ours: string): string {
+  return content.edits.titles?.[id] || ours;
 }
 
 /** Read company_sites.content defensively. Null when it isn't a v1 document we can render. */
