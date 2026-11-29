@@ -4,6 +4,7 @@ import { Switch } from "@/components/ui/switch";
 import { blockKind, blockProblem, blockTitle, mergeLayout } from "@/lib/site-builder";
 import {
   BLOCK_TONES,
+  type BlockAnimation,
   parseVideoUrl,
   SITE_BLOCK_LIMITS,
   SOCIAL_NETWORKS,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/site-blocks";
 import { cn } from "@/lib/utils";
 
+import { EffectsEditor } from "./EffectsEditor";
 import { ImagePicker } from "./ImagePicker";
 import { LayoutEditor } from "./LayoutEditor";
 
@@ -37,6 +39,9 @@ const SOCIAL_LABEL: Record<SocialNetwork, string> = {
 };
 
 export interface InspectorProps {
+  /** The site's default scroll-in animation (Style), and playing this block's animation in the preview. */
+  siteAnimate?: BlockAnimation | null;
+  onPlay?: () => void;
   block: SiteBlock;
   /** `typing` merges this change into the last undo step. */
   onChange: (patch: Record<string, unknown>, typing?: boolean) => void;
@@ -179,7 +184,7 @@ function swap<T>(list: T[], i: number, j: number): T[] {
 
 // ── The panel ────────────────────────────────────────────────────────────────
 
-export function BlockInspector({ block, onChange, onRemove, onDuplicate, onClose, uploadImage, photos, settingsHref }: InspectorProps) {
+export function BlockInspector({ block, onChange, onRemove, onDuplicate, onClose, uploadImage, photos, settingsHref, siteAnimate = null, onPlay }: InspectorProps) {
   const L = SITE_BLOCK_LIMITS;
   const type = (k: string) => (v: unknown) => onChange({ [k]: v }, true);
   const set = (k: string) => (v: unknown) => onChange({ [k]: v });
@@ -459,6 +464,18 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onClose
               photos={photos}
               uploadImage={uploadImage}
               onChange={(patch, typing) => onChange({ layout: mergeLayout(block.layout, patch) }, typing)}
+            />
+          </div>
+        </details>
+        <details className="group rounded-md border border-border">
+          <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Effects</summary>
+          <div className="border-t border-border px-3 py-3">
+            <EffectsEditor
+              type={block.type}
+              layout={block.layout}
+              siteAnimate={siteAnimate}
+              onPlay={() => onPlay?.()}
+              onChange={(patch) => onChange({ layout: mergeLayout(block.layout, patch) })}
             />
           </div>
         </details>

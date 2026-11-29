@@ -22,7 +22,12 @@ export function BuilderPreview({
   onTextStart,
   onTextDone,
   fill = false,
+  playId = null,
+  playTick = 0,
 }: {
+  /** Play this block's scroll-in animation once (bump playTick to replay; also after a redraw). */
+  playId?: string | null;
+  playTick?: number;
   /** A block's handles were dragged on the page (height or width). */
   onLayout?: (id: string, patch: { minHeight?: number; width?: string }) => void;
   /** Typing on the page: a spot was opened, text changed (target, new text), the spot was left. */
@@ -40,6 +45,7 @@ export function BuilderPreview({
   const frame = useRef<HTMLIFrameElement>(null);
   const scrollY = useRef(0);
   const selectedRef = useRef(selectedId);
+  const playRef = useRef<{ id: string | null; pending: boolean }>({ id: null, pending: false });
   const [ready, setReady] = useState(false);
   selectedRef.current = selectedId;
 
@@ -53,6 +59,10 @@ export function BuilderPreview({
         // Same place as before the redraw, and the selection still marked.
         frame.current.contentWindow?.postMessage({ evd: 1, type: "scroll", y: scrollY.current }, "*");
         frame.current.contentWindow?.postMessage({ evd: 1, type: "select", id: selectedRef.current, scroll: false }, "*");
+        if (playRef.current.id && playRef.current.pending) {
+          playRef.current.pending = false;
+          frame.current.contentWindow?.postMessage({ evd: 1, type: "play", id: playRef.current.id }, "*");
+        }
       } else if (d.type === "scroll" && typeof d.y === "number") {
         scrollY.current = d.y;
       } else if (d.type === "select") {
@@ -80,6 +90,20 @@ export function BuilderPreview({
   }, [selectedId, ready]);
 
   useEffect(() => setReady(false), [html]);
+
+  // A play request: now if the page is ready, else as soon as the (redrawn) page says it is.
+  useEffect(() => {
+    if (!playTick || !playId) return;
+    playRef.current = { id: playId, pending: true };
+    if (ready && frame.current?.contentWindow) {
+      const t = setTimeout(() => {
+        if (!playRef.current.pending) return;
+        playRef.current.pending = false;
+        frame.current?.contentWindow?.postMessage({ evd: 1, type: "play", id: playId }, "*");
+      }, 500);
+      return () => clearTimeout(t);
+    }
+  }, [playTick, playId, ready]);
 
   return (
     <div className={fill ? "relative h-full overflow-hidden" : "relative flex h-full justify-center overflow-hidden bg-muted/40 p-3"}>

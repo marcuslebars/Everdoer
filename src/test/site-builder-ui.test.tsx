@@ -427,3 +427,23 @@ describe("fonts and site style", () => {
     });
   });
 });
+
+describe("effects", () => {
+  it("a block's animation and shadows, and the site's default animation, are saved", async () => {
+    siteView = view([...sections, { id: "b-gal", type: "gallery", hidden: false, tone: "plain", heading: "Work", images: [{ url: "https://cdn.example/p1.jpg", alt: "" }] } as SiteBlock]);
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /^Style$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Fade in" }));
+    fireEvent.click(screen.getByText("Work"));
+    expect(screen.getByRole("button", { name: "Site default (Fade in)" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Rise up" }));
+    fireEvent.click(screen.getByRole("button", { name: "Strong" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Zoom photos under the pointer" }));
+    expect(screen.getByRole("button", { name: "Play" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const body = save.mock.calls[0][0];
+    expect(body.design).toEqual({ animate: "fade" });
+    expect((body.blocks as SiteBlock[]).find((b) => b.id === "b-gal")!.layout).toEqual({ animate: "rise", shadow: "strong", hoverZoom: true });
+  });
+});

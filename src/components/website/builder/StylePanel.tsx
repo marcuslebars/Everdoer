@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
 
+import { BLOCK_ANIMATION_LABELS, BLOCK_ANIMATIONS } from "@/lib/site-blocks";
 import { FONT_PAIRS, fontsHref, SITE_DESIGN_LIMITS, type ButtonShape, type SiteDesign } from "@/lib/site-design";
 import { SITE_COLOR_SWATCHES, SITE_THEME_OPTIONS, type SiteThemeChoice, type SiteThemeId } from "@/lib/site-style";
 import { cn } from "@/lib/utils";
@@ -181,6 +182,21 @@ export function StylePanel({
           </div>
         </div>
         <Range label="Corners on cards and photos" value={d.radius} fallback={10} min={SITE_DESIGN_LIMITS.radius[0]} max={SITE_DESIGN_LIMITS.radius[1]} unit="px" onChange={(v) => setDesign({ radius: v }, true)} onReset={() => setDesign({ radius: undefined })} />
+
+        <div>
+          <span className={labelCls}>Animate blocks as they scroll into view</span>
+          <div className="flex flex-wrap gap-1">
+            <button type="button" className={cn(smallBtn, !d.animate && on)} aria-pressed={!d.animate} onClick={() => setDesign({ animate: undefined })}>
+              Off
+            </button>
+            {BLOCK_ANIMATIONS.map((a) => (
+              <button key={a} type="button" className={cn(smallBtn, d.animate === a && on)} aria-pressed={d.animate === a} onClick={() => setDesign({ animate: a })}>
+                {BLOCK_ANIMATION_LABELS[a]}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">Visitors who ask their phone or computer for less motion don't see animations.</p>
+        </div>
 
         <ColorRow label="Page background" value={d.background} swatches={["#ffffff", "#faf7f2", "#f2f4f6", "#f1f5f0", "#111827", "#0b1220"]} onChange={(v, typing) => setDesign({ background: v }, typing)} />
         <ColorRow label="Text colour" value={d.text} swatches={["#15202a", "#1c1917", "#334155", "#f8fafc"]} onChange={(v, typing) => setDesign({ text: v }, typing)} />

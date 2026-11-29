@@ -584,3 +584,33 @@ describe("sizing and layout", () => {
     expect(moved.find((b) => b.id === "s-faqs")).toMatchObject({ layout: { width: "wide" } });
   });
 });
+
+describe("effects", () => {
+  it("parses animations, shadows, hover zoom (photo blocks only) and parallax (with a background photo only)", async () => {
+    const { parseBlockLayout } = await import("@/server/services/dfy/site-blocks");
+    expect(parseBlockLayout({ animate: "rise", shadow: "soft", hoverZoom: true, parallax: true }, "gallery")).toEqual({ animate: "rise", shadow: "soft", hoverZoom: true });
+    expect(parseBlockLayout({ animate: "none", hoverZoom: true, parallax: true, bgImage: "https://img.example/a.jpg" }, "text")).toEqual({ animate: "none", parallax: true, bgImage: "https://img.example/a.jpg", bgDim: 40 });
+    expect(parseBlockLayout({ animate: "spin", shadow: "huge" }, "text")).toBeUndefined();
+  });
+
+  it("puts effect classes on blocks, the site default on every block without its own, and the reveal script on the public page only", () => {
+    const c = content(
+      [
+        { type: "section", section: "services" },
+        { id: "gal", type: "gallery", images: [{ url: "https://img.example/1.jpg" }], layout: { animate: "zoom", hoverZoom: true, shadow: "strong" } },
+        { id: "calm", type: "text", body: "No motion", layout: { animate: "none" } },
+        { id: "bgp", type: "text", body: "Parallax", layout: { bgImage: "https://img.example/x.jpg", parallax: true } },
+      ],
+      { design: { animate: "rise" } },
+    );
+    const html = renderSitePage(c, opts);
+    expect(html).toMatch(/<section class="section flow fx-rise" id="services"/);
+    expect(html).toMatch(/blk--gallery tone-plain lay fx-zoom fx-hoverzoom fx-shadow-strong/);
+    expect(html).toMatch(/blk--text tone-plain lay"[^>]*id="b-calm"/);
+    expect(html).toMatch(/blk--text tone-plain lay fx-rise fx-parallax has-bg/);
+    expect(html).toContain('document.documentElement.classList.add("fx-on")');
+    expect(html).toContain("prefers-reduced-motion: reduce");
+    expect(renderSitePage(c, { ...opts, preview: true, editor: true })).not.toContain('classList.add("fx-on")');
+    expect(renderSitePage(content(null), opts)).not.toContain('classList.add("fx-on")');
+  });
+});

@@ -54,6 +54,8 @@ export interface SiteDesign {
   buttons?: ButtonShape;
   /** Corner rounding for cards, photos and videos, px (0–28). */
   radius?: number;
+  /** Every block animates in like this as it scrolls into view (a block can choose its own or none). */
+  animate?: "fade" | "rise" | "slide" | "zoom";
 }
 
 export const SITE_DESIGN_LIMITS = { headingScale: [80, 140], textSize: [15, 20], radius: [0, 28] } as const;
@@ -84,6 +86,7 @@ export function parseSiteDesign(raw: unknown): SiteDesign | undefined {
   if (r.buttons === "square" || r.buttons === "rounded" || r.buttons === "pill") out.buttons = r.buttons;
   const radius = int(r.radius, SITE_DESIGN_LIMITS.radius);
   if (radius !== undefined) out.radius = radius;
+  if (r.animate === "fade" || r.animate === "rise" || r.animate === "slide" || r.animate === "zoom") out.animate = r.animate;
   return Object.keys(out).length ? out : undefined;
 }
 

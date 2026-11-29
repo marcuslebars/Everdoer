@@ -122,6 +122,8 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   /** The page shows text we didn't keep (an emptied question): redraw once typing stops. */
   const needRedraw = useRef(false);
   const [redrawTick, setRedrawTick] = useState(0);
+  /** Play a block's animation in the preview (after the redraw a change causes). */
+  const [play, setPlay] = useState<{ id: string | null; tick: number }>({ id: null, tick: 0 });
 
   // Load once per company: later refetches (after a save) don't throw away the editor's state.
   useEffect(() => {
@@ -368,8 +370,15 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         photos={data.photos}
         settingsHref={SETTINGS_HREF}
         uploadImage={uploadImage}
+        siteAnimate={draft.design?.animate ?? null}
+        onPlay={() => setPlay((p) => ({ id: selected.id, tick: p.tick + 1 }))}
         onClose={() => setPanel(null)}
-        onChange={(patch, typing) => changeBlocks(updateBlock(blocks, selected.id, patch as Partial<SiteBlock>), typing ? `${pageId ?? "home"}:${selected.id}:${Object.keys(patch).join(",")}` : null)}
+        onChange={(patch, typing) => {
+          changeBlocks(updateBlock(blocks, selected.id, patch as Partial<SiteBlock>), typing ? `${pageId ?? "home"}:${selected.id}:${Object.keys(patch).join(",")}` : null);
+          // Picking an animation shows it once the page has redrawn.
+          const next = (patch as { layout?: BlockLayout }).layout?.animate;
+          if (next && next !== "none" && next !== selected.layout?.animate) setPlay((p) => ({ id: selected.id, tick: p.tick + 1 }));
+        }}
         onDuplicate={() => {
           const r = duplicateBlock(blocks, selected.id);
           changeBlocks(r.blocks);
@@ -551,7 +560,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {!page || page.showQuote ? fixedRow("Quote form (always last)") : null}
             </div>
           ) : (
-            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} />
+            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
           )}
         </main>
 
@@ -683,7 +692,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
         {/* Preview */}
         <main className="min-w-0 flex-1">
-          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} />
+          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
         </main>
 
         {/* Inspector */}
