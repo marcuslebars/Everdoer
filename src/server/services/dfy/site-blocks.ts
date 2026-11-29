@@ -5,7 +5,10 @@ import {
   pageSlug,
   SITE_BLOCK_LIMITS,
   SOCIAL_NETWORKS,
+  BLOCK_LAYOUT_LIMITS,
+  BLOCK_WIDTHS,
   type BlockImage,
+  type BlockLayout,
   type BlockLink,
   type BlockTone,
   type CustomSiteBlock,
@@ -46,6 +49,7 @@ export {
   SITE_BLOCK_LIMITS,
   SOCIAL_NETWORKS,
   type BlockImage,
+  type BlockLayout,
   type BlockLink,
   type BlockTone,
   type CustomBlockType,
@@ -174,6 +178,38 @@ function list<T>(raw: unknown, max: number, each: (item: unknown) => T | null): 
 
 const L = SITE_BLOCK_LIMITS;
 
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+
+/** A block's layout from untrusted JSON: only the fields that are valid, else undefined. */
+export function parseBlockLayout(raw: unknown, type: string): BlockLayout | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: BlockLayout = {};
+  const int = (v: unknown, [min, max]: readonly [number, number]) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : undefined);
+  if ((BLOCK_WIDTHS as readonly string[]).includes(r.width as string) && r.width !== "normal") out.width = r.width as BlockLayout["width"];
+  if (r.align === "center") out.align = "center";
+  const space = int(r.space, BLOCK_LAYOUT_LIMITS.space);
+  if (space !== undefined) out.space = space;
+  const minHeight = int(r.minHeight, BLOCK_LAYOUT_LIMITS.minHeight);
+  if (minHeight) out.minHeight = minHeight;
+  if (typeof r.bgColor === "string" && HEX_RE.test(r.bgColor)) out.bgColor = r.bgColor.toLowerCase();
+  const bgImage = cleanHttpsUrl(r.bgImage);
+  if (bgImage) {
+    out.bgImage = bgImage;
+    out.bgDim = int(r.bgDim, BLOCK_LAYOUT_LIMITS.bgDim) ?? 40;
+  }
+  if (r.ink === "light" || r.ink === "dark") out.ink = r.ink;
+  if (type === "gallery" || type === "testimonials") {
+    const columns = int(r.columns, type === "gallery" ? [2, 6] : [1, 3]);
+    if (columns) out.columns = columns;
+  }
+  if (type === "image_text" || type === "contact") {
+    const split = int(r.split, BLOCK_LAYOUT_LIMITS.split);
+    if (split !== undefined && split !== 50) out.split = split;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /**
  * One custom block from untrusted JSON (the editor's save, or what's stored), or null when it
  * has nothing to show (a gallery with no photos, a video that isn't YouTube/Vimeo, …).
@@ -181,7 +217,8 @@ const L = SITE_BLOCK_LIMITS;
 export function parseCustomBlock(raw: unknown, id: string): CustomSiteBlock | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const base = { id, hidden: r.hidden === true, tone: tone(r.tone) };
+  const layout = parseBlockLayout(r.layout, String(r.type));
+  const base = { id, hidden: r.hidden === true, tone: tone(r.tone), ...(layout ? { layout } : {}) };
   const heading = cleanLine(r.heading, L.heading);
   switch (r.type) {
     case "text": {
@@ -290,7 +327,8 @@ export function parseSiteBlocks(raw: unknown): SiteBlock[] | null {
       sections.add(section);
       const id = sectionBlockId(section);
       ids.add(id);
-      out.push({ id, type: "section", section, hidden: r.hidden === true });
+      const layout = parseBlockLayout(r.layout, "section");
+      out.push({ id, type: "section", section, hidden: r.hidden === true, ...(layout ? { layout } : {}) });
       continue;
     }
     if (custom >= L.blocks) continue;
@@ -324,11 +362,13 @@ export function blocksToSections(blocks: SiteBlock[]): SiteSection[] {
  */
 export function applySectionsToBlocks(blocks: SiteBlock[], sections: SiteSection[]): SiteBlock[] {
   const order = parseSiteSections(sections);
+  const layouts = new Map(blocks.flatMap((b) => (b.type === "section" && b.layout ? [[b.section, b.layout] as const] : [])));
   let i = 0;
   return blocks.map((b) => {
     if (b.type !== "section") return b;
     const s = order[i++];
-    return { id: sectionBlockId(s.id), type: "section", section: s.id, hidden: s.hidden };
+    const layout = layouts.get(s.id);
+    return { id: sectionBlockId(s.id), type: "section", section: s.id, hidden: s.hidden, ...(layout ? { layout } : {}) };
   });
 }
 

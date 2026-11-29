@@ -138,6 +138,36 @@ per spot. Saving sends the whole `edits` object (`PATCH …/site { edits }`, cle
 `parseSiteEdits`; service lines only for services the page still has), and the preview takes
 the draft's `edits` too. In the preview, questions show open so their answers can be edited.
 
+### Sizing and layout
+
+Every block, built-in sections included, can carry `layout` (`BlockLayout` in
+`src/lib/site-blocks.ts`, cleaned by `parseBlockLayout`). All fields are optional; a missing field
+is the look's default, so nothing changes for blocks without one.
+
+| Field | Values | On the page |
+|---|---|---|
+| `width` | narrow (720) / normal (1080, default) / wide (1320) / full | the content's max width (`.w-*` on the section) |
+| `align` | left (default) / center | text, headings, buttons and split blocks centred |
+| `space` | 0–240 px | padding above and below |
+| `minHeight` | 0–1200 px (0 = fit) | min-height, content centred vertically in the extra room |
+| `bgColor` | `#rrggbb` | background colour |
+| `bgImage`, `bgDim` | https photo, 0–85 % | a cover photo layer with a black layer over it at that opacity |
+| `ink` | auto / light / dark | text colour; auto = light on a photo or a dark colour |
+| `columns` | gallery 2–6, testimonials 1–3 | grid columns (phones keep 2 / 1) |
+| `split` | 30–70 % (image + text, contact) | how much of the width the image or map takes |
+
+`applyLayout` (`site-render-blocks.ts`) puts it on the block's `<section>`: classes, plus an
+inline style built only from clamped numbers, a checked hex colour and the photo URL
+percent-encoded for CSS (`cssUrl`: no quote, bracket, backslash or space can end the `url()`).
+The old Sections list keeps a built-in section's layout when it moves it.
+
+**In the builder:** "Size and layout" in the block's panel (width, align, spacing and height
+sliders, columns, image share, background colour swatches or any colour, background photo
+uploaded or from the business's photos with a darkness slider, text colour). On the page, the
+selected block shows handles: drag the bottom one for the height (double-click = fit the
+content), the side ones for the width (snaps to narrow / normal / wide / full). The preview
+script applies the change live while dragging and posts `layout {id, patch}` when it's dropped.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

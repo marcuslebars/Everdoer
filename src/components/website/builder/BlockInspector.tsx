@@ -1,9 +1,7 @@
-import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Copy, EyeOff, ImagePlus, Loader2, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, EyeOff, Plus, Trash2, X } from "lucide-react";
 
-import { toast } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
-import { blockKind, blockProblem, blockTitle } from "@/lib/site-builder";
+import { blockKind, blockProblem, blockTitle, mergeLayout } from "@/lib/site-builder";
 import {
   BLOCK_TONES,
   parseVideoUrl,
@@ -16,6 +14,9 @@ import {
   type SocialNetwork,
 } from "@/lib/site-blocks";
 import { cn } from "@/lib/utils";
+
+import { ImagePicker } from "./ImagePicker";
+import { LayoutEditor } from "./LayoutEditor";
 
 const inputCls =
   "w-full bg-background border border-border rounded-md px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50";
@@ -142,48 +143,6 @@ function LinkEditor({ link, onChange, allowNone = true }: { link: BlockLink | nu
 }
 
 // ── Images ───────────────────────────────────────────────────────────────────
-
-function ImagePicker({ onPick, uploadImage, photos, label = "Add a photo" }: { onPick: (img: BlockImage) => void; uploadImage: (f: File) => Promise<string>; photos: string[]; label?: string }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [choose, setChoose] = useState(false);
-  const pickFile = async (file: File | undefined) => {
-    if (!file) return;
-    setBusy(true);
-    try {
-      onPick({ url: await uploadImage(file), alt: "" });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Upload failed.");
-    } finally {
-      setBusy(false);
-      if (input.current) input.current.value = "";
-    }
-  };
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={smallBtn} disabled={busy} onClick={() => input.current?.click()}>
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />} {busy ? "Uploading…" : label}
-        </button>
-        {photos.length ? (
-          <button type="button" className={smallBtn} onClick={() => setChoose((v) => !v)}>
-            {choose ? "Hide your photos" : "Use one of your photos"}
-          </button>
-        ) : null}
-        <input ref={input} type="file" accept="image/*" className="hidden" onChange={(e) => void pickFile(e.target.files?.[0])} />
-      </div>
-      {choose ? (
-        <div className="grid grid-cols-3 gap-1.5">
-          {photos.map((url) => (
-            <button key={url} type="button" className="aspect-[4/3] overflow-hidden rounded border border-border hover:ring-2 hover:ring-primary" onClick={() => onPick({ url, alt: "" })}>
-              <img src={url} alt="" className="h-full w-full object-cover" />
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
-  );
-}
 
 function ImageRow({ image, onChange, onRemove, onUp, onDown }: { image: BlockImage; onChange: (img: BlockImage) => void; onRemove: () => void; onUp?: () => void; onDown?: () => void }) {
   return (
@@ -491,9 +450,21 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onClose
       <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
         {problem ? <p className="rounded-md bg-amber-500/10 px-2.5 py-2 text-xs text-amber-800 dark:text-amber-300">{problem} It won't show until then.</p> : null}
         {body}
+        <details className="group rounded-md border border-border" open={block.type === "section"}>
+          <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Size and layout</summary>
+          <div className="border-t border-border px-3 py-3">
+            <LayoutEditor
+              type={block.type}
+              layout={block.layout}
+              photos={photos}
+              uploadImage={uploadImage}
+              onChange={(patch, typing) => onChange({ layout: mergeLayout(block.layout, patch) }, typing)}
+            />
+          </div>
+        </details>
         {block.type !== "section" ? (
           <div>
-            <span className={labelCls}>Background</span>
+            <span className={labelCls}>Colour style</span>
             <div className="flex gap-1">
               {BLOCK_TONES.map((t) => (
                 <button key={t} type="button" className={cn(smallBtn, block.tone === t && "bg-primary text-primary-foreground border-primary")} onClick={() => onChange({ tone: t })}>

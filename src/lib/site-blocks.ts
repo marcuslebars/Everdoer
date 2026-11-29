@@ -47,9 +47,38 @@ export interface BlockImage {
   alt: string;
 }
 
+/**
+ * How a block sits on the page (docs/site-builder.md → "Sizing and layout"). Every field is
+ * optional: missing means the look's default. Built-in sections take it too.
+ */
+export interface BlockLayout {
+  /** How wide the content runs: narrow 720, normal 1080 (default), wide 1320, full edge to edge. */
+  width?: "narrow" | "normal" | "wide" | "full";
+  align?: "left" | "center";
+  /** Space above and below the content, px (0–240). */
+  space?: number;
+  /** At least this tall, px (0–1200); the content is centred in any extra room. */
+  minHeight?: number;
+  /** Background colour (#rrggbb), over the tone. */
+  bgColor?: string;
+  /** Background photo (https), with how dark a layer goes over it (0–85 %). */
+  bgImage?: string;
+  bgDim?: number;
+  /** Text colour on the background: auto picks light on a photo or dark colour. */
+  ink?: "auto" | "light" | "dark";
+  /** Columns for a gallery (2–6) or testimonials (1–3). */
+  columns?: number;
+  /** Image + text / contact: how much of the width the image or map takes (30–70 %). */
+  split?: number;
+}
+
+export const BLOCK_LAYOUT_LIMITS = { space: [0, 240], minHeight: [0, 1200], bgDim: [0, 85], split: [30, 70] } as const;
+export const BLOCK_WIDTHS = ["narrow", "normal", "wide", "full"] as const;
+
 interface BlockBase {
   id: string;
   hidden: boolean;
+  layout?: BlockLayout;
 }
 
 interface CustomBase extends BlockBase {

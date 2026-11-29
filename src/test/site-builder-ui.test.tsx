@@ -182,7 +182,7 @@ describe("the screen", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Add block/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Photo gallery/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Use one of your photos" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Use one of your photos" })[0]);
     fireEvent.click(screen.getAllByRole("button").find((b) => b.querySelector('img[src="https://cdn.example/p1.jpg"]'))!);
     expect(screen.getByText("Photos (1/24)")).toBeInTheDocument();
     const file = new File(["x"], "a.jpg", { type: "image/jpeg" });
@@ -364,5 +364,43 @@ describe("editing text on the page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0][0].edits).toEqual({ headline: "Snow gone by 7am", titles: { faqs: "Good to know" } });
+  });
+});
+
+describe("sizing and layout", () => {
+  it("the panel sets width, spacing, columns and background, and dragging on the page sets the height", async () => {
+    siteView = view([...sections, { id: "b-gal", type: "gallery", hidden: false, tone: "plain", heading: "Work", images: [{ url: "https://cdn.example/p1.jpg", alt: "" }] } as SiteBlock]);
+    renderPage();
+    fireEvent.click(screen.getByText("Work"));
+    fireEvent.click(screen.getByRole("button", { name: "Wide" }));
+    fireEvent.click(screen.getByRole("button", { name: "4" }));
+    fireEvent.change(screen.getByRole("slider", { name: "Space above and below" }), { target: { value: "32" } });
+    fireEvent.click(screen.getByRole("button", { name: "Background #0f172a" }));
+    // Text colour appears once there's a background.
+    fireEvent.click(screen.getByRole("button", { name: "Light" }));
+
+    const frame = (await screen.findByTitle("Page preview")) as HTMLIFrameElement;
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: { evd: 1, type: "layout", id: "b-gal", patch: { minHeight: 520, width: "full" } }, source: frame.contentWindow }));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const gal = (save.mock.calls[0][0].blocks as SiteBlock[]).find((b) => b.id === "b-gal")!;
+    expect(gal.layout).toEqual({ width: "full", columns: 4, space: 32, bgColor: "#0f172a", ink: "light", minHeight: 520 });
+  });
+
+  it("built-in sections get the layout panel too, and Normal width or a 0 height go back to the default", async () => {
+    siteView = view(sections.map((b) => (b.id === "s-faqs" ? ({ ...b, layout: { width: "wide", minHeight: 400 } } as SiteBlock) : b)));
+    renderPage();
+    fireEvent.click(screen.getByText("Questions"));
+    fireEvent.click(screen.getByRole("button", { name: "Normal" }));
+    const frame = (await screen.findByTitle("Page preview")) as HTMLIFrameElement;
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: { evd: 1, type: "layout", id: "s-faqs", patch: { minHeight: 0 } }, source: frame.contentWindow }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect((save.mock.calls[0][0].blocks as SiteBlock[]).find((b) => b.id === "s-faqs")!.layout).toBeUndefined();
   });
 });

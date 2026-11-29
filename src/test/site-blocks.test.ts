@@ -541,3 +541,46 @@ describe("editing text on the page (server)", () => {
     expect((await res.json()).data.html).toContain(">Draft headline</h1>");
   });
 });
+
+describe("sizing and layout", () => {
+  it("parses only valid layout fields, per type", async () => {
+    const { parseBlockLayout } = await import("@/server/services/dfy/site-blocks");
+    expect(parseBlockLayout({ width: "full", align: "center", space: 999, minHeight: 500, bgColor: "#0A1B2C", bgImage: "https://img.example/a b.jpg", ink: "light", columns: 9, split: 10 }, "gallery")).toEqual({
+      width: "full",
+      align: "center",
+      space: 240,
+      minHeight: 500,
+      bgColor: "#0a1b2c",
+      bgImage: "https://img.example/a%20b.jpg",
+      bgDim: 40,
+      ink: "light",
+      columns: 6,
+    });
+    expect(parseBlockLayout({ width: "normal", bgColor: "red", bgImage: "javascript:alert(1)", split: 60 }, "image_text")).toEqual({ split: 60 });
+    expect(parseBlockLayout({ width: "normal" }, "text")).toBeUndefined();
+    expect(parseBlockLayout("x", "text")).toBeUndefined();
+  });
+
+  it("draws width, spacing, height, background photo and colour, text colour and columns on the section", () => {
+    const html = renderSitePage(
+      content([
+        { type: "section", section: "services", layout: { width: "narrow", space: 24, bgColor: "#111111" } },
+        { id: "gal", type: "gallery", images: [{ url: "https://img.example/1.jpg" }], layout: { width: "full", columns: 4, minHeight: 600, align: "center" } },
+        { id: "hero2", type: "text", heading: "Over a photo", layout: { bgImage: "https://img.example/x.jpg?a=1&b=(2)'", bgDim: 60 } },
+        { id: "split", type: "image_text", heading: "Split", image: { url: "https://img.example/2.jpg" }, layout: { split: 35 } },
+      ]),
+      opts,
+    );
+    expect(html).toMatch(/<section class="section flow lay w-narrow has-bg ink-light" id="services"[^>]* style="padding-top:24px;padding-bottom:24px;background-color:#111111">/);
+    expect(html).toMatch(/class="section flow blk blk--gallery tone-plain lay w-full al-center has-minh cols-4"[^>]* style="min-height:600px"/);
+    expect(html).toContain(`<div class="blk-bg" aria-hidden="true" style="background-image:url('https://img.example/x.jpg?a=1&amp;b=%282%29%27')"><span style="opacity:0.6"></span></div>`);
+    expect(html).toMatch(/blk--text tone-plain lay has-bg ink-light/);
+    expect(html).toMatch(/lay has-split"[^>]* style="--split:35%"/);
+  });
+
+  it("the old Sections list keeps a section's layout when it moves it", () => {
+    const blocks = parseSiteBlocks([{ type: "section", section: "faqs", layout: { width: "wide" } }])!;
+    const moved = applySectionsToBlocks(blocks, [{ id: "services", hidden: false }, { id: "faqs", hidden: false }]);
+    expect(moved.find((b) => b.id === "s-faqs")).toMatchObject({ layout: { width: "wide" } });
+  });
+});

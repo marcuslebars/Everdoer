@@ -18,10 +18,13 @@ export function BuilderPreview({
   selectedId,
   onSelect,
   onText,
+  onLayout,
   onTextStart,
   onTextDone,
   fill = false,
 }: {
+  /** A block's handles were dragged on the page (height or width). */
+  onLayout?: (id: string, patch: { minHeight?: number; width?: string }) => void;
   /** Typing on the page: a spot was opened, text changed (target, new text), the spot was left. */
   onText?: (target: string, value: string) => void;
   onTextStart?: () => void;
@@ -43,7 +46,7 @@ export function BuilderPreview({
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow) return;
-      const d = e.data as { evd?: number; type?: string; id?: string | null; y?: number; target?: string; value?: string };
+      const d = e.data as { evd?: number; type?: string; id?: string | null; y?: number; target?: string; value?: string; patch?: Record<string, unknown> };
       if (!d || d.evd !== 1) return;
       if (d.type === "ready") {
         setReady(true);
@@ -56,6 +59,11 @@ export function BuilderPreview({
         onSelect(typeof d.id === "string" ? d.id : null);
       } else if (d.type === "text" && typeof d.target === "string" && typeof d.value === "string" && d.target.length <= 120 && d.value.length <= 20_000) {
         onText?.(d.target, d.value);
+      } else if (d.type === "layout" && typeof d.id === "string" && d.patch && typeof d.patch === "object") {
+        const patch: { minHeight?: number; width?: string } = {};
+        if (typeof d.patch.minHeight === "number" && Number.isFinite(d.patch.minHeight)) patch.minHeight = Math.max(0, Math.min(1200, Math.round(d.patch.minHeight)));
+        if (typeof d.patch.width === "string" && ["narrow", "normal", "wide", "full"].includes(d.patch.width)) patch.width = d.patch.width;
+        if (Object.keys(patch).length) onLayout?.(d.id, patch);
       } else if (d.type === "textstart") {
         onTextStart?.();
       } else if (d.type === "textdone") {
@@ -64,7 +72,7 @@ export function BuilderPreview({
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onSelect, onText, onTextStart, onTextDone]);
+  }, [onSelect, onText, onLayout, onTextStart, onTextDone]);
 
   useEffect(() => {
     if (!ready) return;
