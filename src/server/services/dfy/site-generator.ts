@@ -51,6 +51,7 @@ import {
   type SiteStatus,
   type SiteStockPhoto,
 } from "./site-content";
+import { applySectionsToBlocks, blocksToSections, parseSiteBlocks } from "./site-blocks";
 import { findStockPhoto, stockQuery } from "./site-stock";
 import { siteUrl } from "./site-url";
 import { loadOwnerTextBlock, newFlowCompanyIds } from "./eligibility";
@@ -341,6 +342,22 @@ export interface SiteEditInput extends Omit<SiteEdits, "serviceBlurbs"> {
   pages?: { services?: boolean; areas?: boolean; towns?: string[] | null };
   /** Use the stock photo at the top while there are no photos of their own. */
   stockPhoto?: boolean;
+  /** The builder's block list (untrusted; parsed by parseSiteBlocks). Null = back to the built-in sections. */
+  blocks?: unknown[] | null;
+}
+
+/**
+ * Keeps the two orderings in step. Saving blocks sets the sections they imply; saving the old
+ * Sections list while blocks exist moves the built-in sections within their slots.
+ */
+function sectionsAndBlocks(current: SiteSettings, input: SiteEditInput): Partial<SiteSettings> {
+  if (input.blocks !== undefined) {
+    if (input.blocks === null) return { blocks: null };
+    const blocks = parseSiteBlocks(input.blocks) ?? [];
+    return { blocks, sections: blocksToSections(blocks) };
+  }
+  if (input.sections !== undefined && current.blocks) return { blocks: applySectionsToBlocks(current.blocks, input.sections) };
+  return {};
 }
 
 /**
@@ -376,6 +393,7 @@ export async function updateSiteEdits(admin: AdminClient, companyId: string, inp
     ...content.settings,
     ...(input.showPrices !== undefined ? { showPrices: input.showPrices } : {}),
     ...(input.sections !== undefined ? { sections: parseSiteSections(input.sections) } : {}),
+    ...sectionsAndBlocks(content.settings, input),
     ...(input.stockPhoto !== undefined ? { stockPhoto: input.stockPhoto } : {}),
     ...(input.pages !== undefined ? { pages: parseSitePagesSettings({ ...content.settings.pages, ...input.pages }) } : {}),
   };

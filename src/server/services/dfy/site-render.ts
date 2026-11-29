@@ -5,6 +5,7 @@ import {
   effectiveCopy,
   effectiveSteps,
   heroPhoto,
+  siteBlocks,
   type SiteSectionId,
   hexColor,
   tradeProfile,
@@ -12,6 +13,7 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
+import { BLOCK_CSS, renderCustomBlock, type BlockRenderContext } from "./site-render-blocks";
 import { sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
@@ -65,6 +67,11 @@ export interface SiteRenderOptions {
    * never stored). Null/absent → the section keeps just the rating and the link.
    */
   reviews?: { endpoint: string; slug: string } | null;
+  /**
+   * The builder's live preview: every block carries data-block="<id>" so the editor can find it.
+   * Implies nothing else (pair it with `preview`).
+   */
+  editor?: boolean;
 }
 
 // ── Escaping ─────────────────────────────────────────────────────────────────
@@ -194,7 +201,7 @@ export function buildJsonLd(content: SiteContent, opts: Pick<SiteRenderOptions, 
 
 // ── Icons (inline SVG, decorative) ───────────────────────────────────────────
 
-const ICON = {
+export const ICON = {
   phone: '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>',
   pin: '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>',
   clock: '<svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 10.4 3.3 2-1 1.7L11 13V7h2z"/></svg>',
@@ -703,7 +710,7 @@ ${icon ? `<link rel="icon" href="${icon}">\n<link rel="apple-touch-icon" href="$
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${LOOK_FONTS[look]}">
-<style>${css(theme)}${lookCss(look)}</style>
+<style>${css(theme)}${BLOCK_CSS}${lookCss(look)}</style>
 ${meta.jsonLd.map((ld) => `<script type="application/ld+json">${jsonForScript(ld)}</script>`).join("\n")}`;
 }
 
@@ -820,8 +827,15 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
 
   // Hero first and the quote form last (every "Get a quote" button points at it); the sections
   // between follow the owner's order, minus the ones they hid. A price page has no steps.
+  // The middle is the builder's block list (else the built-in sections in the owner's order).
   const byId: Record<SiteSectionId, string> = { services, steps: isPricePage ? "" : steps, photos: gallery, about, reviews, faqs };
-  const middle = content.settings.sections.filter((sec) => !sec.hidden).map((sec) => byId[sec.id]);
+  const blockCtx: BlockRenderContext = { facts: f, tel, hasQuote: hasForm || Boolean(tel), editor: opts.editor, icons: ICON };
+  const middle = siteBlocks(content).map((block) => {
+    if (block.type !== "section") return renderCustomBlock(block, blockCtx);
+    if (block.hidden) return "";
+    const html = byId[block.section];
+    return html && opts.editor ? html.replace(/^<section /, `<section data-block="${esc(block.id)}" `) : html;
+  });
   return documentHtml(content, opts, theme, look, homeMeta(content, opts), [hero, ...middle, quoteForm(content, opts)], { topLinks, home: true });
 }
 
