@@ -75,6 +75,8 @@ const patchSchema = z
     customPages: z.array(z.record(z.string(), z.unknown())).max(20, "That's too many pages.").optional(),
     // The builder's whole edits object (headline, section titles, questions…), cleaned by parseSiteEdits.
     edits: z.record(z.string(), z.unknown()).optional(),
+    // Site-wide fonts, sizes, colours, buttons, corners (parseSiteDesign); null = the look's own.
+    design: z.record(z.string(), z.unknown()).nullable().optional(),
     menu: z.array(z.record(z.string(), z.unknown())).max(20, "That's too many menu links.").nullable().optional(),
     showPrices: z.boolean().optional(),
     mode: z.enum(SITE_MODES).optional(),

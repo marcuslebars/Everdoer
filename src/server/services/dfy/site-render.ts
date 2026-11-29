@@ -1,3 +1,4 @@
+import { designCss, fontPair, fontsHref } from "@/lib/site-design";
 import { resolveSiteTheme, type SiteThemeId } from "@/lib/site-style";
 import { smsConsentText } from "@/server/services/lead-intake/public-form-envelope";
 
@@ -158,11 +159,11 @@ export interface SiteTheme {
   variant: "bold" | "plain";
 }
 
-export function siteTheme(facts: SiteFacts, ownerColor: string | null = null): SiteTheme {
+export function siteTheme(facts: SiteFacts, ownerColor: string | null = null, ownerAccent: string | null = null): SiteTheme {
   const trade = tradeProfile(facts.tradeId);
   const primary = hexColor(ownerColor) ?? hexColor(facts.primaryColor) ?? trade.primary;
-  let accent = hexColor(facts.accentColor) ?? trade.accent;
-  if (accent === primary) accent = trade.accent === primary ? "#e07a1f" : trade.accent;
+  let accent = hexColor(ownerAccent) ?? hexColor(facts.accentColor) ?? trade.accent;
+  if (accent === primary && !hexColor(ownerAccent)) accent = trade.accent === primary ? "#e07a1f" : trade.accent;
   return {
     primary,
     onPrimary: onColor(primary),
@@ -697,6 +698,9 @@ function homeMeta(content: SiteContent, opts: SiteRenderOptions): PageMeta {
 
 function head(content: SiteContent, opts: SiteRenderOptions, theme: SiteTheme, look: SiteThemeId, meta: PageMeta = homeMeta(content, opts)): string {
   const f = content.facts;
+  // The owner's font pairing replaces the look's fonts (both are Google Fonts stylesheets).
+  const pair = fontPair(content.settings.design?.fonts);
+  const designFonts = pair ? fontsHref([pair]) : null;
   const { title, description } = meta;
   const image = safeHref(f.photos[0]) ?? safeHref(f.logoUrl);
   const canonical = safeHref(meta.url);
@@ -719,15 +723,15 @@ ${image ? `<meta property="og:image" content="${image}">` : ""}
 ${icon ? `<link rel="icon" href="${icon}">\n<link rel="apple-touch-icon" href="${icon}">` : ""}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="${LOOK_FONTS[look]}">
-<style>${css(theme)}${BLOCK_CSS}${lookCss(look)}</style>
+<link rel="stylesheet" href="${designFonts ?? LOOK_FONTS[look]}">
+<style>${css(theme)}${BLOCK_CSS}${lookCss(look)}${designCss(content.settings.design)}</style>
 ${meta.jsonLd.map((ld) => `<script type="application/ld+json">${jsonForScript(ld)}</script>`).join("\n")}`;
 }
 
 export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): string {
   const f = content.facts;
   const copy = effectiveCopy(content);
-  const theme = siteTheme(f, content.settings.color);
+  const theme = siteTheme(f, content.settings.color, content.settings.design?.accent ?? null);
   const look = resolveSiteTheme(content.settings.theme, f.tradeId);
   const isPricePage = content.mode === "price_page";
   const tel = telHref(f.phoneE164);
@@ -1077,7 +1081,7 @@ export function renderSiteSubpage(content: SiteContent, opts: SiteRenderOptions,
   if (page.kind === "custom") return renderCustomPage(content, opts, page);
   const f = content.facts;
   const copy = effectiveCopy(content);
-  const theme = siteTheme(f, content.settings.color);
+  const theme = siteTheme(f, content.settings.color, content.settings.design?.accent ?? null);
   const look = resolveSiteTheme(content.settings.theme, f.tradeId);
   const tel = telHref(f.phoneE164);
   const hasForm = Boolean(opts.formKey);
@@ -1178,7 +1182,7 @@ ${hidden.has("about") ? "" : `<section class="section flow" id="about" aria-labe
  */
 export function renderCustomPage(content: SiteContent, opts: SiteRenderOptions, entry: SiteCustomPageEntry): string {
   const f = content.facts;
-  const theme = siteTheme(f, content.settings.color);
+  const theme = siteTheme(f, content.settings.color, content.settings.design?.accent ?? null);
   const look = resolveSiteTheme(content.settings.theme, f.tradeId);
   const tel = telHref(f.phoneE164);
   const page = entry.page;

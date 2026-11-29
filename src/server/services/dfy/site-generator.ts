@@ -8,6 +8,7 @@
 // docs/done-for-you.md → "Generated sites".
 // ─────────────────────────────────────────────────────────────────────────────
 import { isDoneForYou } from "@/lib/product-line";
+import { parseSiteDesign } from "@/lib/site-design";
 import { parseSiteStyle, type SiteStyle } from "@/lib/site-style";
 import type { Json, Tables } from "@/server/db/database.types";
 import { writeSiteCopy as defaultWriteSiteCopy, type SiteCopyResult } from "@/server/ai/site-copy";
@@ -354,6 +355,8 @@ export interface SiteEditInput extends Omit<SiteEdits, "serviceBlurbs"> {
    * fields above (headline, faqs, …) then apply on top, as before.
    */
   edits?: Record<string, unknown>;
+  /** Fonts, sizes, colours, buttons and corners (untrusted; parseSiteDesign). Null clears it. */
+  design?: Record<string, unknown> | null;
 }
 
 /** The builder's edits: parsed, and service lines only for services the page still has. */
@@ -427,6 +430,7 @@ export async function updateSiteEdits(admin: AdminClient, companyId: string, inp
     ...(input.sections !== undefined ? { sections: parseSiteSections(input.sections) } : {}),
     ...sectionsAndBlocks(content.settings, input),
     ...pagesAndMenu(content.settings, input),
+    ...(input.design !== undefined ? { design: parseSiteDesign(input.design ?? undefined) } : {}),
     ...(input.stockPhoto !== undefined ? { stockPhoto: input.stockPhoto } : {}),
     ...(input.pages !== undefined ? { pages: parseSitePagesSettings({ ...content.settings.pages, ...input.pages }) } : {}),
   };

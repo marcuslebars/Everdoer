@@ -138,7 +138,7 @@ describe("the screen", () => {
     renderPage();
     expect(screen.getByText("Services and prices")).toBeInTheDocument();
     expect(screen.getByText(/Quote form \(always last\)/)).toBeInTheDocument();
-    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null, edits: {} }, null));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null, edits: {}, theme: "auto", color: null, design: null }, null));
     const frame = await screen.findByTitle("Page preview");
     expect(frame).toHaveAttribute("sandbox", "allow-scripts");
   });
@@ -402,5 +402,28 @@ describe("sizing and layout", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect((save.mock.calls[0][0].blocks as SiteBlock[]).find((b) => b.id === "s-faqs")!.layout).toBeUndefined();
+  });
+});
+
+describe("fonts and site style", () => {
+  it("the Style panel changes the look, colours, fonts, sizes, buttons and corners, and saves them", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /^Style$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Classic/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Main colour #0f766e" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fonts: Playfair Display + Inter" }));
+    fireEvent.change(screen.getByRole("slider", { name: "Heading size" }), { target: { value: "120" } });
+    fireEvent.click(screen.getByRole("button", { name: "All capitals" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pill" }));
+    fireEvent.change(screen.getByRole("slider", { name: "Corners on cards and photos" }), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Page background #faf7f2" }));
+    await waitFor(() => expect(preview.mock.calls.at(-1)?.[2]).toMatchObject({ theme: "classic", design: { fonts: "playfair" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0]).toMatchObject({
+      theme: "classic",
+      color: "#0f766e",
+      design: { fonts: "playfair", headingScale: 120, headingCase: "upper", buttons: "pill", radius: 20, background: "#faf7f2" },
+    });
   });
 });

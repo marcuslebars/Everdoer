@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, ExternalLink, EyeOff, FileText, Home, Loader2, Menu as MenuIcon, Monitor, Plus, Redo2, Settings2, Smartphone, Tablet, Undo2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, EyeOff, FileText, Home, Loader2, Menu as MenuIcon, Monitor, Palette, Plus, Redo2, Settings2, Smartphone, Tablet, Undo2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -19,6 +19,7 @@ import { BlockInspector } from "@/components/website/builder/BlockInspector";
 import { BlockList } from "@/components/website/builder/BlockList";
 import { BuilderPreview, type PreviewDevice } from "@/components/website/builder/BuilderPreview";
 import { MenuPanel, PageSettingsPanel } from "@/components/website/builder/PagePanels";
+import { StylePanel } from "@/components/website/builder/StylePanel";
 import { useCompanies } from "@/lib/api-hooks";
 import { useOrg } from "@/lib/org-context";
 import { useSettingsCompany } from "@/lib/settings-company";
@@ -49,7 +50,7 @@ const MIN_WIDTH = 900;
 const PREVIEW_DEBOUNCE_MS = 350;
 const SETTINGS_HREF = "/settings?section=website";
 
-type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | null;
+type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | null;
 
 function useWide(): boolean {
   const [wide, setWide] = useState(() => typeof window === "undefined" || window.innerWidth >= MIN_WIDTH);
@@ -73,6 +74,9 @@ function draftOf(site: NonNullable<SiteView["site"]>): BuilderDraft {
     customPages: (site.customPages ?? []).map(({ livePath: _livePath, ...p }) => p),
     menu: site.menu ?? null,
     edits: site.edits ?? {},
+    theme: site.theme ?? "auto",
+    color: site.color ?? null,
+    design: site.design ?? null,
   };
 }
 
@@ -294,7 +298,15 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
     if (!draft) return;
     setConfirmSave(null);
     try {
-      const view = await save.mutateAsync({ blocks: draft.blocks, customPages: draft.customPages, menu: draft.menu, edits: draft.edits });
+      const view = await save.mutateAsync({
+        blocks: draft.blocks,
+        customPages: draft.customPages,
+        menu: draft.menu,
+        edits: draft.edits,
+        theme: draft.theme,
+        color: draft.color,
+        design: draft.design,
+      });
       // The server cleans what it stores: show exactly that, as a fresh undo point.
       const fresh = view.site ? draftOf(view.site) : draft;
       setHistory((h) => (h ? pushHistory(h, fresh) : startHistory(fresh)));
@@ -380,6 +392,17 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         onClose={() => setPanel(null)}
         onChange={(patch, typing) => changeDraft((d) => ({ ...d, customPages: d.customPages.map((p) => (p.id === page.id ? { ...p, ...patch } : p)) }), typing ? `page:${page.id}:${Object.keys(patch).join(",")}` : null)}
         onRemove={() => setConfirmDeletePage(page)}
+      />
+    );
+  } else if (panel?.kind === "style") {
+    inspector = (
+      <StylePanel
+        theme={draft.theme}
+        autoTheme={data.autoTheme}
+        color={draft.color}
+        design={draft.design}
+        onClose={() => setPanel(null)}
+        onChange={(patch, typing) => changeDraft((d) => ({ ...d, ...patch }), typing ? `style:${Object.keys(patch).join(",")}` : null)}
       />
     );
   } else if (panel?.kind === "menu") {
@@ -494,6 +517,9 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           <button type="button" onClick={() => setPanel({ kind: "menu" })} aria-label="Menu" className="rounded-md border border-border p-2 text-muted-foreground">
             <MenuIcon className="h-5 w-5" />
           </button>
+          <button type="button" onClick={() => setPanel({ kind: "style" })} aria-label="Style" className="rounded-md border border-border p-2 text-muted-foreground">
+            <Palette className="h-5 w-5" />
+          </button>
           <div className="flex rounded-lg border border-border p-0.5" role="tablist" aria-label="View">
             {(
               [
@@ -538,7 +564,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         <Sheet open={Boolean(inspector)} onOpenChange={(open) => !open && setPanel(null)}>
           {/* Inputs at 16px so phones don't zoom in on focus; the panel brings its own close button. */}
           <SheetContent hideClose side="bottom" className="flex h-[92dvh] flex-col rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] [&_input]:text-base [&_select]:text-base [&_textarea]:text-base">
-            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : "Edit block"}</SheetTitle>
+            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : "Edit block"}</SheetTitle>
             <div className="min-h-0 flex-1">{inspector}</div>
           </SheetContent>
         </Sheet>
@@ -621,6 +647,9 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
                 </button>
                 <button type="button" onClick={() => setPanel({ kind: "menu" })} className={cn("inline-flex flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-secondary", panel?.kind === "menu" ? "border-primary" : "border-border")}>
                   <MenuIcon className="h-3.5 w-3.5" /> Menu
+                </button>
+                <button type="button" onClick={() => setPanel({ kind: "style" })} className={cn("inline-flex flex-1 items-center justify-center gap-1 rounded-md border px-2 py-1 text-xs font-medium hover:bg-secondary", panel?.kind === "style" ? "border-primary" : "border-border")}>
+                  <Palette className="h-3.5 w-3.5" /> Style
                 </button>
               </div>
             </div>

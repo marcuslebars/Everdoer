@@ -56,6 +56,7 @@ function site(patch: Partial<Site> = {}): Site {
     customPages: [],
     menu: null,
     edits: {},
+    design: null,
     pages: null,
     stock: null,
     theme: "auto",

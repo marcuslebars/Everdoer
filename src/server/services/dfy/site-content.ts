@@ -1,3 +1,4 @@
+import { parseSiteDesign, type SiteDesign } from "@/lib/site-design";
 import { parseSiteStyle, type SiteThemeChoice } from "@/lib/site-style";
 import { z } from "zod";
 
@@ -251,6 +252,8 @@ export interface SiteSettings {
   customPages: SiteCustomPage[];
   /** The top menu; null = no menu (the page as it was before the builder). */
   menu: SiteMenuItem[] | null;
+  /** Fonts, sizes, colours, buttons and corners over the look (src/lib/site-design.ts). */
+  design?: SiteDesign;
 }
 
 /** Settings for a new page: prices shown, and the look the owner picked before it existed. */
@@ -1129,11 +1132,16 @@ export function parseSiteContent(raw: unknown): SiteContent | null {
     copySource: c.copySource ?? "template",
     copyNotes: Array.isArray(c.copyNotes) ? c.copyNotes : [],
     edits: parseEdits(c.edits),
-    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks), ...pagesAndMenu(c.settings) },
+    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks), ...pagesAndMenu(c.settings), ...designOf(c.settings) },
     stockPhoto: parseStockPhoto(c.stockPhoto),
     copyNote: typeof c.copyNote === "string" && c.copyNote.trim() ? c.copyNote.trim().slice(0, SITE_COPY_NOTE_MAX) : null,
     generatedAt: typeof c.generatedAt === "string" ? c.generatedAt : "",
   };
+}
+
+function designOf(settings: unknown): Pick<SiteSettings, "design"> {
+  const design = parseSiteDesign((settings as { design?: unknown } | null | undefined)?.design);
+  return design ? { design } : {};
 }
 
 function pagesAndMenu(settings: unknown): Pick<SiteSettings, "customPages" | "menu"> {

@@ -2,6 +2,7 @@
  * What Settings → Your website shows (owner routes under .../companies/:companyId/site). Read on
  * the caller's RLS client (members can read company_sites and companies).
  */
+import type { SiteDesign } from "@/lib/site-design";
 import { autoThemeForTrade, parseSiteStyle } from "@/lib/site-style";
 import type { Tables } from "@/server/db/database.types";
 import { parseAppliedIndustryPack } from "@/server/services/packs/types";
@@ -116,6 +117,8 @@ const EMPTY_EDITING = {
   menu: null as SiteMenuItem[] | null,
   /** The owner's raw edits (what the builder edits in place and saves back whole). */
   edits: {} as SiteEdits,
+  /** Site-wide fonts, sizes, colours, buttons and corners (null = the look's own). */
+  design: null as SiteDesign | null,
 };
 
 /** The owner-editable parts: sections, service lines, questions, steps and the writer note. */
@@ -158,6 +161,7 @@ function contentEditing(content: SiteContent): typeof EMPTY_EDITING {
     })(),
     menu: content.settings.menu,
     edits: content.edits,
+    design: content.settings.design ?? null,
   };
 }
 
