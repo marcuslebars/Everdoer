@@ -97,6 +97,20 @@ export interface SiteCustomPage {
   blocks: CustomSiteBlock[];
 }
 
+/**
+ * The owner's own words for the generated parts of the page (company_sites.content.edits): the
+ * headline, the built-in sections' text and headings. Missing = ours.
+ */
+export interface SiteEditsDraft {
+  headline?: string | null;
+  subhead?: string | null;
+  about?: string | null;
+  serviceBlurbs?: Record<string, string>;
+  faqs?: Array<{ question: string; answer: string }> | null;
+  steps?: Array<{ title: string; text: string }> | null;
+  titles?: Partial<Record<SiteBlockSectionId, string>>;
+}
+
 /** A link in the site's top menu. */
 export type SiteMenuItem =
   | { id: string; label: string; kind: "home" }

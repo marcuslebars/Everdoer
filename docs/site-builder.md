@@ -113,6 +113,31 @@ three-panel layout below; narrower screens get the phone layout ("On phones").
   the editor shows what the server stored. Leaving with unsaved changes asks first, and the
   browser warns on close or reload.
 
+### Editing text on the page
+
+Any text the owner can change is marked in the preview with `data-edit="<target>"`
+(`editAttr` in `site-render.ts`; never on the public page). Clicking it makes it editable in
+place (`contenteditable="plaintext-only"`, falling back to `true`; paste is plain text only;
+Enter finishes a one-line spot, Escape finishes any). The preview script posts
+`textstart` → `text {target, value}` (debounced) → `textdone`, and the builder applies it
+with `applyTextEdit` (`src/lib/site-builder.ts`).
+
+| Target | Goes to |
+|---|---|
+| `headline`, `subhead`, `about` | `edits.*` (empty = ours again) |
+| `titles.<section>` | `edits.titles` — the owner's heading for a built-in section (new; `sectionTitle()`) |
+| `serviceBlurbs.<key>` | `edits.serviceBlurbs` |
+| `faqs.<i>.question/answer`, `steps.<i>.title/text` | `edits.faqs` / `edits.steps` (the first change copies the list the page shows; can't be emptied) |
+| `page.title`, `page.description` | the open custom page |
+| `block.<id>.heading/body/text/caption`, `block.<id>.button.label`, `block.<id>.items.<i>.quote/name/detail/label` | that block |
+
+Text is trimmed and capped to the same limits the server uses. While the owner types, the
+preview isn't redrawn (it already shows the text, and a redraw would drop the cursor); if a
+change was refused (an emptied question), it redraws once they stop. Typing is one undo step
+per spot. Saving sends the whole `edits` object (`PATCH …/site { edits }`, cleaned by
+`parseSiteEdits`; service lines only for services the page still has), and the preview takes
+the draft's `edits` too. In the preview, questions show open so their answers can be edited.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

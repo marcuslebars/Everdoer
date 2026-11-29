@@ -414,7 +414,7 @@ describe("pages and menu (model)", () => {
 
 describe("pages and menu (drawing)", () => {
   const pages = parseCustomPages([
-    { id: "p-about", title: "About us", description: "Our story.", blocks: [{ id: "story", type: "text", heading: "Since 2009", body: "Family run." }, { id: "go", type: "cta", heading: "Ready?", button: { label: "Get a quote", href: "#quote" } }] },
+    { id: "p-about", title: "About us", description: "Our story.", blocks: [{ id: "story", type: "text", heading: "Since 2009", body: "Family run." }, { id: "go-now", type: "cta", heading: "Ready?", button: { label: "Get a quote", href: "#quote" } }] },
     { id: "p-noform", title: "Gallery", showQuote: false, blocks: [{ id: "cta2", type: "cta", heading: "Like it?", button: { label: "Get a quote", href: "#quote" } }] },
     { id: "p-hidden", title: "Secret", hidden: true },
   ]);
@@ -501,5 +501,43 @@ describe("pages and menu (saving, serving, preview)", () => {
     expect(html).toContain('data-block="wip"');
     expect(html).toMatch(/<h1[^>]*>Work in progress<\/h1>/);
     expect((await r({ blocks: [], page: "p-missing" })).status).toBe(404);
+  });
+});
+
+describe("editing text on the page (server)", () => {
+  it("the preview marks every editable text; the public page doesn't", () => {
+    const c = content([{ type: "section", section: "faqs" }, { type: "section", section: "steps" }, { type: "section", section: "services" }, { type: "section", section: "about" }, { id: "intro", type: "text", heading: "Hi", body: "One\nTwo" }, { id: "quotes", type: "testimonials", items: [{ quote: "Great", name: "Pat" }] }, { id: "go-now", type: "cta", heading: "Go", button: { label: "Get a quote", href: "#quote" } }]);
+    const editor = renderSitePage(c, { ...opts, preview: true, editor: true });
+    for (const target of ["headline", "subhead", "about", "titles.faqs", "titles.steps", "titles.services", "titles.about", "faqs.0.question", "faqs.0.answer", "steps.0.title", "block.intro.heading", "block.quotes.items.0.quote", "block.quotes.items.0.name", "block.go-now.button.label"]) {
+      expect(editor, target).toContain(`data-edit="${target}"`);
+    }
+    expect(editor).toContain('data-edit="block.intro.body" data-multi');
+    expect(editor).toMatch(/data-edit="serviceBlurbs\.[a-z_]+"/);
+    expect(editor).toContain("<details open>");
+    expect(renderSitePage(c, opts)).not.toContain("data-edit");
+  });
+
+  it("section headings: the owner's, else ours; saved whole from the builder, cleaned", async () => {
+    const c = content(null);
+    c.edits = { titles: { services: "What we do" } };
+    expect(renderSitePage(c, opts)).toContain('<h2 id="services-title">What we do</h2>');
+    await generateSite(db.client, "c1");
+    await updateSiteEdits(db.client, "c1", {
+      edits: { headline: "  Snow gone  ", titles: { faqs: "Good to know", hero: "nope" }, serviceBlurbs: { not_a_service: "x" }, faqs: [{ question: "Q?", answer: "" }] },
+    });
+    const e = stored().edits;
+    expect(e.headline).toBe("Snow gone");
+    expect(e.titles).toEqual({ faqs: "Good to know" });
+    expect(e.serviceBlurbs).toEqual({});
+    expect(e.faqs).toBeUndefined(); // an empty answer can't be saved
+  });
+
+  it("the preview uses the draft's edits", async () => {
+    await POST(req("POST", { action: "generate" }), ctx);
+    const res = await PREVIEW(
+      new Request(`http://test/api/organizations/${ORG}/companies/c1/site/preview`, { method: "POST", body: JSON.stringify({ blocks: [], edits: { headline: "Draft headline" } }), headers: { "content-type": "application/json" } }),
+      ctx,
+    );
+    expect((await res.json()).data.html).toContain(">Draft headline</h1>");
   });
 });

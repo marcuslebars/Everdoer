@@ -34,6 +34,7 @@ import {
   factsUsed,
   initialSiteSettings,
   parseSiteContent,
+  parseSiteEdits,
   parseSiteSections,
   parseSitePagesSettings,
   screenSiteCopy,
@@ -348,6 +349,25 @@ export interface SiteEditInput extends Omit<SiteEdits, "serviceBlurbs"> {
   customPages?: unknown[];
   /** The top menu (untrusted; parseSiteMenu). Null = no menu. */
   menu?: unknown[] | null;
+  /**
+   * The builder's whole edits object (untrusted; parseSiteEdits), replacing the stored one. The
+   * fields above (headline, faqs, …) then apply on top, as before.
+   */
+  edits?: Record<string, unknown>;
+}
+
+/** The builder's edits: parsed, and service lines only for services the page still has. */
+function builderEdits(content: SiteContent, raw: unknown): SiteEdits {
+  const edits = parseSiteEdits(raw);
+  if (edits.serviceBlurbs) {
+    const keys = new Set(content.facts.services.map((sv) => sv.key));
+    edits.serviceBlurbs = Object.fromEntries(Object.entries(edits.serviceBlurbs).filter(([k]) => keys.has(k)));
+  }
+  for (const key of ["headline", "subhead", "about"] as const) {
+    const v = edits[key];
+    if (typeof v === "string") edits[key] = v.replace(/\s+/g, " ").trim().slice(0, key === "headline" ? 90 : key === "subhead" ? 220 : 1200) || null;
+  }
+  return edits;
 }
 
 /**
@@ -381,7 +401,7 @@ export async function updateSiteEdits(admin: AdminClient, companyId: string, inp
   if (!existing) throw new SiteNotFoundError("This company doesn't have a page yet.");
   const content = parseSiteContent(existing.content);
   if (!content) throw new Error("This page needs to be regenerated before it can be edited.");
-  const edits: SiteEdits = { ...content.edits };
+  const edits: SiteEdits = input.edits !== undefined ? builderEdits(content, input.edits) : { ...content.edits };
   for (const key of ["headline", "subhead", "about"] as const) {
     if (input[key] !== undefined) {
       const v = (input[key] ?? "").trim();

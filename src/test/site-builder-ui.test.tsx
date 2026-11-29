@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SiteView } from "@/lib/site-api";
-import type { SiteBlock } from "@/lib/site-blocks";
+import type { SiteBlock, SiteEditsDraft } from "@/lib/site-blocks";
 import {
   blockProblem,
   createBlock,
@@ -18,6 +18,7 @@ import {
   removeBlock,
   startHistory,
   undo,
+  applyTextEdit,
   withPreviewScript,
 } from "@/lib/site-builder";
 
@@ -52,7 +53,22 @@ function view(blocks: SiteBlock[] = sections, over: Partial<NonNullable<SiteView
     domainsEnabled: false,
     style: { theme: "auto", color: null },
     autoTheme: "bold",
-    site: { slug: "northshore", status: "published", url: "https://pages.example/northshore", blocks, blocksCustomised: false, customPages: [], menu: null, ...over } as NonNullable<SiteView["site"]>,
+    site: {
+      slug: "northshore",
+      status: "published",
+      url: "https://pages.example/northshore",
+      blocks,
+      blocksCustomised: false,
+      customPages: [],
+      menu: null,
+      edits: {},
+      faqs: [{ question: "Do you salt?", answer: "Yes." }],
+      steps: [
+        { title: "Call", text: "Tell us" },
+        { title: "Book", text: "Pick a time" },
+      ],
+      ...over,
+    } as NonNullable<SiteView["site"]>,
   };
 }
 
@@ -68,8 +84,8 @@ beforeEach(() => {
   vi.useRealTimers();
   Object.defineProperty(window, "innerWidth", { value: 1400, configurable: true, writable: true });
   siteView = view();
-  save.mockReset().mockImplementation(async ({ blocks, customPages, menu }: { blocks: SiteBlock[]; customPages: unknown[]; menu: unknown }) =>
-    view(blocks, { customPages: (customPages as Array<Record<string, unknown>>).map((p) => ({ ...p, livePath: p.hidden ? null : p.path })) as never, menu: menu as never }),
+  save.mockReset().mockImplementation(async ({ blocks, customPages, menu, edits }: { blocks: SiteBlock[]; customPages: unknown[]; menu: unknown; edits: unknown }) =>
+    view(blocks, { customPages: (customPages as Array<Record<string, unknown>>).map((p) => ({ ...p, livePath: p.hidden ? null : p.path })) as never, menu: menu as never, edits: edits as never }),
   );
   preview.mockReset().mockResolvedValue("<!doctype html><html><body><main>page</main></body></html>");
   upload.mockReset().mockResolvedValue("https://cdn.example/new.jpg");
@@ -122,7 +138,7 @@ describe("the screen", () => {
     renderPage();
     expect(screen.getByText("Services and prices")).toBeInTheDocument();
     expect(screen.getByText(/Quote form \(always last\)/)).toBeInTheDocument();
-    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null }, null));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null, edits: {} }, null));
     const frame = await screen.findByTitle("Page preview");
     expect(frame).toHaveAttribute("sandbox", "allow-scripts");
   });
@@ -299,5 +315,54 @@ describe("the phone layout", () => {
     fireEvent.change(screen.getByRole("combobox", { name: "Page" }), { target: { value: "__add" } });
     const settings = await screen.findByRole("dialog", { name: "Page settings" });
     expect(within(settings).getByDisplayValue("New page")).toBeInTheDocument();
+  });
+});
+
+describe("editing text on the page", () => {
+  const where = { pageId: null, faqs: [{ question: "Q?", answer: "A." }], steps: [{ title: "One", text: "1" }, { title: "Two", text: "2" }] };
+  const base = { blocks: [...sections, { id: "b-intro", type: "text", hidden: false, tone: "plain", heading: "Hi", body: "x" } as SiteBlock], customPages: [], menu: null, edits: {} as SiteEditsDraft };
+
+  it("maps every target to the draft, trims and caps, and refuses what can't stand", () => {
+    expect(applyTextEdit(base, "headline", "  Snow  gone  ", where)!.edits.headline).toBe("Snow gone");
+    expect(applyTextEdit(base, "headline", "   ", where)!.edits.headline).toBeNull(); // back to ours
+    expect(applyTextEdit(base, "titles.services", "Our services", where)!.edits.titles).toEqual({ services: "Our services" });
+    expect(applyTextEdit(base, "serviceBlurbs.plow", "Fast", where)!.edits.serviceBlurbs).toEqual({ plow: "Fast" });
+    // The first change to a question copies the list the page shows, then changes one line.
+    expect(applyTextEdit(base, "faqs.0.answer", "Yes, always.", where)!.edits.faqs).toEqual([{ question: "Q?", answer: "Yes, always." }]);
+    expect(applyTextEdit(base, "faqs.0.answer", "", where)).toBeNull();
+    expect(applyTextEdit(base, "faqs.5.answer", "x", where)).toBeNull();
+    expect(applyTextEdit(base, "steps.1.title", "Pay", where)!.edits.steps![1]).toEqual({ title: "Pay", text: "2" });
+    const body = applyTextEdit(base, "block.b-intro.body", "Line one\nLine two\n\n\n\nNext", where)!;
+    expect((body.blocks[6] as { body: string }).body).toBe("Line one\nLine two\n\nNext");
+    expect((applyTextEdit(base, "block.b-intro.heading", "x".repeat(500), where)!.blocks[6] as { heading: string }).heading).toHaveLength(120);
+    expect(applyTextEdit(base, "block.s-services.heading", "x", where)).toBeNull();
+    expect(applyTextEdit(base, "block.b-intro.html", "<script>", where)).toBeNull();
+    expect(applyTextEdit(base, "nonsense", "x", where)).toBeNull();
+  });
+
+  it("the preview script makes marked text editable and reports it back", () => {
+    const html = withPreviewScript("<html><body></body></html>");
+    expect(html).toContain('contentEditable="plaintext-only"');
+    expect(html).toContain('type:"text",target:el.getAttribute("data-edit")');
+  });
+
+  it("typing on the page changes the draft without redrawing, then saves with the edits", async () => {
+    renderPage();
+    const frame = (await screen.findByTitle("Page preview")) as HTMLIFrameElement;
+    const calls = preview.mock.calls.length;
+    const msg = async (data: Record<string, unknown>) =>
+      act(async () => {
+        window.dispatchEvent(new MessageEvent("message", { data: { evd: 1, ...data }, source: frame.contentWindow }));
+      });
+    await msg({ type: "textstart" });
+    await msg({ type: "text", target: "headline", value: "Snow gone by 7am" });
+    await msg({ type: "text", target: "titles.faqs", value: "Good to know" });
+    await msg({ type: "textdone" });
+    await new Promise((r) => setTimeout(r, 450));
+    expect(preview.mock.calls.length).toBe(calls); // the page already shows what they typed
+    expect(screen.getByRole("button", { name: "Publish changes" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0].edits).toEqual({ headline: "Snow gone by 7am", titles: { faqs: "Good to know" } });
   });
 });

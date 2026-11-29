@@ -17,8 +17,15 @@ export function BuilderPreview({
   device,
   selectedId,
   onSelect,
+  onText,
+  onTextStart,
+  onTextDone,
   fill = false,
 }: {
+  /** Typing on the page: a spot was opened, text changed (target, new text), the spot was left. */
+  onText?: (target: string, value: string) => void;
+  onTextStart?: () => void;
+  onTextDone?: () => void;
   /** Phone layout: the page fills the space, no frame around it. */
   fill?: boolean;
   html: string | null;
@@ -36,7 +43,7 @@ export function BuilderPreview({
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow) return;
-      const d = e.data as { evd?: number; type?: string; id?: string | null; y?: number };
+      const d = e.data as { evd?: number; type?: string; id?: string | null; y?: number; target?: string; value?: string };
       if (!d || d.evd !== 1) return;
       if (d.type === "ready") {
         setReady(true);
@@ -47,11 +54,17 @@ export function BuilderPreview({
         scrollY.current = d.y;
       } else if (d.type === "select") {
         onSelect(typeof d.id === "string" ? d.id : null);
+      } else if (d.type === "text" && typeof d.target === "string" && typeof d.value === "string" && d.target.length <= 120 && d.value.length <= 20_000) {
+        onText?.(d.target, d.value);
+      } else if (d.type === "textstart") {
+        onTextStart?.();
+      } else if (d.type === "textdone") {
+        onTextDone?.();
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onSelect]);
+  }, [onSelect, onText, onTextStart, onTextDone]);
 
   useEffect(() => {
     if (!ready) return;
