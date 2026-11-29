@@ -722,7 +722,7 @@ const STARTER_TEMPLATES: StarterTemplate[] = [
   {
     key: "call-new-leads",
     name: "Call new leads with your AI",
-    description: "The moment a lead lands, your AI phones them — while their interest is hot.",
+    description: "The moment a website lead lands, your AI phones them — while their interest is hot. Contacts you add yourself are only called when you start the call.",
     triggerEvent: "contact.created",
     actions: [{ type: "call_lead" }],
     definition: { version: 1, conditions: [], actions: [{ type: "call_lead" }] },

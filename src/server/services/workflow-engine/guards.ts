@@ -79,6 +79,17 @@ function normalizePhone(raw: string | null | undefined): string | null {
 }
 
 /**
+ * True when the trigger is a contact someone added by hand (in the app, or by the owner
+ * through their AI): a `contact.created` event with a signed-in actor. Website-form and
+ * intake leads are created without an actor. An automation must never phone a contact
+ * added by hand; those calls happen only when the owner starts one (Quick Call, the
+ * "Have your AI call" dialog, or an owner call request). PURE.
+ */
+export function isHandAddedContactEvent(eventContext: WorkflowEventContext): boolean {
+  return eventContext.activityEvent.event_type === "contact.created" && eventContext.activityEvent.actor_user_id !== null;
+}
+
+/**
  * The unauthenticated source of a trigger event, or null when the event is
  * authenticated (has an actor) or its source is trusted. Exported so the caller can tag
  * the resulting call for the daily-cap counter.

@@ -10,7 +10,7 @@ import { assignTaskUser, createTask, updateTaskStatus } from "@/server/services/
 import { createDraftForContact } from "@/server/services/ai-drafts";
 import { callContactWithMarina } from "@/server/services/voice";
 import { buildMessageTemplateData } from "@/server/services/workflow-engine/context";
-import { assertPaidActionAllowed, unauthenticatedSource } from "@/server/services/workflow-engine/guards";
+import { assertPaidActionAllowed, isHandAddedContactEvent, unauthenticatedSource } from "@/server/services/workflow-engine/guards";
 import { businessTimezone, renderTemplate, type MessageTemplateData } from "@/server/services/workflow-engine/interpolate";
 import {
   deliverMessage,
@@ -315,6 +315,17 @@ export async function executeWorkflowActions(
 
         if (!contactId) {
           throw new ValidationError("call_lead requires a contact to call.");
+        }
+
+        // A contact added by hand is called only when the owner starts the call, never
+        // automatically by a "new lead" automation (the action is skipped, not failed).
+        if (isHandAddedContactEvent(eventContext)) {
+          console.info("[workflow] call_lead skipped: contact was added by hand", {
+            organizationId: context.organizationId,
+            workflowId: options.workflow.id,
+            contactId,
+          });
+          break;
         }
 
         projectedActions.push({ action, resolvedPayload: { contact_id: contactId } });
