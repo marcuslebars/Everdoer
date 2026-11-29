@@ -7,6 +7,8 @@
  * the font table below, clamped numbers and checked hex colours.
  */
 
+import { BLOCK_ANIMATIONS, type BlockAnimation } from "./site-blocks";
+
 export interface FontPair {
   id: string;
   label: string;
@@ -55,7 +57,9 @@ export interface SiteDesign {
   /** Corner rounding for cards, photos and videos, px (0–28). */
   radius?: number;
   /** Every block animates in like this as it scrolls into view (a block can choose its own or none). */
-  animate?: "fade" | "rise" | "slide" | "zoom";
+  animate?: BlockAnimation;
+  /** How long animations take: slow 1.1 s, normal 0.7 s (default), fast 0.45 s. */
+  animSpeed?: "slow" | "fast";
 }
 
 export const SITE_DESIGN_LIMITS = { headingScale: [80, 140], textSize: [15, 20], radius: [0, 28] } as const;
@@ -86,7 +90,8 @@ export function parseSiteDesign(raw: unknown): SiteDesign | undefined {
   if (r.buttons === "square" || r.buttons === "rounded" || r.buttons === "pill") out.buttons = r.buttons;
   const radius = int(r.radius, SITE_DESIGN_LIMITS.radius);
   if (radius !== undefined) out.radius = radius;
-  if (r.animate === "fade" || r.animate === "rise" || r.animate === "slide" || r.animate === "zoom") out.animate = r.animate;
+  if ((BLOCK_ANIMATIONS as readonly string[]).includes(r.animate as string)) out.animate = r.animate as BlockAnimation;
+  if (r.animSpeed === "slow" || r.animSpeed === "fast") out.animSpeed = r.animSpeed;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -156,6 +161,7 @@ export function designCss(design: SiteDesign | undefined): string {
     out.push(`body[class][class] h1,body[class][class] .hero h1{font-size:calc(clamp(2.1rem,6.2vw,3.6rem) * ${k})}`, `body[class][class] h2{font-size:calc(clamp(1.6rem,4.6vw,2.3rem) * ${k})}`);
   }
   if (design.buttons) out.push(`body[class] .btn{border-radius:${design.buttons === "square" ? "2px" : design.buttons === "rounded" ? "10px" : "999px"}}`);
+  if (design.animSpeed) out.push(`body[class]{--fx-dur:${design.animSpeed === "slow" ? "1.1s" : ".45s"}}`);
   if (typeof design.radius === "number") out.push(`body[class] :is(${RADIUS_TARGETS}){border-radius:${design.radius}px}`);
   return out.join("\n");
 }

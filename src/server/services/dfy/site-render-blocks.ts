@@ -1,3 +1,5 @@
+import { BLOCK_ANIMATIONS, DIVIDER_PATHS, revealClasses, type BlockDivider } from "@/lib/site-blocks";
+
 import type { BlockImage, BlockLayout, BlockLink, CustomSiteBlock, SocialNetwork } from "./site-blocks";
 import type { SiteFacts } from "./site-content";
 import { editAttr, esc, safeHref } from "./site-render";
@@ -182,16 +184,114 @@ function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): strin
 
 // ── Sizing and layout ───────────────────────────────────────────────────────
 
-const ANIMATIONS = new Set(["fade", "rise", "slide", "zoom"]);
+const ANIMATIONS = new Set<string>(BLOCK_ANIMATIONS);
+const REVEAL_SELECTOR = revealClasses()
+  .map((c) => `.${c}`)
+  .join(",");
 
 /**
  * Scroll-in animations: blocks start hidden only once this runs (html.fx-on), so without
  * JavaScript, or with reduced motion asked for, everything simply shows.
  */
-export const REVEAL_SCRIPT = `(function(){if(!("IntersectionObserver" in window)||window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)return;var els=document.querySelectorAll(".fx-fade,.fx-rise,.fx-slide,.fx-zoom");if(!els.length)return;document.documentElement.classList.add("fx-on");var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("fx-in");io.unobserve(e.target)}})},{threshold:0.12,rootMargin:"0px 0px -40px 0px"});for(var i=0;i<els.length;i++){var r=els[i].getBoundingClientRect();if(r.top<innerHeight&&r.bottom>0)els[i].classList.add("fx-in");else io.observe(els[i])}})();`;
+export const REVEAL_SCRIPT = `(function(){if(!("IntersectionObserver" in window)||window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)return;var els=document.querySelectorAll("${REVEAL_SELECTOR}");if(!els.length)return;document.documentElement.classList.add("fx-on");var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("fx-in");io.unobserve(e.target)}})},{threshold:0.12,rootMargin:"0px 0px -40px 0px"});for(var i=0;i<els.length;i++){var r=els[i].getBoundingClientRect();if(r.top<innerHeight&&r.bottom>0)els[i].classList.add("fx-in");else io.observe(els[i])}})();`;
 
+const REVEAL_RE = new RegExp(`\\b(${revealClasses().join("|")})\\b`);
 export function usesReveal(html: string): boolean {
-  return /\bfx-(fade|rise|slide|zoom)\b/.test(html);
+  return REVEAL_RE.test(html);
+}
+
+// ── Dividers ────────────────────────────────────────────────────────────────
+
+/** A divider shape as a CSS mask image (an SVG data URL built only from our own paths). */
+export function dividerMask(div: BlockDivider, top: boolean): string {
+  const paths = (DIVIDER_PATHS[div.shape] ?? DIVIDER_PATHS.wave).map((p) => `<path d="${p.d}"${p.opacity ? ` fill-opacity="${p.opacity}"` : ""}/>`).join("");
+  const t = [div.flip ? "translate(1200 0) scale(-1 1)" : "", top ? "translate(0 100) scale(1 -1)" : ""].filter(Boolean).join(" ");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 100" preserveAspectRatio="none"><g${t ? ` transform="${t}"` : ""}>${paths}</g></svg>`;
+  return `url('data:image/svg+xml,${encodeURIComponent(svg)}')`;
+}
+
+/**
+ * The style for a block's own dividers: a transparent border makes room for each shape (the
+ * block's background still paints under it), and a mask cuts the background into the shape.
+ * stitchDividers() then pulls the block over its neighbour so the shape is seen against it.
+ */
+function dividerStyle(topDiv: BlockDivider | undefined, bottomDiv: BlockDivider | undefined): string[] {
+  const ht = topDiv ? clampDiv(topDiv.height) : 0;
+  const hb = bottomDiv ? clampDiv(bottomDiv.height) : 0;
+  if (!ht && !hb) return [];
+  const images = ["linear-gradient(#000,#000)"];
+  const sizes = [`100% calc(100% - ${ht + hb}px + 2px)`];
+  const positions = [`0 ${Math.max(0, ht - 1)}px`];
+  if (topDiv) {
+    images.push(dividerMask(topDiv, true));
+    sizes.push(`100% ${ht}px`);
+    positions.push("0 0");
+  }
+  if (bottomDiv) {
+    images.push(dividerMask(bottomDiv, false));
+    sizes.push(`100% ${hb}px`);
+    positions.push("0 100%");
+  }
+  const mask = [`mask-image:${images.join(",")}`, `mask-size:${sizes.join(",")}`, `mask-position:${positions.join(",")}`, "mask-repeat:no-repeat"];
+  const out: string[] = [];
+  if (ht) out.push(`--divt:${ht}px`, `border-top:${ht}px solid transparent`, `--bt:${ht}px`);
+  if (hb) out.push(`--divb:${hb}px`, `border-bottom:${hb}px solid transparent`, `--bb:${hb}px`);
+  return [...out, ...mask.map((m) => `-webkit-${m}`), ...mask];
+}
+
+function clampDiv(h: number): number {
+  return Math.min(200, Math.max(16, Math.round(h) || 60));
+}
+
+const OPEN_TAG = /^(\s*<(?:section|div|footer|header|aside)\b)([^>]*)>/i;
+
+/**
+ * Joins a page's parts so each divider overlaps the part next to it: the divided block moves
+ * over its neighbour by the shape's height (a negative margin), and the neighbour gets that much
+ * extra room (a transparent border) so none of its own content goes under the shape.
+ */
+export function stitchDividers(parts: string[]): string[] {
+  const read = (p: string) => {
+    const tag = OPEN_TAG.exec(p)?.[2] ?? "";
+    const n = (re: RegExp) => Number(re.exec(tag)?.[1] ?? 0) || 0;
+    return { t: n(/--divt:(\d+)px/), b: n(/--divb:(\d+)px/) };
+  };
+  const info = parts.map(read);
+  if (!info.some((i) => i.t || i.b)) return parts;
+  // A shaped edge has to paint over the part it overlaps (whose background fills the room under
+  // it): above it in stacking order. Where both sides of an edge have a shape, the later one wins.
+  const z: number[] = info.map((i) => (i.t || i.b ? 2 : 0));
+  for (let pass = 0; pass < parts.length; pass++) {
+    let changed = false;
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (info[i].b && !info[i + 1].t && z[i] <= z[i + 1]) {
+        z[i] = z[i + 1] + 1;
+        changed = true;
+      }
+      if (info[i + 1].t && !info[i].b && z[i + 1] <= z[i]) {
+        z[i + 1] = z[i] + 1;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return parts.map((part, i) => {
+    const own = info[i];
+    const above = i > 0 ? info[i - 1].b : 0;
+    const below = i < parts.length - 1 ? info[i + 1].t : 0;
+    const add: string[] = [];
+    if (above) add.push(`border-top:${own.t + above}px solid transparent`, `--bt:${own.t + above}px`);
+    if (own.t && i > 0) add.push(`margin-top:-${own.t}px`);
+    if (below) add.push(`border-bottom:${own.b + below}px solid transparent`, `--bb:${own.b + below}px`);
+    if (own.b && i < parts.length - 1) add.push(`margin-bottom:-${own.b}px`);
+    if (z[i] > 2) add.push(`z-index:${z[i]}`);
+    if (!add.length) return part;
+    return part.replace(OPEN_TAG, (_m, start: string, attrs: string) => {
+      const styled = / style="([^"]*)"/.exec(attrs);
+      if (styled) return `${start}${attrs.replace(styled[0], ` style="${styled[1]};${add.join(";")}"`)}>`;
+      return `${start}${attrs} style="${add.join(";")}">`;
+    });
+  });
 }
 
 function luminance(hex: string): number {
@@ -226,6 +326,7 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
   if (layout.parallax && layout.bgImage) cls.push("fx-parallax");
   if (layout.hoverZoom) cls.push("fx-hoverzoom");
   if (layout.shadow === "soft" || layout.shadow === "strong") cls.push(`fx-shadow-${layout.shadow}`);
+  if (layout.stagger) cls.push("fx-stagger");
   const style: string[] = [];
   if (layout.width && layout.width !== "normal") cls.push(`w-${layout.width}`);
   if (layout.align === "center") cls.push("al-center");
@@ -245,6 +346,11 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
     cls.push("has-split");
     style.push(`--split:${Math.round(layout.split)}%`);
   }
+  const divider = dividerStyle(layout.dividerTop, layout.dividerBottom);
+  if (divider.length) {
+    cls.push("has-div");
+    style.push(...divider);
+  }
   const dim = Math.min(85, Math.max(0, Math.round(layout.bgDim ?? 40))) / 100;
   const bg = photo ? `<div class="blk-bg" aria-hidden="true" style="background-image:url('${photo}')"><span style="opacity:${dim}"></span></div>` : "";
   return html.replace(/^<section([^>]*?) class="([^"]*)"([^>]*)>/, (_m, before: string, classes: string, after: string) => {
@@ -252,6 +358,9 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
     return `<section${before} class="${classes} ${cls.join(" ")}"${after.replace(/ style="[^"]*"/, "")}${styleAttr}>${bg}`;
   });
 }
+
+/** The lists whose items come in one by one with "stagger". */
+const STAGGER_LISTS = ".gallery,.blk-quotes,.steps,.sheet,.facts,.blk-buttons,.highlights,.blk-contact,.blk-social";
 
 /** Block styles, shared by every look (looks restyle `.section`, `.btn` and headings around them). */
 export const BLOCK_CSS = `
@@ -301,11 +410,22 @@ export const BLOCK_CSS = `
 .al-center .blk-split .blk-copy{justify-items:center}
 .al-center .blk-contact li{justify-content:center}
 .has-bg+.flow{padding-top:56px}
-.fx-on :is(.fx-fade,.fx-rise,.fx-slide,.fx-zoom)>.wrap{opacity:0;transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.fx-on :is(.fx-fade,.fx-rise,.fx-slide,.fx-zoom,.fx-clip,.fx-blur,.fx-flip,.fx-drop)>.wrap{opacity:0;transition:opacity var(--fx-dur,.7s) ease,transform var(--fx-dur,.7s) cubic-bezier(.2,.7,.2,1),filter var(--fx-dur,.7s) ease,clip-path var(--fx-dur,.7s) cubic-bezier(.65,0,.25,1)}
 .fx-on .fx-rise>.wrap{transform:translateY(36px)}
 .fx-on .fx-slide>.wrap{transform:translateX(-48px)}
 .fx-on .fx-zoom>.wrap{transform:scale(.94)}
-.fx-on .fx-in>.wrap{opacity:1;transform:none}
+.fx-on .fx-clip>.wrap{opacity:1;clip-path:inset(0 100% 0 0)}
+.fx-on .fx-blur>.wrap{filter:blur(16px);transform:scale(1.03)}
+.fx-on .fx-flip>.wrap{transform:perspective(1200px) rotateX(22deg) translateY(28px);transform-origin:50% 100%}
+.fx-on .fx-drop>.wrap{transform:translateY(-40px)}
+.fx-on .fx-in>.wrap{opacity:1;transform:none;filter:none;clip-path:inset(0 0 0 0)}
+.fx-on .fx-stagger :is(${STAGGER_LISTS})>*{opacity:0;transform:translateY(20px);transition:opacity calc(var(--fx-dur,.7s) * .8) ease,transform calc(var(--fx-dur,.7s) * .8) cubic-bezier(.2,.7,.2,1)}
+.fx-on .fx-stagger.fx-in :is(${STAGGER_LISTS})>*{opacity:1;transform:none}
+${Array.from({ length: 11 }, (_, i) => `.fx-stagger :is(${STAGGER_LISTS})>:nth-child(${i + 2}){transition-delay:calc(var(--fx-dur,.7s) * ${((i + 1) * 0.12).toFixed(2)})}`).join("\n")}
+.fx-stagger :is(${STAGGER_LISTS})>:nth-child(n+13){transition-delay:calc(var(--fx-dur,.7s) * 1.4)}
+.has-div{position:relative;z-index:2}
+:where(.has-div){background-color:var(--paper)}
+.blk-bg{top:calc(-1 * var(--bt,0px));bottom:calc(-1 * var(--bb,0px))}
 .fx-hoverzoom :is(.blk-figure,.gallery li){overflow:hidden}
 .fx-hoverzoom :is(.blk-figure img,.gallery img){transition:transform .5s ease}
 .fx-shadow-soft :is(.blk-figure,.gallery li,.blk-quotes li,.blk-video,.blk-map,.rate,.steps li,.fact,.door,.sheet){box-shadow:0 8px 24px rgba(15,23,42,.10)}

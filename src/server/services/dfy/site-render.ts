@@ -15,7 +15,7 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
-import { applyLayout, BLOCK_CSS, blockHref, renderCustomBlock, REVEAL_SCRIPT, usesReveal, type BlockRenderContext } from "./site-render-blocks";
+import { applyLayout, BLOCK_CSS, blockHref, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, usesReveal, type BlockRenderContext } from "./site-render-blocks";
 import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
@@ -983,7 +983,7 @@ ${opts.preview ? '<div class="preview">Preview. Only you can see this until the 
   ${extra.topLinks ? `<div class="top-links">${extra.topLinks}</div>` : ""}
 </div></div>
 <main id="main">
-${parts.filter(Boolean).join("\n")}
+${stitchDividers(parts.filter(Boolean)).join("\n")}
 </main>
 ${footer}
 ${bar}

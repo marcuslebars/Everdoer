@@ -78,11 +78,74 @@ export interface BlockLayout {
   hoverZoom?: boolean;
   /** Shadows under the block's cards, photos and videos. */
   shadow?: "soft" | "strong";
+  /** Cards, photos and list items come in one after another (with the block's animation). */
+  stagger?: boolean;
+  /** A shaped edge (docs/site-builder.md → "Dividers"): the block's background is cut into it, over the block next to it. */
+  dividerTop?: BlockDivider;
+  dividerBottom?: BlockDivider;
 }
 
-export const BLOCK_ANIMATIONS = ["fade", "rise", "slide", "zoom"] as const;
+export const DIVIDER_SHAPES = ["wave", "waves", "curve", "arch", "slant", "zigzag", "scallop", "pointed", "steps", "cloud"] as const;
+export type DividerShape = (typeof DIVIDER_SHAPES)[number];
+export const DIVIDER_LABELS: Record<DividerShape, string> = {
+  wave: "Wave",
+  waves: "Layered waves",
+  curve: "Curve",
+  arch: "Arch",
+  slant: "Slant",
+  zigzag: "Zigzag",
+  scallop: "Scallop",
+  pointed: "Point",
+  steps: "Steps",
+  cloud: "Cloud",
+};
+export interface BlockDivider {
+  shape: DividerShape;
+  /** How tall the shape is, px (16–200). */
+  height: number;
+  /** Mirrored left to right. */
+  flip?: boolean;
+}
+export const DIVIDER_HEIGHT = [16, 200] as const;
+
+/**
+ * Each shape's edge as an SVG path in a 1200×100 box, filled ABOVE the edge (the block's
+ * bottom). A top divider is the same path turned upside down. Opacity < 1 layers fade.
+ */
+export const DIVIDER_PATHS: Record<DividerShape, Array<{ d: string; opacity?: number }>> = {
+  wave: [{ d: "M0 0H1200V52C1050 100 900 100 750 66S450 0 300 30 100 86 0 60Z" }],
+  waves: [
+    { d: "M0 0H1200V40C1000 92 800 96 600 60S200 20 0 70Z", opacity: 0.35 },
+    { d: "M0 0H1200V62C1020 30 840 30 660 58S300 100 0 44Z", opacity: 0.55 },
+    { d: "M0 0H1200V30C960 70 760 76 560 46S180 10 0 36Z" },
+  ],
+  curve: [{ d: "M0 0H1200V0C900 133 300 133 0 0Z" }],
+  arch: [{ d: "M0 0H1200V100C900 -33 300 -33 0 100Z" }],
+  slant: [{ d: "M0 0H1200V0L0 100Z" }],
+  zigzag: [{ d: "M0 0H1200V0L1150 100 1100 0 1050 100 1000 0 950 100 900 0 850 100 800 0 750 100 700 0 650 100 600 0 550 100 500 0 450 100 400 0 350 100 300 0 250 100 200 0 150 100 100 0 50 100 0 0Z" }],
+  scallop: [{ d: "M0 0H1200V0A50 100 0 0 1 1100 0 50 100 0 0 1 1000 0 50 100 0 0 1 900 0 50 100 0 0 1 800 0 50 100 0 0 1 700 0 50 100 0 0 1 600 0 50 100 0 0 1 500 0 50 100 0 0 1 400 0 50 100 0 0 1 300 0 50 100 0 0 1 200 0 50 100 0 0 1 100 0 50 100 0 0 1 0 0Z" }],
+  pointed: [{ d: "M0 0H1200V0L600 100 0 0Z" }],
+  steps: [{ d: "M0 0H1200V100H960V75H720V50H480V25H240V0H0Z" }],
+  cloud: [{ d: "M0 0H1200V40C1170 80 1110 84 1080 52 1050 96 960 96 940 56 900 92 820 88 810 48 770 96 680 92 670 50 630 90 550 92 540 46 500 86 420 90 410 52 370 94 290 90 280 50 240 88 160 86 150 46 110 84 40 84 0 40Z" }],
+};
+
+/** Every scroll-in animation (BLOCK_ANIMATIONS) and stagger, as the classes the page script looks for. */
+export function revealClasses(): string[] {
+  return [...BLOCK_ANIMATIONS.map((a) => `fx-${a}`), "fx-stagger"];
+}
+
+export const BLOCK_ANIMATIONS = ["fade", "rise", "slide", "zoom", "clip", "blur", "flip", "drop"] as const;
 export type BlockAnimation = (typeof BLOCK_ANIMATIONS)[number];
-export const BLOCK_ANIMATION_LABELS: Record<BlockAnimation, string> = { fade: "Fade in", rise: "Rise up", slide: "Slide in", zoom: "Zoom in" };
+export const BLOCK_ANIMATION_LABELS: Record<BlockAnimation, string> = {
+  fade: "Fade in",
+  rise: "Rise up",
+  slide: "Slide in",
+  zoom: "Zoom in",
+  clip: "Wipe in",
+  blur: "Blur in",
+  flip: "Flip up",
+  drop: "Drop in",
+};
 
 export const BLOCK_LAYOUT_LIMITS = { space: [0, 240], minHeight: [0, 1200], bgDim: [0, 85], split: [30, 70] } as const;
 export const BLOCK_WIDTHS = ["narrow", "normal", "wide", "full"] as const;

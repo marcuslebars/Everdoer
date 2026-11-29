@@ -195,6 +195,20 @@ export function StylePanel({
               </button>
             ))}
           </div>
+          <div className="mt-2 flex items-center gap-1">
+            <span className="mr-1 text-xs text-muted-foreground">Speed</span>
+            {(
+              [
+                ["slow", "Slow"],
+                [undefined, "Normal"],
+                ["fast", "Fast"],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={label} type="button" className={cn(smallBtn, d.animSpeed === v && on)} aria-pressed={d.animSpeed === v} onClick={() => setDesign({ animSpeed: v })}>
+                {label}
+              </button>
+            ))}
+          </div>
           <p className="mt-1 text-[11px] text-muted-foreground">Visitors who ask their phone or computer for less motion don't see animations.</p>
         </div>
 
