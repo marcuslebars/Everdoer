@@ -1,0 +1,525 @@
+import { useRef, useState } from "react";
+import { ArrowDown, ArrowUp, Copy, EyeOff, ImagePlus, Loader2, Plus, Trash2, X } from "lucide-react";
+
+import { toast } from "@/components/ui/sonner";
+import { Switch } from "@/components/ui/switch";
+import { blockKind, blockProblem, blockTitle } from "@/lib/site-builder";
+import {
+  BLOCK_TONES,
+  parseVideoUrl,
+  SITE_BLOCK_LIMITS,
+  SOCIAL_NETWORKS,
+  type BlockImage,
+  type BlockLink,
+  type BlockTone,
+  type SiteBlock,
+  type SocialNetwork,
+} from "@/lib/site-blocks";
+import { cn } from "@/lib/utils";
+
+const inputCls =
+  "w-full bg-background border border-border rounded-md px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50";
+const labelCls = "block text-xs font-medium text-foreground mb-1";
+const hintCls = "text-xs text-muted-foreground mt-1";
+const smallBtn = "inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-secondary disabled:opacity-50";
+
+const TONE_LABEL: Record<BlockTone, string> = { plain: "Plain", tinted: "Soft colour", brand: "Main colour" };
+const SOCIAL_LABEL: Record<SocialNetwork, string> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  youtube: "YouTube",
+  linkedin: "LinkedIn",
+  x: "X",
+  google: "Google",
+  nextdoor: "Nextdoor",
+};
+
+export interface InspectorProps {
+  block: SiteBlock;
+  /** `typing` merges this change into the last undo step. */
+  onChange: (patch: Record<string, unknown>, typing?: boolean) => void;
+  onRemove: () => void;
+  onDuplicate: () => void;
+  onClose: () => void;
+  /** Upload an image file and return its URL. */
+  uploadImage: (file: File) => Promise<string>;
+  /** The business's own photos, to pick from. */
+  photos: string[];
+  /** Where the built-in sections' words are edited. */
+  settingsHref: string;
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className={labelCls}>{label}</span>
+      {children}
+      {hint ? <span className={hintCls}>{hint}</span> : null}
+    </label>
+  );
+}
+
+function Text({ value, onChange, max, placeholder }: { value: string; onChange: (v: string) => void; max: number; placeholder?: string }) {
+  return <input className={inputCls} value={value ?? ""} maxLength={max} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+}
+
+function Area({ value, onChange, max, rows = 5, placeholder, mono }: { value: string; onChange: (v: string) => void; max: number; rows?: number; placeholder?: string; mono?: boolean }) {
+  return (
+    <textarea
+      className={cn(inputCls, "resize-y", mono && "font-mono text-xs")}
+      value={value ?? ""}
+      rows={rows}
+      maxLength={max}
+      placeholder={placeholder}
+      spellCheck={!mono}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+// ── Links ────────────────────────────────────────────────────────────────────
+
+type LinkKind = "quote" | "phone" | "web" | "email" | "anchor";
+
+function linkKind(href: string): LinkKind {
+  if (!href || href === "#quote") return "quote";
+  if (href.startsWith("tel:")) return "phone";
+  if (href.startsWith("mailto:")) return "email";
+  if (href.startsWith("#")) return "anchor";
+  return "web";
+}
+
+function hrefFor(kind: LinkKind, raw: string): string {
+  const v = raw.trim();
+  if (kind === "quote") return "#quote";
+  if (kind === "phone") return v ? `tel:${v.replace(/^tel:/, "")}` : "tel:";
+  if (kind === "email") return v ? `mailto:${v.replace(/^mailto:/, "")}` : "mailto:";
+  if (kind === "anchor") return v ? `#${v.replace(/^#/, "")}` : "#";
+  return v;
+}
+
+function linkValue(href: string): string {
+  return href.replace(/^(tel:|mailto:|#)/, "");
+}
+
+function LinkEditor({ link, onChange, allowNone = true }: { link: BlockLink | null; onChange: (next: BlockLink | null) => void; allowNone?: boolean }) {
+  const kind = link ? linkKind(link.href) : null;
+  return (
+    <div className="space-y-2">
+      {allowNone ? (
+        <div className="flex items-center justify-between">
+          <span className={labelCls}>Button</span>
+          <Switch checked={Boolean(link)} onCheckedChange={(on) => onChange(on ? { label: "Get a quote", href: "#quote" } : null)} aria-label="Show a button" />
+        </div>
+      ) : null}
+      {link ? (
+        <div className="grid gap-2 rounded-md border border-border p-2">
+          <Field label="Button text">
+            <Text value={link.label} max={SITE_BLOCK_LIMITS.label} onChange={(label) => onChange({ ...link, label })} />
+          </Field>
+          <Field label="Goes to">
+            <select className={inputCls} value={kind ?? "quote"} onChange={(e) => onChange({ ...link, href: hrefFor(e.target.value as LinkKind, "") })}>
+              <option value="quote">The quote form on this page</option>
+              <option value="phone">A phone number</option>
+              <option value="web">A web address</option>
+              <option value="email">An email address</option>
+              <option value="anchor">A block on this page</option>
+            </select>
+          </Field>
+          {kind && kind !== "quote" ? (
+            <input
+              className={inputCls}
+              value={linkValue(link.href)}
+              placeholder={kind === "phone" ? "705 555 0100" : kind === "email" ? "you@example.com" : kind === "anchor" ? "b-abc123" : "https://example.com"}
+              onChange={(e) => onChange({ ...link, href: hrefFor(kind, e.target.value) })}
+            />
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// ── Images ───────────────────────────────────────────────────────────────────
+
+function ImagePicker({ onPick, uploadImage, photos, label = "Add a photo" }: { onPick: (img: BlockImage) => void; uploadImage: (f: File) => Promise<string>; photos: string[]; label?: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [choose, setChoose] = useState(false);
+  const pickFile = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      onPick({ url: await uploadImage(file), alt: "" });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Upload failed.");
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={smallBtn} disabled={busy} onClick={() => input.current?.click()}>
+          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />} {busy ? "Uploading…" : label}
+        </button>
+        {photos.length ? (
+          <button type="button" className={smallBtn} onClick={() => setChoose((v) => !v)}>
+            {choose ? "Hide your photos" : "Use one of your photos"}
+          </button>
+        ) : null}
+        <input ref={input} type="file" accept="image/*" className="hidden" onChange={(e) => void pickFile(e.target.files?.[0])} />
+      </div>
+      {choose ? (
+        <div className="grid grid-cols-3 gap-1.5">
+          {photos.map((url) => (
+            <button key={url} type="button" className="aspect-[4/3] overflow-hidden rounded border border-border hover:ring-2 hover:ring-primary" onClick={() => onPick({ url, alt: "" })}>
+              <img src={url} alt="" className="h-full w-full object-cover" />
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ImageRow({ image, onChange, onRemove, onUp, onDown }: { image: BlockImage; onChange: (img: BlockImage) => void; onRemove: () => void; onUp?: () => void; onDown?: () => void }) {
+  return (
+    <div className="flex gap-2 rounded-md border border-border p-2">
+      <img src={image.url} alt="" className="h-14 w-16 flex-none rounded object-cover bg-secondary" />
+      <div className="min-w-0 flex-1 space-y-1">
+        <input className={inputCls} value={image.alt} maxLength={SITE_BLOCK_LIMITS.short} placeholder="Describe the photo (for screen readers)" onChange={(e) => onChange({ ...image, alt: e.target.value })} />
+        <div className="flex gap-1">
+          {onUp ? (
+            <button type="button" className={smallBtn} onClick={onUp} aria-label="Move up">
+              <ArrowUp className="h-3 w-3" />
+            </button>
+          ) : null}
+          {onDown ? (
+            <button type="button" className={smallBtn} onClick={onDown} aria-label="Move down">
+              <ArrowDown className="h-3 w-3" />
+            </button>
+          ) : null}
+          <button type="button" className={smallBtn} onClick={onRemove} aria-label="Remove photo">
+            <X className="h-3 w-3" /> Remove
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function swap<T>(list: T[], i: number, j: number): T[] {
+  if (j < 0 || j >= list.length) return list;
+  const next = list.slice();
+  [next[i], next[j]] = [next[j], next[i]];
+  return next;
+}
+
+// ── The panel ────────────────────────────────────────────────────────────────
+
+export function BlockInspector({ block, onChange, onRemove, onDuplicate, onClose, uploadImage, photos, settingsHref }: InspectorProps) {
+  const L = SITE_BLOCK_LIMITS;
+  const type = (k: string) => (v: unknown) => onChange({ [k]: v }, true);
+  const set = (k: string) => (v: unknown) => onChange({ [k]: v });
+  const problem = blockProblem(block);
+  const b = block as unknown as Record<string, unknown>;
+
+  let body: React.ReactNode = null;
+  switch (block.type) {
+    case "section":
+      body = (
+        <div className="space-y-3 text-sm text-muted-foreground">
+          <p>We build this section from your business details. Drag it to move it, or hide it.</p>
+          <p>
+            To change its words, use{" "}
+            <a className="text-primary underline" href={settingsHref}>
+              Settings → Your website
+            </a>
+            .
+          </p>
+        </div>
+      );
+      break;
+    case "text":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <Field label="Text" hint="Leave a blank line between paragraphs.">
+            <Area value={block.body} max={L.text} rows={8} onChange={type("body")} />
+          </Field>
+        </>
+      );
+      break;
+    case "image_text":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <Field label="Text">
+            <Area value={block.body} max={L.text} rows={6} onChange={type("body")} />
+          </Field>
+          <div>
+            <span className={labelCls}>Image</span>
+            {block.image ? (
+              <ImageRow image={block.image} onChange={(img) => onChange({ image: img }, true)} onRemove={() => onChange({ image: null })} />
+            ) : (
+              <ImagePicker onPick={(img) => onChange({ image: img })} uploadImage={uploadImage} photos={photos} />
+            )}
+          </div>
+          <Field label="Image side">
+            <div className="flex gap-1">
+              {(["left", "right"] as const).map((side) => (
+                <button key={side} type="button" className={cn(smallBtn, block.imageSide === side && "bg-primary text-primary-foreground border-primary")} onClick={() => onChange({ imageSide: side })}>
+                  {side === "left" ? "Left" : "Right"}
+                </button>
+              ))}
+            </div>
+          </Field>
+          <LinkEditor link={block.button} onChange={set("button")} />
+        </>
+      );
+      break;
+    case "gallery":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <div className="space-y-2">
+            <span className={labelCls}>
+              Photos ({block.images.length}/{L.galleryImages})
+            </span>
+            {block.images.map((img, i) => (
+              <ImageRow
+                key={`${img.url}-${i}`}
+                image={img}
+                onChange={(next) => onChange({ images: block.images.map((x, j) => (j === i ? next : x)) }, true)}
+                onRemove={() => onChange({ images: block.images.filter((_, j) => j !== i) })}
+                onUp={i > 0 ? () => onChange({ images: swap(block.images, i, i - 1) }) : undefined}
+                onDown={i < block.images.length - 1 ? () => onChange({ images: swap(block.images, i, i + 1) }) : undefined}
+              />
+            ))}
+            {block.images.length < L.galleryImages ? <ImagePicker onPick={(img) => onChange({ images: [...block.images, img] })} uploadImage={uploadImage} photos={photos} /> : null}
+          </div>
+        </>
+      );
+      break;
+    case "video": {
+      const url = typeof b.url === "string" ? b.url : block.videoId ? (block.provider === "vimeo" ? `https://vimeo.com/${block.videoId}` : `https://youtu.be/${block.videoId}`) : "";
+      const parsed = parseVideoUrl(url);
+      body = (
+        <>
+          <Field label="YouTube or Vimeo link" hint={url && !parsed ? "That doesn't look like a YouTube or Vimeo link." : "Paste the address of the video."}>
+            <Text value={url} max={500} placeholder="https://youtu.be/…" onChange={(v) => onChange({ url: v, provider: undefined, videoId: undefined }, true)} />
+          </Field>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <Field label="Caption">
+            <Text value={block.caption} max={L.short} onChange={type("caption")} />
+          </Field>
+        </>
+      );
+      break;
+    }
+    case "cta":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <Field label="Text">
+            <Area value={block.text} max={L.short * 2} rows={3} onChange={type("text")} />
+          </Field>
+          <LinkEditor link={block.button} onChange={set("button")} />
+        </>
+      );
+      break;
+    case "testimonials":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <p className={hintCls}>Use your customers' real words, with their permission.</p>
+          {block.items.map((t, i) => (
+            <div key={i} className="space-y-1.5 rounded-md border border-border p-2">
+              <Area value={t.quote} max={800} rows={3} placeholder="What they said" onChange={(v) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, quote: v } : x)) }, true)} />
+              <div className="grid grid-cols-2 gap-1.5">
+                <input className={inputCls} value={t.name} maxLength={80} placeholder="Name" onChange={(e) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) }, true)} />
+                <input className={inputCls} value={t.detail} maxLength={80} placeholder="Town or job (optional)" onChange={(e) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, detail: e.target.value } : x)) }, true)} />
+              </div>
+              <button type="button" className={smallBtn} onClick={() => onChange({ items: block.items.filter((_, j) => j !== i) })}>
+                <X className="h-3 w-3" /> Remove
+              </button>
+            </div>
+          ))}
+          {block.items.length < L.testimonials ? (
+            <button type="button" className={smallBtn} onClick={() => onChange({ items: [...block.items, { quote: "", name: "", detail: "" }] })}>
+              <Plus className="h-3.5 w-3.5" /> Add a quote
+            </button>
+          ) : null}
+        </>
+      );
+      break;
+    case "buttons":
+      body = (
+        <>
+          <Field label="Heading (optional)">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          {block.items.map((btn, i) => (
+            <div key={i} className="space-y-1.5">
+              <LinkEditor link={btn} allowNone={false} onChange={(next) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, ...next } : x)) }, true)} />
+              <div className="flex items-center gap-1">
+                {(["primary", "secondary"] as const).map((style) => (
+                  <button key={style} type="button" className={cn(smallBtn, btn.style === style && "bg-primary text-primary-foreground border-primary")} onClick={() => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, style } : x)) })}>
+                    {style === "primary" ? "Filled" : "Outline"}
+                  </button>
+                ))}
+                <button type="button" className={cn(smallBtn, "ml-auto")} onClick={() => onChange({ items: block.items.filter((_, j) => j !== i) })}>
+                  <X className="h-3 w-3" /> Remove
+                </button>
+              </div>
+            </div>
+          ))}
+          {block.items.length < L.buttons ? (
+            <button type="button" className={smallBtn} onClick={() => onChange({ items: [...block.items, { label: "Call us", href: "tel:", style: "secondary" }] })}>
+              <Plus className="h-3.5 w-3.5" /> Add a button
+            </button>
+          ) : null}
+        </>
+      );
+      break;
+    case "contact":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <Field label="Text (optional)">
+            <Area value={block.text} max={L.short * 2} rows={3} onChange={type("text")} />
+          </Field>
+          <div className="space-y-2">
+            {(
+              [
+                ["showPhone", "Show your phone number"],
+                ["showArea", "Show your area or address"],
+                ["showHours", "Show your hours"],
+              ] as const
+            ).map(([key, label]) => (
+              <div key={key} className="flex items-center justify-between text-sm">
+                <span>{label}</span>
+                <Switch checked={block[key]} onCheckedChange={(on) => onChange({ [key]: on })} aria-label={label} />
+              </div>
+            ))}
+          </div>
+          <Field label="Map" hint="An address or place name. Leave it empty for no map.">
+            <Text value={block.mapQuery} max={L.mapQuery} placeholder="123 Main St, Barrie, ON" onChange={type("mapQuery")} />
+          </Field>
+          <div className="space-y-1.5">
+            <span className={labelCls}>Social links</span>
+            {block.socials.map((s, i) => (
+              <div key={i} className="flex gap-1.5">
+                <select className={cn(inputCls, "w-32 flex-none")} value={s.network} onChange={(e) => onChange({ socials: block.socials.map((x, j) => (j === i ? { ...x, network: e.target.value as SocialNetwork } : x)) })}>
+                  {SOCIAL_NETWORKS.map((n) => (
+                    <option key={n} value={n}>
+                      {SOCIAL_LABEL[n]}
+                    </option>
+                  ))}
+                </select>
+                <input className={inputCls} value={s.url} placeholder="https://…" onChange={(e) => onChange({ socials: block.socials.map((x, j) => (j === i ? { ...x, url: e.target.value } : x)) }, true)} />
+                <button type="button" className={smallBtn} onClick={() => onChange({ socials: block.socials.filter((_, j) => j !== i) })} aria-label="Remove link">
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            ))}
+            {block.socials.length < SOCIAL_NETWORKS.length ? (
+              <button
+                type="button"
+                className={smallBtn}
+                onClick={() => onChange({ socials: [...block.socials, { network: SOCIAL_NETWORKS.find((n) => !block.socials.some((s) => s.network === n)) ?? "facebook", url: "" }] })}
+              >
+                <Plus className="h-3.5 w-3.5" /> Add a link
+              </button>
+            ) : null}
+          </div>
+        </>
+      );
+      break;
+    case "embed":
+      body = (
+        <>
+          <Field label="Heading (optional)">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <Field label="Code" hint="HTML from a booking tool, form, calendar or widget. It runs in a sealed box, so it can't change the rest of your page.">
+            <Area value={block.html} max={L.embedHtml} rows={10} mono placeholder="<iframe src=…></iframe>" onChange={type("html")} />
+          </Field>
+          <Field label="Height (pixels)">
+            <input
+              type="number"
+              className={inputCls}
+              min={L.embedHeightMin}
+              max={L.embedHeightMax}
+              value={block.height}
+              onChange={(e) => onChange({ height: Math.min(L.embedHeightMax, Math.max(L.embedHeightMin, Number(e.target.value) || 400)) }, true)}
+            />
+          </Field>
+        </>
+      );
+      break;
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{blockKind(block)}</p>
+          <h3 className="truncate text-sm font-semibold text-foreground">{blockTitle(block)}</h3>
+        </div>
+        <button type="button" className="rounded p-1 text-muted-foreground hover:bg-secondary" onClick={onClose} aria-label="Close">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        {problem ? <p className="rounded-md bg-amber-500/10 px-2.5 py-2 text-xs text-amber-800 dark:text-amber-300">{problem} It won't show until then.</p> : null}
+        {body}
+        {block.type !== "section" ? (
+          <div>
+            <span className={labelCls}>Background</span>
+            <div className="flex gap-1">
+              {BLOCK_TONES.map((t) => (
+                <button key={t} type="button" className={cn(smallBtn, block.tone === t && "bg-primary text-primary-foreground border-primary")} onClick={() => onChange({ tone: t })}>
+                  {TONE_LABEL[t]}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
+        <div className="flex items-center gap-2 text-sm">
+          <Switch checked={!block.hidden} onCheckedChange={(on) => onChange({ hidden: !on })} aria-label="Show on the page" />
+          <span className="text-muted-foreground">{block.hidden ? <span className="inline-flex items-center gap-1"><EyeOff className="h-3.5 w-3.5" /> Hidden</span> : "Showing"}</span>
+        </div>
+        {block.type !== "section" ? (
+          <div className="ml-auto flex gap-1.5">
+            <button type="button" className={smallBtn} onClick={onDuplicate}>
+              <Copy className="h-3.5 w-3.5" /> Duplicate
+            </button>
+            <button type="button" className={cn(smallBtn, "text-destructive")} onClick={onRemove}>
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}

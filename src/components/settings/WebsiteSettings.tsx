@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AppWindow, Copy, ExternalLink, Loader2, RefreshCw } from "lucide-react";
+import { AppWindow, Copy, ExternalLink, LayoutTemplate, Loader2, RefreshCw } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { toast } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
@@ -193,6 +194,15 @@ export function WebsiteSitePanel({ orgId, companyId }: { orgId: string; companyI
         </div>
         {site.status !== "published" && <p className={hintCls}>This link shows a "not available" page until you publish.</p>}
         <div className="flex flex-wrap gap-2">
+          {canManage && (
+            // The drag-and-drop builder (docs/site-builder.md): computers and tablets only for now.
+            <Link
+              to={`/website/builder?company=${encodeURIComponent(companyId)}`}
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90"
+            >
+              <LayoutTemplate className="w-3.5 h-3.5" /> Edit in the builder
+            </Link>
+          )}
           <a href={resolveApiUrl(site.previewUrl)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-border bg-secondary text-sm font-medium text-foreground hover:bg-secondary/80">
             <ExternalLink className="w-3.5 h-3.5" /> Preview
           </a>

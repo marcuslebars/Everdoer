@@ -57,6 +57,7 @@ import ReportsAttributionPage from "./screens/ReportsAttributionPage";
 import ReportsMonthlyPage from "./screens/ReportsMonthlyPage";
 import ReportsWeeklyPage from "./screens/ReportsWeeklyPage";
 import SettingsPage from "./screens/SettingsPage";
+import SiteBuilderPage from "./screens/SiteBuilderPage";
 import ImportCustomersPage from "./screens/ImportCustomersPage";
 import NotFound from "./screens/NotFound";
 import ConciergeListPage from "./screens/concierge/ConciergeListPage";
@@ -562,6 +563,14 @@ function AppRoutes() {
           element={
             <ProtectedRoute>
               <SettingsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/website/builder"
+          element={
+            <ProtectedRoute>
+              <SiteBuilderPage />
             </ProtectedRoute>
           }
         />

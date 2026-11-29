@@ -8,7 +8,8 @@ import { parseAppliedIndustryPack } from "@/server/services/packs/types";
 import { loadOrganizationBrand } from "@/server/services/platform-brand";
 import type { TenantServiceContext } from "@/server/services/shared";
 
-import { defaultSiteSteps, effectiveCopy, effectiveSteps, parseSiteContent, SITE_SECTION_LABELS, type SiteContent } from "./site-content";
+import type { SiteBlock } from "./site-blocks";
+import { defaultSiteSteps, effectiveCopy, effectiveSteps, parseSiteContent, siteBlocks, SITE_SECTION_LABELS, type SiteContent } from "./site-content";
 import { cloudflareConfig, type DomainDns, type DomainStatus } from "./site-domain";
 import { parseServiceTowns, sitePages, sitePageUrl } from "./site-pages";
 import { unsplashAccessKey } from "./site-stock";
@@ -107,6 +108,9 @@ const EMPTY_EDITING = {
   steps: [] as Array<{ title: string; text: string }>,
   generatedSteps: [] as Array<{ title: string; text: string }>,
   stepsEdited: false,
+  /** The builder's blocks (the built-in sections when not customised) and whether it's been customised. */
+  blocks: [] as SiteBlock[],
+  blocksCustomised: false,
 };
 
 /** The owner-editable parts: sections, service lines, questions, steps and the writer note. */
@@ -141,6 +145,8 @@ function contentEditing(content: SiteContent): typeof EMPTY_EDITING {
     steps: effectiveSteps(content, offers),
     generatedSteps: defaultSiteSteps({ ...offers, anyPrice }),
     stepsEdited: Array.isArray(content.edits.steps),
+    blocks: siteBlocks(content),
+    blocksCustomised: content.settings.blocks !== null,
   };
 }
 

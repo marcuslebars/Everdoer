@@ -72,3 +72,45 @@ the layouts (split, gallery, quotes, video 16:9, map). With `editor: true` (the 
 preview) every block, built-ins included, carries `data-block="<id>"`. The public page doesn't.
 
 Only the home page has blocks for now; service and town pages are unchanged.
+
+## The editor (`/website/builder`)
+
+Settings → Your website → **Edit in the builder** (owners and admins, on screens 900 px and
+wider; the button is hidden on phones, and the page itself says to use a computer or tablet).
+`?company=` picks the business, the same rule as Settings.
+
+```
+┌ top bar: ← Settings · name / Live · device toggle · undo/redo · Live page · Publish changes ┐
+│ blocks (drag to reorder) │      live preview (iframe)       │ inspector (selected block) │
+└───────────────────────────┴──────────────────────────────────┴────────────────────────────┘
+```
+
+- **Block list** (`components/website/builder/BlockList.tsx`, dnd-kit sortable, with keyboard
+  dragging): between fixed "Top of the page" and "Quote form" rows. Each row has a drag handle,
+  an eye to hide or show it, and a warning icon when it has nothing to show yet.
+- **Add block** (`AddBlockMenu.tsx`): the nine types, inserted below the selected block (else at
+  the end) and selected.
+- **Inspector** (`BlockInspector.tsx`): the selected block's fields, its background, show/hide,
+  duplicate and delete (built-ins: hide only, with a link to Settings for their words). Images
+  are uploaded (`kind: "block"`, re-encoded in the browser to JPEG ≤ 1600 px, stored under the
+  company's folder in `site-images` and **not** added to the business's photos) or picked from
+  the business's photos. Links pick a kind: the quote form, a phone number, a web address, an
+  email, or a block on the page.
+- **Live preview** (`BuilderPreview.tsx`): `POST …/site/preview { blocks }` draws the home page
+  from the unsaved blocks (owners/admins, nothing stored, `editor: true`, no stats or reviews
+  scripts), about 350 ms after each change; an older response never replaces a newer one. It's
+  shown in `<iframe sandbox="allow-scripts" srcdoc>`: no same-origin, so neither the page nor
+  any embed code in it can reach the app. A small script added to the page (`PREVIEW_SCRIPT`)
+  outlines blocks on hover, turns a click into "select this block" (links and forms do nothing),
+  highlights the selected block and keeps the scroll position across redraws. The builder only
+  accepts messages whose source is that frame. Computer / tablet (820 px) / phone (390 px) widths.
+- **Undo / redo**: up to 60 steps, ⌘/Ctrl+Z and ⇧⌘/Ctrl+Z when not typing in a field. Typing in
+  one field is one step.
+- **Saving**: nothing is stored until **Publish changes** ("Save" while the page isn't
+  published), which sends `PATCH …/site { blocks }`. On a published page the changes are live
+  at once. Blocks with nothing to show yet are listed first ("they'll be removed"). After a save
+  the editor shows what the server stored. Leaving with unsaved changes asks first, and the
+  browser warns on close or reload.
+
+Not yet: block images aren't cleaned out of storage when a block is deleted; the old Sections
+card in Settings still works alongside the builder (it moves only the built-ins).

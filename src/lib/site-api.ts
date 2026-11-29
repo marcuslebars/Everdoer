@@ -1,4 +1,5 @@
 /** Settings → Your website: the company's generated page (docs/done-for-you.md → "Generated sites"). */
+import type { SiteBlock } from "@/lib/site-blocks";
 import type { SiteStyle, SiteThemeChoice, SiteThemeId } from "@/lib/site-style";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -49,6 +50,9 @@ export interface SiteView {
     steps: SiteStep[];
     generatedSteps: SiteStep[];
     stepsEdited: boolean;
+    /** The builder's blocks for the middle of the page (the built-in sections until customised). */
+    blocks: SiteBlock[];
+    blocksCustomised: boolean;
     /** The stock photo for the top while the owner has no photos (Unsplash). */
     stock: null | {
       available: boolean;
@@ -103,7 +107,7 @@ export interface SitePagesView {
   list: Array<{ kind: "service" | "area"; label: string; url: string; previewUrl: string }>;
 }
 
-export type SiteImageKind = "logo" | "photo" | "favicon";
+export type SiteImageKind = "logo" | "photo" | "favicon" | "block";
 
 export interface SiteEditInput {
   headline?: string | null;
@@ -117,6 +121,8 @@ export interface SiteEditInput {
   stockPhoto?: boolean;
   showPrices?: boolean;
   mode?: SiteMode;
+  /** The builder's blocks; null goes back to the built-in sections. */
+  blocks?: SiteBlock[] | null;
   theme?: SiteThemeChoice;
   color?: string | null;
 }
@@ -190,6 +196,7 @@ const LIMITS: Record<SiteImageKind, { edge: number; square: boolean; type: "imag
   logo: { edge: 800, square: false, type: "image/png" },
   favicon: { edge: 256, square: true, type: "image/png" },
   photo: { edge: 1600, square: false, type: "image/jpeg" },
+  block: { edge: 1600, square: false, type: "image/jpeg" },
 };
 
 /**
@@ -311,4 +318,26 @@ export function useAddJobPhotoToSite(orgId: string, companyId: string | null) {
       void qc.invalidateQueries({ queryKey: [JOB_PHOTOS_KEY, orgId, companyId] });
     },
   });
+}
+
+// ── Site builder (docs/site-builder.md) ──────────────────────────────────────
+
+/** The home page drawn with unsaved blocks, for the builder's live preview. */
+export async function fetchBuilderPreview(orgId: string, companyId: string, blocks: SiteBlock[]): Promise<string> {
+  const data = await apiFetch<{ html: string }>(`${path(orgId, companyId)}/preview`, { method: "POST", body: JSON.stringify({ blocks }) });
+  return data.html;
+}
+
+/** Upload an image for a block (re-encoded in the browser first); returns its public URL. */
+export async function uploadBlockImage(orgId: string, companyId: string, file: File): Promise<string> {
+  if (!supabase) throw new Error("Uploads aren't available right now.");
+  const blob = await prepareSiteImage(file, "block");
+  const upload = await apiFetch<{ path: string; token: string; contentType: string }>(imagesPath(orgId, companyId), {
+    method: "POST",
+    body: JSON.stringify({ kind: "block" }),
+  });
+  const { error } = await supabase.storage.from("site-images").uploadToSignedUrl(upload.path, upload.token, blob, { contentType: upload.contentType });
+  if (error) throw new Error(error.message || "Upload failed.");
+  const saved = await apiFetch<{ url: string }>(imagesPath(orgId, companyId), { method: "PATCH", body: JSON.stringify({ action: "save", kind: "block", path: upload.path }) });
+  return saved.url;
 }

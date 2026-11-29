@@ -24,6 +24,7 @@ vi.mock("@/server/supabase/server", () => ({
 }));
 
 import { PATCH, POST } from "@/app/api/organizations/[organizationId]/companies/[companyId]/site/route";
+import { POST as PREVIEW } from "@/app/api/organizations/[organizationId]/companies/[companyId]/site/preview/route";
 import { snowCompany } from "@/server/services/dfy/__fixtures__/sample-sites";
 import {
   applySectionsToBlocks,
@@ -320,5 +321,32 @@ describe("saving blocks", () => {
     expect((await PATCH(req("PATCH", { blocks: Array.from({ length: 61 }, () => ({ type: "text", body: "x" })) }), ctx)).status).toBe(400);
     seed("member");
     expect((await PATCH(req("PATCH", { blocks: [] }), ctx)).status).toBe(403);
+  });
+});
+
+describe("the builder's live preview", () => {
+  const previewReq = (body: unknown) =>
+    new Request(`http://test/api/organizations/${ORG}/companies/c1/site/preview`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+
+  it("draws the unsaved blocks with editor markers and stores nothing", async () => {
+    await POST(req("POST", { action: "generate" }), ctx);
+    const before = JSON.stringify(db.tables.company_sites[0].content);
+    const res = await PREVIEW(previewReq({ blocks: [{ id: "draft-1", type: "text", heading: "Draft heading", body: "x" }, { id: "bad", type: "embed", html: "" }] }), ctx);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    const html = (await res.json()).data.html as string;
+    expect(html).toContain('data-block="draft-1"');
+    expect(html).toContain("Draft heading");
+    expect(html).toContain('<section data-block="s-services" ');
+    expect(html).not.toContain('data-block="bad"');
+    expect(JSON.stringify(db.tables.company_sites[0].content)).toBe(before);
+  });
+
+  it("owners and admins only; no page yet is a 404", async () => {
+    expect((await PREVIEW(previewReq({ blocks: [] }), ctx)).status).toBe(404);
+    await POST(req("POST", { action: "generate" }), ctx);
+    expect((await PREVIEW(previewReq({ blocks: "x" }), ctx)).status).toBe(400);
+    seed("member");
+    expect((await PREVIEW(previewReq({ blocks: [] }), ctx)).status).toBe(403);
   });
 });
