@@ -70,6 +70,8 @@ const patchSchema = z
       .optional(),
     /** Use the stock photo at the top while there are no photos of their own. */
     stockPhoto: z.boolean().optional(),
+    // The builder's blocks: shape-checked loosely here, cleaned by parseSiteBlocks (site-blocks.ts).
+    blocks: z.array(z.record(z.string(), z.unknown())).max(60, "That's too many blocks.").nullable().optional(),
     showPrices: z.boolean().optional(),
     mode: z.enum(SITE_MODES).optional(),
     /** The look; works before the page exists too (see updateSiteStyle). */

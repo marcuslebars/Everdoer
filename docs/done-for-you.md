@@ -298,6 +298,8 @@ Every page is drawn in one of three looks (`src/lib/site-style.ts`, CSS layers i
 
 Settings → Your website lets owners/admins shape the page without touching the facts:
 
+(The drag-and-drop builder, its blocks and `settings.blocks`, are in docs/site-builder.md.)
+
 - **Sections** (`content.settings.sections`, `[{id, hidden}]`): the six middle sections
   (`services`, `steps`, `photos`, `about`, `reviews`, `faqs`) in the owner's order; hidden ones
   are left out. The hero is always first and the quote form always last (every "Get a quote"

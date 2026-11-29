@@ -1,0 +1,74 @@
+# Site builder (drag-and-drop editing for generated sites)
+
+Generated sites (docs/done-for-you.md → "Generated sites") start from facts and AI copy. The
+builder lets owners add to them and shape them: blocks on a live preview, dragged into place.
+
+Delivery, one PR at a time:
+
+1. **Block model + renderer** (this doc's first half): `settings.blocks`, nine block types, drawn
+   in all three looks, saved through `PATCH …/site { blocks }`.
+2. **Live-preview editor**: a full-screen builder (desktop and tablet first) with the real page
+   in an iframe, a block list you drag to reorder, click-to-edit panels, an "Add block"
+   library, and draft → publish.
+3. **Pages and menu**: the owner's own pages built from the same blocks, plus a top menu.
+
+Phones keep the simple Settings → Your website editing until a touch version follows.
+
+## Blocks
+
+The middle of the home page (between the hero and the quote form, which stay fixed) is an
+ordered list of blocks, stored on `company_sites.content.settings.blocks`
+(`src/server/services/dfy/site-blocks.ts`). `null` means not customised: the six built-in
+sections in `settings.sections` order, so every existing page renders exactly as before.
+Settings survive a regenerate, so blocks do too.
+
+| Type | What it shows | Owner fills in |
+|---|---|---|
+| `section` | One of the six built-in sections (`services`, `steps`, `photos`, `about`, `reviews`, `faqs`) | Nothing here: move or hide it. Its words come from the facts and the wording edits |
+| `text` | Heading + paragraphs | heading, body |
+| `image_text` | Image beside text, optional button | heading, body, image (https), left/right, button |
+| `gallery` | Photo grid | up to 24 images with alt text |
+| `video` | YouTube (privacy-enhanced `youtube-nocookie.com`) or Vimeo (`dnt=1`) player | a link; stored as provider + id |
+| `cta` | Centred heading, text, one big button | heading, text, button |
+| `testimonials` | Quote cards | up to 12 quotes with name and detail (the owner's own; no review markup) |
+| `buttons` | A row of buttons | up to 6, primary or secondary |
+| `contact` | Phone, area/address and hours from the facts, social links, a map | which facts to show, a map place/address (Google Maps keyless embed), social links |
+| `embed` | The owner's HTML/widget code | code (≤ 20 KB), height 80–2000 px |
+
+Each custom block also has `hidden` and a `tone` (`plain`, `tinted` = the soft brand colour,
+`brand` = the main colour with light text).
+
+### Rules (`parseSiteBlocks`)
+
+- Each built-in section appears exactly once. One we add later shows up at the end, visible
+  (same as `parseSiteSections`). Built-ins can be hidden, never deleted.
+- At most 40 custom blocks. Ids are kept when valid and unique (`[a-z0-9-]`, 3–40, never `s-…`),
+  else a fresh `blk-N`. A block with nothing to show (a gallery with no images, a non-YouTube
+  video) is dropped.
+- Text is plain text: line breaks and blank-line paragraphs survive, and the renderer escapes
+  everything. Owner content isn't fact-screened (it's their own claim, like `edits`).
+- Links: http(s), `tel:` digits, `mailto:` one address, or an in-page `#anchor`. Anything else
+  (`javascript:`, `data:`, …) is dropped. A `#quote` button disappears on a page with no form
+  and no phone.
+- Images: https only. Social links must be on that network's own domain.
+- Saving blocks also sets `settings.sections` to the order they imply. Saving the old Sections
+  list while blocks exist moves the built-ins within the slots they already hold
+  (`applySectionsToBlocks`). `blocks: null` goes back to the built-ins.
+
+### Embed safety
+
+Sites are served from `app.everdoer.com/s/<slug>`, the app's own origin, so embed code must
+never run there. It's only ever drawn as
+`<iframe sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox" srcdoc="…escaped…">`:
+no `allow-same-origin`, so it runs in an opaque origin and can't read the page, its cookies or
+the app; no `allow-top-navigation`, so it can't redirect the visitor. Video and map are iframes
+from their own providers.
+
+### Drawing (`site-render-blocks.ts`)
+
+Each block is `<section class="section flow blk blk--<type> tone-<tone>" id="b-<id>">` with the
+usual `.wrap` / `.section-head`, so every look styles it like its own sections; `BLOCK_CSS` adds
+the layouts (split, gallery, quotes, video 16:9, map). With `editor: true` (the builder's
+preview) every block, built-ins included, carries `data-block="<id>"`. The public page doesn't.
+
+Only the home page has blocks for now; service and town pages are unchanged.

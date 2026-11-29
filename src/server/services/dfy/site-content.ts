@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { toE164 } from "@/server/services/retell/payload";
 
+import { parseSiteBlocks, sectionsToBlocks, type SiteBlock } from "./site-blocks";
+
 /**
  * Generated sites — the PURE half (docs/done-for-you.md → "Generated sites").
  *
@@ -236,11 +238,16 @@ export interface SiteSettings {
   sections: SiteSection[];
   /** Service and town pages (full websites only). */
   pages: SitePagesSettings;
+  /**
+   * The builder's block list for the middle of the page (site-blocks.ts). Null = not customised:
+   * the built-in sections in `sections` order. When set, `sections` is kept in step with it.
+   */
+  blocks: SiteBlock[] | null;
 }
 
 /** Settings for a new page: prices shown, and the look the owner picked before it existed. */
 export function initialSiteSettings(siteStyle: unknown): SiteSettings {
-  return { showPrices: true, stockPhoto: true, ...parseSiteStyle(siteStyle), sections: parseSiteSections(null), pages: defaultSitePagesSettings() };
+  return { showPrices: true, stockPhoto: true, ...parseSiteStyle(siteStyle), sections: parseSiteSections(null), pages: defaultSitePagesSettings(), blocks: null };
 }
 
 /**
@@ -1095,11 +1102,16 @@ export function parseSiteContent(raw: unknown): SiteContent | null {
     copySource: c.copySource ?? "template",
     copyNotes: Array.isArray(c.copyNotes) ? c.copyNotes : [],
     edits: parseEdits(c.edits),
-    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages) },
+    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks) },
     stockPhoto: parseStockPhoto(c.stockPhoto),
     copyNote: typeof c.copyNote === "string" && c.copyNote.trim() ? c.copyNote.trim().slice(0, SITE_COPY_NOTE_MAX) : null,
     generatedAt: typeof c.generatedAt === "string" ? c.generatedAt : "",
   };
+}
+
+/** The blocks the page shows, in order: the builder's list, else the built-in sections. */
+export function siteBlocks(content: SiteContent): SiteBlock[] {
+  return content.settings.blocks ?? sectionsToBlocks(content.settings.sections);
 }
 
 /** The photo at the top of the page: the owner's first, else the stock one (if allowed). */

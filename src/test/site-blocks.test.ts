@@ -1,0 +1,324 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createFakeDb, type FakeDb } from "@/test/helpers/fake-supabase";
+
+/**
+ * The site builder's block model and renderer (docs/site-builder.md): parsing untrusted blocks,
+ * drawing them in every look, the sandboxed embed, and saving them through the site API.
+ */
+let db: FakeDb;
+let user: { id: string } | null = null;
+
+vi.mock("@/server/services/usage", () => ({ recordAiUsageSafe: vi.fn(async () => undefined) }));
+vi.mock("@/server/supabase/admin", () => ({ createSupabaseAdminClient: () => db.client }));
+vi.mock("@/server/supabase/server", () => ({
+  createSupabaseServerClient: () => ({
+    ...(db.client as unknown as Record<string, unknown>),
+    from: (table: string) => (db.client as unknown as { from: (t: string) => unknown }).from(table),
+    auth: {
+      async getUser() {
+        return user ? { data: { user }, error: null } : { data: { user: null }, error: { message: "no session" } };
+      },
+    },
+  }),
+}));
+
+import { PATCH, POST } from "@/app/api/organizations/[organizationId]/companies/[companyId]/site/route";
+import { snowCompany } from "@/server/services/dfy/__fixtures__/sample-sites";
+import {
+  applySectionsToBlocks,
+  blocksToSections,
+  blockTemplate,
+  cleanBlockHref,
+  cleanSocial,
+  CUSTOM_BLOCK_TYPES,
+  parseSiteBlocks,
+  parseVideoUrl,
+  sectionsToBlocks,
+  SITE_BLOCK_LIMITS,
+  type SiteBlock,
+} from "@/server/services/dfy/site-blocks";
+import {
+  buildSiteFacts,
+  defaultSitePagesSettings,
+  factsUsed,
+  parseSiteContent,
+  parseSiteSections,
+  SITE_CONTENT_VERSION,
+  SITE_SECTION_IDS,
+  siteBlocks,
+  templateSiteCopy,
+  type SiteContent,
+} from "@/server/services/dfy/site-content";
+import { generateSite, updateSiteEdits } from "@/server/services/dfy/site-generator";
+import { renderSitePage } from "@/server/services/dfy/site-render";
+import { EMBED_SANDBOX } from "@/server/services/dfy/site-render-blocks";
+
+const ORG = "org-1";
+const opts = { url: "https://pages.crankleads.com/northshore", formKey: "evpk_0123456789abcdef0123456789abcdef", bookingUrl: null, turnstileSiteKey: null, creditUrl: null };
+
+function content(blocks: unknown[] | null, settings: Partial<SiteContent["settings"]> = {}): SiteContent {
+  const facts = buildSiteFacts(snowCompany);
+  return {
+    version: SITE_CONTENT_VERSION,
+    mode: "full",
+    facts,
+    factsUsed: factsUsed(facts),
+    copy: templateSiteCopy(facts, "full"),
+    copySource: "template",
+    copyNotes: [],
+    edits: {},
+    settings: { showPrices: true, stockPhoto: true, theme: "auto", color: null, sections: parseSiteSections(null), pages: defaultSitePagesSettings(), blocks: parseSiteBlocks(blocks), ...settings },
+    copyNote: null,
+    stockPhoto: null,
+    generatedAt: "2026-11-29T12:00:00.000Z",
+  };
+}
+
+const at = (html: string, needle: string) => html.indexOf(needle);
+
+describe("cleaning untrusted values", () => {
+  it("links: http(s), tel, mailto and #anchors only", () => {
+    expect(cleanBlockHref("example.com/about")).toBe("https://example.com/about");
+    expect(cleanBlockHref("http://example.com")).toBe("http://example.com/");
+    expect(cleanBlockHref("tel:(705) 555-0100")).toBe("tel:7055550100");
+    expect(cleanBlockHref("mailto:sam@example.com")).toBe("mailto:sam@example.com");
+    expect(cleanBlockHref("#quote")).toBe("#quote");
+    for (const bad of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<b>", "vbscript:x", "mailto:a@b.com?bcc=x@y.com", "tel:abc", "#bad anchor", "localhost", "ftp://example.com"]) {
+      expect(cleanBlockHref(bad)).toBeNull();
+    }
+  });
+
+  it("videos: YouTube and Vimeo links reduce to an id; anything else is refused", () => {
+    expect(parseVideoUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10")).toEqual({ provider: "youtube", videoId: "dQw4w9WgXcQ" });
+    expect(parseVideoUrl("youtu.be/dQw4w9WgXcQ")).toEqual({ provider: "youtube", videoId: "dQw4w9WgXcQ" });
+    expect(parseVideoUrl("https://youtube.com/shorts/dQw4w9WgXcQ")).toEqual({ provider: "youtube", videoId: "dQw4w9WgXcQ" });
+    expect(parseVideoUrl("https://vimeo.com/76979871")).toEqual({ provider: "vimeo", videoId: "76979871" });
+    expect(parseVideoUrl("https://evil.example/watch?v=dQw4w9WgXcQ")).toBeNull();
+    expect(parseVideoUrl("https://youtube.com/watch?v=short")).toBeNull();
+  });
+
+  it("social links must be on that network's own site", () => {
+    expect(cleanSocial({ network: "instagram", url: "instagram.com/northshore" })).toEqual({ network: "instagram", url: "https://instagram.com/northshore" });
+    expect(cleanSocial({ network: "facebook", url: "http://www.facebook.com/northshore" })).toEqual({ network: "facebook", url: "https://www.facebook.com/northshore" });
+    expect(cleanSocial({ network: "facebook", url: "https://facebook.com.evil.example/x" })).toBeNull();
+    expect(cleanSocial({ network: "myspace", url: "https://myspace.com/x" })).toBeNull();
+  });
+});
+
+describe("parsing the block list", () => {
+  it("null stays null; every built-in section appears exactly once; empty blocks are dropped", () => {
+    expect(parseSiteBlocks(null)).toBeNull();
+    expect(parseSiteBlocks("nope")).toBeNull();
+    const blocks = parseSiteBlocks([
+      { type: "section", section: "faqs", hidden: true },
+      { type: "section", section: "faqs" },
+      { type: "section", section: "hero" },
+      { id: "intro", type: "text", heading: "Hello", body: "Line one\nLine two\n\n\n\nNext" },
+      { id: "empty", type: "gallery", images: [{ url: "http://insecure.example/a.jpg" }] },
+      { id: "vid", type: "video", url: "https://example.com/not-a-video" },
+      { type: "mystery" },
+    ])!;
+    expect(blocks.map((b) => b.id)).toEqual(["s-faqs", "intro", ...SITE_SECTION_IDS.filter((s) => s !== "faqs").map((s) => `s-${s}`)]);
+    expect(blocks[0]).toEqual({ id: "s-faqs", type: "section", section: "faqs", hidden: true });
+    expect(blocks[1]).toMatchObject({ type: "text", body: "Line one\nLine two\n\nNext", tone: "plain", hidden: false });
+  });
+
+  it("ids: kept when valid and unique, else a fresh one; never an s- id for a custom block", () => {
+    const blocks = parseSiteBlocks([
+      { id: "same", type: "text", body: "a" },
+      { id: "same", type: "text", body: "b" },
+      { id: "s-services", type: "text", body: "c" },
+      { id: "<script>", type: "text", body: "d" },
+    ])!;
+    const ids = blocks.filter((b) => b.type !== "section").map((b) => b.id);
+    expect(ids[0]).toBe("same");
+    expect(new Set(ids).size).toBe(4);
+    expect(ids.slice(1).every((id) => /^blk-\d+$/.test(id))).toBe(true);
+  });
+
+  it("caps: blocks, images, buttons, embed size and height", () => {
+    const many = Array.from({ length: SITE_BLOCK_LIMITS.blocks + 5 }, (_, i) => ({ id: `t-${i}xx`, type: "text", body: `${i}` }));
+    expect(parseSiteBlocks(many)!.filter((b) => b.type !== "section")).toHaveLength(SITE_BLOCK_LIMITS.blocks);
+    const [g] = parseSiteBlocks([{ id: "gal", type: "gallery", images: Array.from({ length: 40 }, (_, i) => ({ url: `https://img.example/${i}.jpg` })) }])!;
+    expect(g.type === "gallery" && g.images).toHaveLength(SITE_BLOCK_LIMITS.galleryImages);
+    const [e] = parseSiteBlocks([{ id: "emb", type: "embed", html: "x".repeat(50_000), height: 99_999 }])!;
+    expect(e).toMatchObject({ height: SITE_BLOCK_LIMITS.embedHeightMax });
+    expect(e.type === "embed" && e.html.length).toBe(SITE_BLOCK_LIMITS.embedHtml);
+  });
+
+  it("every template the editor adds parses (some need filling in first)", () => {
+    const filled: Record<string, Record<string, unknown>> = {
+      gallery: { images: [{ url: "https://img.example/a.jpg", alt: "Driveway" }] },
+      video: { url: "https://youtu.be/dQw4w9WgXcQ" },
+      testimonials: { items: [{ quote: "Great job.", name: "Pat" }] },
+      embed: { html: "<p>hi</p>" },
+    };
+    for (const type of CUSTOM_BLOCK_TYPES) {
+      const [b] = parseSiteBlocks([{ ...blockTemplate(type, `new-${type.replace("_", "-")}`), ...filled[type] }])!;
+      expect(b, type).toMatchObject({ type, id: `new-${type.replace("_", "-")}` });
+    }
+  });
+
+  it("sections and blocks stay in step both ways", () => {
+    const blocks = parseSiteBlocks([{ type: "section", section: "reviews", hidden: true }, { id: "note", type: "text", body: "x" }])!;
+    expect(blocksToSections(blocks)[0]).toEqual({ id: "reviews", hidden: true });
+    // The old Sections list reorders the built-ins in their own slots; the text block stays second.
+    const moved = applySectionsToBlocks(blocks, [{ id: "faqs", hidden: false }, { id: "reviews", hidden: false }]);
+    expect(moved.map((b) => b.id).slice(0, 3)).toEqual(["s-faqs", "note", "s-reviews"]);
+    expect(sectionsToBlocks(parseSiteSections(null)).map((b) => b.id)).toEqual(SITE_SECTION_IDS.map((s) => `s-${s}`));
+  });
+});
+
+describe("drawing blocks", () => {
+  const all: unknown[] = [
+    { type: "section", section: "services" },
+    { id: "intro", type: "text", heading: "Family run since day one", body: "We plow.\nWe salt." },
+    { id: "split", type: "image_text", heading: "Our trucks", body: "Two plows.", image: { url: "https://img.example/truck.jpg", alt: "Plow truck" }, imageSide: "right", button: { label: "Call us", href: "tel:+17055550100" } },
+    { id: "gal", type: "gallery", heading: "Last winter", images: [{ url: "https://img.example/1.jpg", alt: "Cleared lot" }] },
+    { id: "vid", type: "video", heading: "Watch us work", url: "https://youtu.be/dQw4w9WgXcQ", caption: "Night shift" },
+    { id: "cta", type: "cta", tone: "brand", heading: "Book before the first snow", button: { label: "Get a quote", href: "#quote" } },
+    { id: "says", type: "testimonials", heading: "What neighbours say", items: [{ quote: "Always there by 6.", name: "Pat L.", detail: "Barrie" }] },
+    { id: "btns", type: "buttons", items: [{ label: "Our Facebook", href: "https://facebook.com/x", style: "secondary" }] },
+    { id: "contact", type: "contact", heading: "Find us", mapQuery: "Barrie, ON", socials: [{ network: "instagram", url: "https://instagram.com/x" }] },
+    { id: "code", type: "embed", heading: "Our calendar", html: '<script>alert(document.cookie)</script><p class="x">"hi"</p>', height: 300 },
+  ];
+
+  it("renders each type in order, between the hero and the quote form, in every look", () => {
+    for (const theme of ["bold", "clean", "classic"] as const) {
+      const html = renderSitePage(content(all, { theme }), opts);
+      const order = ["b-intro", "b-split", "b-gal", "b-vid", "b-cta", "b-says", "b-btns", "b-contact", "b-code"].map((id) => at(html, `id="${id}"`));
+      expect(order.every((p) => p > 0), theme).toBe(true);
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+      expect(at(html, 'id="services-title"')).toBeLessThan(order[0]);
+      expect(at(html, 'id="quote-title"')).toBeGreaterThan(order[order.length - 1]);
+      expect(html).toContain(".blk-split{");
+    }
+  });
+
+  it("text is escaped, video and map come from their providers, the CTA points at the form", () => {
+    const html = renderSitePage(content(all), opts);
+    expect(html).toContain("<p>We plow.<br>We salt.</p>");
+    expect(html).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
+    expect(html).toContain('src="https://www.google.com/maps?q=Barrie%2C%20ON&amp;output=embed"');
+    expect(html).toMatch(/class="section flow blk blk--cta tone-brand"[\s\S]*?href="#quote"/);
+    expect(html).toContain('<img src="https://img.example/truck.jpg" alt="Plow truck"');
+    expect(html).toContain('href="tel:+17055550100"');
+    expect(html).toContain('href="https://instagram.com/x" rel="noopener me" target="_blank">Instagram</a>');
+  });
+
+  it("embed code is only ever inside a sandboxed srcdoc iframe, escaped, without same-origin", () => {
+    const html = renderSitePage(content(all), opts);
+    expect(html).not.toContain("<script>alert(document.cookie)</script>");
+    expect(html).toContain(`sandbox="${EMBED_SANDBOX}" srcdoc="&lt;script&gt;alert(document.cookie)&lt;/script&gt;&lt;p class=&quot;x&quot;&gt;&quot;hi&quot;&lt;/p&gt;"`);
+    expect(EMBED_SANDBOX).not.toContain("allow-same-origin");
+    expect(EMBED_SANDBOX).not.toContain("allow-top-navigation");
+    expect(html).toContain('style="height:300px"');
+  });
+
+  it("owner text can't break out of the page", () => {
+    const html = renderSitePage(content([{ id: "evil", type: "text", heading: '<img src=x onerror=alert(1)>', body: '"><script>x()</script>' }, { id: "btn", type: "buttons", items: [{ label: "<b>Go</b>", href: "javascript:alert(1)" }, { label: "Ok", href: "https://ok.example" }] }]), opts);
+    expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain("<script>x()");
+    expect(html).not.toContain("javascript:");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+  });
+
+  it("hidden blocks and hidden sections are left out; #quote buttons vanish on a page with no way to reach us", () => {
+    const html = renderSitePage(content([{ id: "gone", type: "text", body: "secret", hidden: true }, { type: "section", section: "services", hidden: true }]), opts);
+    expect(html).not.toContain("secret");
+    expect(html).not.toContain('id="services-title"');
+    const bare = content([{ id: "cta1", type: "cta", heading: "Hi", button: { label: "Get a quote", href: "#quote" } }]);
+    bare.facts = { ...bare.facts, phoneE164: null, phoneDisplay: null };
+    const noQuote = renderSitePage(bare, { ...opts, formKey: null });
+    expect(noQuote).toContain('id="b-cta1"');
+    expect(noQuote).not.toContain('href="#quote">Get a quote');
+  });
+
+  it("the builder's preview marks every block (sections too); the public page doesn't", () => {
+    const blocks = [{ type: "section", section: "services" }, { id: "intro", type: "text", body: "x" }];
+    const editor = renderSitePage(content(blocks), { ...opts, preview: true, editor: true });
+    expect(editor).toContain('<section data-block="s-services" ');
+    expect(editor).toContain('data-block="intro"');
+    expect(renderSitePage(content(blocks), opts)).not.toContain("data-block=");
+  });
+
+  it("a page that was never customised looks exactly as before", () => {
+    const old = content(null);
+    expect(siteBlocks(old).every((b) => b.type === "section")).toBe(true);
+    const viaBlocks = content(sectionsToBlocks(parseSiteSections(null)) as unknown[]);
+    expect(renderSitePage(viaBlocks, opts)).toBe(renderSitePage(old, opts));
+  });
+});
+
+// ── Saving ──────────────────────────────────────────────────────────────────
+
+function seed(role: string | null = "owner") {
+  db = createFakeDb(
+    {
+      organization_memberships: role ? [{ id: "m1", organization_id: ORG, profile_id: "u1", role }] : [],
+      profiles: [{ id: "u1", email: "o@example.com" }],
+      organizations: [{ id: ORG, platform_brand: "crankleads", crankleads_tier: "close", subscription_status: "active" }],
+      companies: [
+        {
+          id: "c1",
+          organization_id: ORG,
+          ...snowCompany.company,
+          industry_pack: { id: "property-maintenance-snow", version: 1, appliedAt: "", recipes: [] },
+          online_booking_settings: {},
+          quote_public_base_url: null,
+        },
+      ],
+      service_catalog_items: snowCompany.catalog.map((item, i) => ({ id: `item-${i}`, organization_id: ORG, company_id: "c1", active: true, ...item })),
+      public_form_keys: [],
+      company_sites: [],
+    },
+    { company_sites: [["slug"], ["company_id"]] },
+  );
+  user = { id: "u1" };
+}
+
+const ctx = { params: { organizationId: ORG, companyId: "c1" } };
+const req = (method: string, body?: unknown) =>
+  new Request(`http://test/api/organizations/${ORG}/companies/c1/site`, { method, body: body ? JSON.stringify(body) : undefined, headers: { "content-type": "application/json" } });
+const stored = () => parseSiteContent(db.tables.company_sites[0].content)!;
+
+beforeEach(() => {
+  vi.stubEnv("ANTHROPIC_API_KEY", "");
+  seed();
+});
+
+describe("saving blocks", () => {
+  it("cleans what it saves, keeps sections in step, survives a rebuild, and null resets", async () => {
+    await generateSite(db.client, "c1");
+    await updateSiteEdits(db.client, "c1", {
+      blocks: [{ type: "section", section: "faqs", hidden: true }, { id: "intro", type: "text", heading: "Hi", body: "There" }, { id: "bad", type: "buttons", items: [{ label: "x", href: "javascript:1" }] }],
+    });
+    let c = stored();
+    expect(c.settings.blocks!.map((b: SiteBlock) => b.id).slice(0, 2)).toEqual(["s-faqs", "intro"]);
+    expect(c.settings.blocks!.some((b) => b.id === "bad")).toBe(false);
+    expect(c.settings.sections[0]).toEqual({ id: "faqs", hidden: true });
+
+    // The old Sections list still works and moves only the built-ins.
+    await updateSiteEdits(db.client, "c1", { sections: [{ id: "services", hidden: false }] });
+    c = stored();
+    expect(c.settings.blocks!.map((b) => b.id).slice(0, 2)).toEqual(["s-services", "intro"]);
+
+    await generateSite(db.client, "c1");
+    expect(stored().settings.blocks!.some((b) => b.id === "intro")).toBe(true);
+
+    await updateSiteEdits(db.client, "c1", { blocks: null });
+    expect(stored().settings.blocks).toBeNull();
+  });
+
+  it("through the route: owners save, bad shapes are refused, staff can't", async () => {
+    await POST(req("POST", { action: "generate" }), ctx);
+    const ok = await PATCH(req("PATCH", { blocks: [{ id: "intro", type: "text", body: "Hello" }] }), ctx);
+    expect(ok.status).toBe(200);
+    expect(stored().settings.blocks!.find((b) => b.id === "intro")).toMatchObject({ body: "Hello" });
+    expect((await PATCH(req("PATCH", { blocks: "nope" }), ctx)).status).toBe(400);
+    expect((await PATCH(req("PATCH", { blocks: Array.from({ length: 61 }, () => ({ type: "text", body: "x" })) }), ctx)).status).toBe(400);
+    seed("member");
+    expect((await PATCH(req("PATCH", { blocks: [] }), ctx)).status).toBe(403);
+  });
+});

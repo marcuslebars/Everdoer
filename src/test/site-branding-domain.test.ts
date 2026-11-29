@@ -55,7 +55,7 @@ function content(): SiteContent {
     copySource: "template",
     copyNotes: [],
     edits: {},
-    settings: { showPrices: true, stockPhoto: true, theme: "auto", color: null, sections: parseSiteSections(null), pages: defaultSitePagesSettings() },
+    settings: { showPrices: true, stockPhoto: true, theme: "auto", color: null, sections: parseSiteSections(null), pages: defaultSitePagesSettings(), blocks: null },
     copyNote: null,
     stockPhoto: null,
     generatedAt: "2026-10-31T12:00:00.000Z",
