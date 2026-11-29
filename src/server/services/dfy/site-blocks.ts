@@ -5,6 +5,7 @@ import {
   pageSlug,
   SITE_BLOCK_LIMITS,
   SOCIAL_NETWORKS,
+  BLOCK_ANIMATIONS,
   BLOCK_LAYOUT_LIMITS,
   BLOCK_WIDTHS,
   type BlockImage,
@@ -207,6 +208,10 @@ export function parseBlockLayout(raw: unknown, type: string): BlockLayout | unde
     const split = int(r.split, BLOCK_LAYOUT_LIMITS.split);
     if (split !== undefined && split !== 50) out.split = split;
   }
+  if (r.animate === "none" || (BLOCK_ANIMATIONS as readonly string[]).includes(r.animate as string)) out.animate = r.animate as BlockLayout["animate"];
+  if (r.parallax === true && out.bgImage) out.parallax = true;
+  if (r.hoverZoom === true && (type === "gallery" || type === "image_text")) out.hoverZoom = true;
+  if (r.shadow === "soft" || r.shadow === "strong") out.shadow = r.shadow;
   return Object.keys(out).length ? out : undefined;
 }
 

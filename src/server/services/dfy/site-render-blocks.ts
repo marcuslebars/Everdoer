@@ -22,6 +22,8 @@ export interface BlockRenderContext {
   editor?: boolean;
   /** On another page: where "#quote" goes when this page has no form of its own (the home page's). */
   homeHref?: string;
+  /** The site's default scroll-in animation (design.animate). */
+  animate?: string | null;
   icons: { phone: string; pin: string; clock: string };
 }
 
@@ -102,7 +104,7 @@ export const EMBED_SANDBOX = "allow-scripts allow-forms allow-popups allow-popup
 export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContext): string {
   if (block.hidden) return "";
   const html = renderBlockBody(block, ctx);
-  return html ? applyLayout(html, block.layout) : "";
+  return html ? applyLayout(html, block.layout, ctx.animate) : "";
 }
 
 function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): string {
@@ -180,6 +182,18 @@ function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): strin
 
 // ── Sizing and layout ───────────────────────────────────────────────────────
 
+const ANIMATIONS = new Set(["fade", "rise", "slide", "zoom"]);
+
+/**
+ * Scroll-in animations: blocks start hidden only once this runs (html.fx-on), so without
+ * JavaScript, or with reduced motion asked for, everything simply shows.
+ */
+export const REVEAL_SCRIPT = `(function(){if(!("IntersectionObserver" in window)||window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches)return;var els=document.querySelectorAll(".fx-fade,.fx-rise,.fx-slide,.fx-zoom");if(!els.length)return;document.documentElement.classList.add("fx-on");var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("fx-in");io.unobserve(e.target)}})},{threshold:0.12,rootMargin:"0px 0px -40px 0px"});for(var i=0;i<els.length;i++){var r=els[i].getBoundingClientRect();if(r.top<innerHeight&&r.bottom>0)els[i].classList.add("fx-in");else io.observe(els[i])}})();`;
+
+export function usesReveal(html: string): boolean {
+  return /\bfx-(fade|rise|slide|zoom)\b/.test(html);
+}
+
 function luminance(hex: string): number {
   const n = parseInt(hex.slice(1), 16);
   const ch = (v: number) => {
@@ -201,9 +215,17 @@ export function cssUrl(url: string): string | null {
  * columns, image share) put on its <section>: classes, an inline style built only from numbers,
  * a checked hex colour and a percent-encoded https URL, and the photo layer first inside.
  */
-export function applyLayout(html: string, layout: BlockLayout | undefined): string {
-  if (!layout) return html;
+export function applyLayout(html: string, layout: BlockLayout | undefined, siteAnimate: string | null = null): string {
+  const animate = layout?.animate ?? siteAnimate;
+  if (!layout) {
+    // No layout of its own: only the site's animation, if any.
+    return animate && animate !== "none" && ANIMATIONS.has(animate) ? html.replace(/^<section([^>]*?) class="([^"]*)"/, `<section$1 class="$2 fx-${animate}"`) : html;
+  }
   const cls: string[] = ["lay"];
+  if (animate && animate !== "none" && ANIMATIONS.has(animate)) cls.push(`fx-${animate}`);
+  if (layout.parallax && layout.bgImage) cls.push("fx-parallax");
+  if (layout.hoverZoom) cls.push("fx-hoverzoom");
+  if (layout.shadow === "soft" || layout.shadow === "strong") cls.push(`fx-shadow-${layout.shadow}`);
   const style: string[] = [];
   if (layout.width && layout.width !== "normal") cls.push(`w-${layout.width}`);
   if (layout.align === "center") cls.push("al-center");
@@ -279,6 +301,17 @@ export const BLOCK_CSS = `
 .al-center .blk-split .blk-copy{justify-items:center}
 .al-center .blk-contact li{justify-content:center}
 .has-bg+.flow{padding-top:56px}
+.fx-on :is(.fx-fade,.fx-rise,.fx-slide,.fx-zoom)>.wrap{opacity:0;transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.fx-on .fx-rise>.wrap{transform:translateY(36px)}
+.fx-on .fx-slide>.wrap{transform:translateX(-48px)}
+.fx-on .fx-zoom>.wrap{transform:scale(.94)}
+.fx-on .fx-in>.wrap{opacity:1;transform:none}
+.fx-hoverzoom :is(.blk-figure,.gallery li){overflow:hidden}
+.fx-hoverzoom :is(.blk-figure img,.gallery img){transition:transform .5s ease}
+.fx-shadow-soft :is(.blk-figure,.gallery li,.blk-quotes li,.blk-video,.blk-map,.rate,.steps li,.fact,.door,.sheet){box-shadow:0 8px 24px rgba(15,23,42,.10)}
+.fx-shadow-strong :is(.blk-figure,.gallery li,.blk-quotes li,.blk-video,.blk-map,.rate,.steps li,.fact,.door,.sheet){box-shadow:0 18px 48px rgba(15,23,42,.24)}
+@media (hover:hover){.fx-hoverzoom :is(.blk-figure,.gallery li):hover img{transform:scale(1.06)}}
+@media (hover:hover) and (min-width:760px){.fx-parallax .blk-bg{background-attachment:fixed}}
 .ink-light{color:#fff}
 .ink-light h2,.ink-light h3,.ink-light a:not(.btn){color:inherit}
 .ink-light .section-head p,.ink-light .blk-caption,.ink-light .rate p{color:rgba(255,255,255,.82)}

@@ -197,6 +197,31 @@ panel: the look, main colour, button colour, font cards shown in their own faces
 text size, heading weight and capitals, button shape, corners, page background and text colour.
 Saving sends `theme`, `color` and `design` with the rest.
 
+### Effects
+
+On each block's `layout` (all optional):
+
+| Field | Values | On the page |
+|---|---|---|
+| `animate` | fade / rise / slide / zoom / none; missing = the site's `design.animate` | the block's content animates in as it scrolls into view |
+| `shadow` | soft / strong | shadows under its cards, photos, videos and map |
+| `hoverZoom` | true (gallery, image + text) | photos zoom slightly under the pointer (hover devices only) |
+| `parallax` | true (only with a background photo) | the photo stays put while the page scrolls (desktop; phones scroll it normally) |
+
+`design.animate` sets a default animation for every block (Style → "Animate blocks as they scroll
+into view"); a block can pick its own or None.
+
+How it's safe and light: the page gets a small script (`REVEAL_SCRIPT`) only when some block
+animates. Blocks start hidden only once that script runs (`html.fx-on`) and an
+IntersectionObserver reveals each one; blocks already on screen show at once. Without
+JavaScript, or when the visitor asks for reduced motion, the script does nothing and everything
+simply shows. Only the content (`> .wrap`) moves, never the background.
+
+**In the builder:** "Effects" in the block's panel (animation with a **Play** button, shadows,
+hover zoom, parallax). The preview never runs the reveal script, so blocks don't vanish and
+replay on every redraw. Picking an animation, or pressing Play, plays it once on that block
+(`play` message), after the redraw if there is one.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

@@ -15,7 +15,7 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
-import { applyLayout, BLOCK_CSS, blockHref, renderCustomBlock, type BlockRenderContext } from "./site-render-blocks";
+import { applyLayout, BLOCK_CSS, blockHref, renderCustomBlock, REVEAL_SCRIPT, usesReveal, type BlockRenderContext } from "./site-render-blocks";
 import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
@@ -843,11 +843,11 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
   // between follow the owner's order, minus the ones they hid. A price page has no steps.
   // The middle is the builder's block list (else the built-in sections in the owner's order).
   const byId: Record<SiteSectionId, string> = { services, steps: isPricePage ? "" : steps, photos: gallery, about, reviews, faqs };
-  const blockCtx: BlockRenderContext = { facts: f, tel, hasQuote: hasForm || Boolean(tel), editor: opts.editor, icons: ICON };
+  const blockCtx: BlockRenderContext = { facts: f, tel, hasQuote: hasForm || Boolean(tel), editor: opts.editor, icons: ICON, animate: content.settings.design?.animate ?? null };
   const middle = siteBlocks(content).map((block) => {
     if (block.type !== "section") return renderCustomBlock(block, blockCtx);
     if (block.hidden) return "";
-    const html = applyLayout(byId[block.section], block.layout);
+    const html = applyLayout(byId[block.section], block.layout, content.settings.design?.animate ?? null);
     return html && opts.editor ? html.replace(/^<section /, `<section data-block="${esc(block.id)}" `) : html;
   });
   return documentHtml(content, opts, theme, look, homeMeta(content, opts), [hero, ...middle, quoteForm(content, opts)], { topLinks, home: true });
@@ -989,6 +989,7 @@ ${footer}
 ${bar}
 ${hasForm && !embedForm && opts.turnstileSiteKey ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' : ""}
 ${hasForm && !embedForm ? `<script>${FORM_JS}</script>` : ""}
+${!opts.editor && usesReveal(parts.join("")) ? `<script>${REVEAL_SCRIPT}</script>` : ""}
 ${statsScript(opts, extra.path ?? "")}
 </body>
 </html>`;
@@ -1198,7 +1199,7 @@ export function renderCustomPage(content: SiteContent, opts: SiteRenderOptions, 
   </div>
 </header>`;
   // "#quote" on a page without the form goes to the home page's form.
-  const ctx: BlockRenderContext = { facts: f, tel, hasQuote: Boolean(quote), editor: opts.editor, icons: ICON, homeHref: pageHref(opts, null) };
+  const ctx: BlockRenderContext = { facts: f, tel, hasQuote: Boolean(quote), editor: opts.editor, icons: ICON, homeHref: pageHref(opts, null), animate: content.settings.design?.animate ?? null };
   const blocks = page.blocks.map((b) => renderCustomBlock(b, ctx));
   return documentHtml(content, opts, theme, look, subpageMeta(content, opts, entry), [hero, ...blocks, quote], { home: false, path: entry.path });
 }

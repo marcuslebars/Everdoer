@@ -70,7 +70,19 @@ export interface BlockLayout {
   columns?: number;
   /** Image + text / contact: how much of the width the image or map takes (30–70 %). */
   split?: number;
+  /** Effects (docs/site-builder.md → "Effects"). Missing animate = the site's default; "none" = off. */
+  animate?: BlockAnimation | "none";
+  /** The background photo stays put while the page scrolls (desktop). */
+  parallax?: boolean;
+  /** Photos zoom in a little under the pointer (gallery, image + text). */
+  hoverZoom?: boolean;
+  /** Shadows under the block's cards, photos and videos. */
+  shadow?: "soft" | "strong";
 }
+
+export const BLOCK_ANIMATIONS = ["fade", "rise", "slide", "zoom"] as const;
+export type BlockAnimation = (typeof BLOCK_ANIMATIONS)[number];
+export const BLOCK_ANIMATION_LABELS: Record<BlockAnimation, string> = { fade: "Fade in", rise: "Rise up", slide: "Slide in", zoom: "Zoom in" };
 
 export const BLOCK_LAYOUT_LIMITS = { space: [0, 240], minHeight: [0, 1200], bgDim: [0, 85], split: [30, 70] } as const;
 export const BLOCK_WIDTHS = ["narrow", "normal", "wide", "full"] as const;
