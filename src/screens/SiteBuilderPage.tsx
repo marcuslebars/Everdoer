@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, ExternalLink, EyeOff, FileText, Home, Loader2, Menu as MenuIcon, Monitor, MousePointerClick, Plus, Redo2, Settings2, Smartphone, Tablet, Undo2 } from "lucide-react";
+import { ArrowLeft, ExternalLink, EyeOff, FileText, Home, Loader2, Menu as MenuIcon, Monitor, Plus, Redo2, Settings2, Smartphone, Tablet, Undo2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "@/components/ui/sonner";
 import { AddBlockMenu } from "@/components/website/builder/AddBlockMenu";
 import { BlockInspector } from "@/components/website/builder/BlockInspector";
@@ -41,7 +42,7 @@ import {
 } from "@/lib/site-builder";
 import { cn } from "@/lib/utils";
 
-/** Narrower than this, the builder asks for a bigger screen (phones keep Settings → Your website). */
+/** Narrower than this, the builder uses its phone layout (one column, panels as sheets). */
 const MIN_WIDTH = 900;
 const PREVIEW_DEBOUNCE_MS = 350;
 const SETTINGS_HREF = "/settings?section=website";
@@ -78,18 +79,6 @@ export default function SiteBuilderPage() {
   const [companyId] = useSettingsCompany(companies ?? []);
   const wide = useWide();
 
-  if (!wide) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-6 text-center">
-        <MousePointerClick className="h-8 w-8 text-muted-foreground" />
-        <h1 className="text-lg font-semibold">The website builder needs a bigger screen</h1>
-        <p className="max-w-sm text-sm text-muted-foreground">Open it on a computer or tablet. On your phone you can still change your page's words, sections and photos in Settings.</p>
-        <Link to={SETTINGS_HREF} className="text-sm font-medium text-primary underline">
-          Go to Settings → Your website
-        </Link>
-      </div>
-    );
-  }
   if (companiesLoading || !companyId) {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
@@ -97,10 +86,10 @@ export default function SiteBuilderPage() {
       </div>
     );
   }
-  return <Builder key={companyId} orgId={organizationId} companyId={companyId} />;
+  return <Builder key={companyId} orgId={organizationId} companyId={companyId} wide={wide} />;
 }
 
-function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
+function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string; wide: boolean }) {
   const navigate = useNavigate();
   const { data, isLoading, isError, error, refetch } = useSite(orgId, companyId);
   const save = useSaveSiteEdits(orgId, companyId);
@@ -111,6 +100,8 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
   const [pageId, setPageId] = useState<string | null>(null);
   const [panel, setPanel] = useState<Panel>(null);
   const [device, setDevice] = useState<PreviewDevice>("desktop");
+  /** Phone layout: the block list or the page itself. */
+  const [phoneView, setPhoneView] = useState<"blocks" | "preview">("blocks");
   const [html, setHtml] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [confirmSave, setConfirmSave] = useState<string[] | null>(null);
@@ -328,6 +319,167 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
     inspector = <MenuPanel menu={draft.menu} pages={draft.customPages} onClose={() => setPanel(null)} onChange={(next, typing) => changeDraft((d) => ({ ...d, menu: next }), typing ? "menu" : null)} />;
   }
 
+  const dialogs = (
+    <>
+      <AlertDialog open={confirmSave !== null} onOpenChange={(open) => !open && setConfirmSave(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Some blocks aren't finished</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmSave?.length === 1 ? `"${confirmSave[0]}" has nothing to show yet` : `${confirmSave?.length} blocks have nothing to show yet (${confirmSave?.join(", ")})`}. If you save now, they'll be removed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction onClick={() => void doSave()}>Save anyway</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmDeletePage !== null} onOpenChange={(open) => !open && setConfirmDeletePage(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete "{confirmDeletePage?.title || "Untitled page"}"?</AlertDialogTitle>
+            <AlertDialogDescription>The page and its menu link go away when you save. You can undo until then.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const id = confirmDeletePage?.id;
+                setConfirmDeletePage(null);
+                if (!id) return;
+                changeDraft((d) => ({ ...d, ...removePage(d, id) }));
+                openPage(null);
+              }}
+            >
+              Delete page
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={confirmLeave} onOpenChange={setConfirmLeave}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
+            <AlertDialogDescription>Your changes to the page will be lost.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Stay</AlertDialogCancel>
+            <AlertDialogAction onClick={() => navigate(SETTINGS_HREF)}>Leave</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+
+  const fixedRow = (text: string) => <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">{text}</p>;
+
+  if (!wide) {
+    // ── Phone layout: one column (blocks or the page), panels slide up as sheets ──
+    return (
+      <div className="flex h-[100dvh] flex-col bg-background text-foreground">
+        <header className="flex flex-none items-center gap-1 border-b border-border px-2 pb-2 pt-[calc(env(safe-area-inset-top)+8px)]">
+          <button type="button" onClick={leave} aria-label="Back to Settings" className="rounded-md p-2 text-muted-foreground hover:bg-secondary">
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold">{data.companyName}</p>
+            <p className="truncate text-[11px] text-muted-foreground">
+              {published ? "Live" : "Not published yet"}
+              {dirty ? " · Unsaved" : ""}
+            </p>
+          </div>
+          <button type="button" onClick={doUndo} disabled={!history?.past.length} aria-label="Undo" className="rounded-md p-2 text-muted-foreground disabled:opacity-40">
+            <Undo2 className="h-5 w-5" />
+          </button>
+          <button type="button" onClick={doRedo} disabled={!history?.future.length} aria-label="Redo" className="rounded-md p-2 text-muted-foreground disabled:opacity-40">
+            <Redo2 className="h-5 w-5" />
+          </button>
+          <button type="button" onClick={onSave} disabled={!dirty || save.isPending} className="ml-1 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
+            {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {published ? "Publish" : "Save"}
+          </button>
+        </header>
+
+        <div className="flex flex-none items-center gap-2 border-b border-border px-2 py-2">
+          <select
+            aria-label="Page"
+            className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-2 text-base"
+            value={pageId ?? ""}
+            onChange={(e) => (e.target.value === "__add" ? addPage() : openPage(e.target.value || null))}
+          >
+            <option value="">Home page</option>
+            {draft.customPages.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title || "Untitled page"}
+                {p.hidden ? " (hidden)" : ""}
+              </option>
+            ))}
+            {draft.customPages.length < SITE_BLOCK_LIMITS.pages ? <option value="__add">+ Add a page</option> : null}
+          </select>
+          {page ? (
+            <button type="button" onClick={() => setPanel({ kind: "page" })} aria-label="Page settings" className="rounded-md border border-border p-2 text-muted-foreground">
+              <Settings2 className="h-5 w-5" />
+            </button>
+          ) : null}
+          <button type="button" onClick={() => setPanel({ kind: "menu" })} aria-label="Menu" className="rounded-md border border-border p-2 text-muted-foreground">
+            <MenuIcon className="h-5 w-5" />
+          </button>
+          <div className="flex rounded-lg border border-border p-0.5" role="tablist" aria-label="View">
+            {(
+              [
+                ["blocks", "Blocks"],
+                ["preview", "Preview"],
+              ] as const
+            ).map(([v, label]) => (
+              <button key={v} type="button" role="tab" aria-selected={phoneView === v} onClick={() => setPhoneView(v)} className={cn("rounded-md px-2.5 py-1.5 text-sm", phoneView === v ? "bg-secondary font-medium text-foreground" : "text-muted-foreground")}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          {phoneView === "blocks" ? (
+            <div className="space-y-1.5 p-3 pb-28">
+              <p className="text-xs text-muted-foreground">Tap a block to change it. Hold the handle to drag, or use the arrows.</p>
+              {fixedRow(page ? "Page title" : "Top of the page (headline and buttons)")}
+              {blocks.length === 0 ? <p className="rounded-md border border-dashed border-border px-2.5 py-3 text-center text-xs text-muted-foreground">No blocks yet. Use Add block below.</p> : null}
+              <BlockList
+                touch
+                blocks={blocks}
+                selectedId={selectedId}
+                onSelect={(id) => setPanel({ kind: "block", id })}
+                onMove={(from, to) => changeBlocks(moveBlock(blocks, from, to))}
+                onToggleHidden={(id) => changeBlocks(blocks.map((b) => (b.id === id ? ({ ...b, hidden: !b.hidden } as SiteBlock) : b)))}
+              />
+              {!page || page.showQuote ? fixedRow("Quote form (always last)") : null}
+            </div>
+          ) : (
+            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={selectedId} onSelect={onSelect} />
+          )}
+        </main>
+
+        {phoneView === "blocks" ? (
+          <div className="flex-none border-t border-border bg-background px-3 pt-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
+            <AddBlockMenu sheet onAdd={add} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
+          </div>
+        ) : null}
+
+        <Sheet open={Boolean(inspector)} onOpenChange={(open) => !open && setPanel(null)}>
+          {/* Inputs at 16px so phones don't zoom in on focus; the panel brings its own close button. */}
+          <SheetContent hideClose side="bottom" className="flex h-[92dvh] flex-col rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] [&_input]:text-base [&_select]:text-base [&_textarea]:text-base">
+            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : "Edit block"}</SheetTitle>
+            <div className="min-h-0 flex-1">{inspector}</div>
+          </SheetContent>
+        </Sheet>
+        {dialogs}
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-screen flex-col bg-background text-foreground">
       {/* Top bar */}
@@ -442,56 +594,7 @@ function Builder({ orgId, companyId }: { orgId: string; companyId: string }) {
         {inspector ? <aside className="w-80 flex-none border-l border-border">{inspector}</aside> : null}
       </div>
 
-      <AlertDialog open={confirmSave !== null} onOpenChange={(open) => !open && setConfirmSave(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Some blocks aren't finished</AlertDialogTitle>
-            <AlertDialogDescription>
-              {confirmSave?.length === 1 ? `"${confirmSave[0]}" has nothing to show yet` : `${confirmSave?.length} blocks have nothing to show yet (${confirmSave?.join(", ")})`}. If you save now, they'll be removed.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void doSave()}>Save anyway</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={confirmDeletePage !== null} onOpenChange={(open) => !open && setConfirmDeletePage(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete "{confirmDeletePage?.title || "Untitled page"}"?</AlertDialogTitle>
-            <AlertDialogDescription>The page and its menu link go away when you save. You can undo until then.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                const id = confirmDeletePage?.id;
-                setConfirmDeletePage(null);
-                if (!id) return;
-                changeDraft((d) => ({ ...d, ...removePage(d, id) }));
-                openPage(null);
-              }}
-            >
-              Delete page
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={confirmLeave} onOpenChange={setConfirmLeave}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Leave without saving?</AlertDialogTitle>
-            <AlertDialogDescription>Your changes to the page will be lost.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Stay</AlertDialogCancel>
-            <AlertDialogAction onClick={() => navigate(SETTINGS_HREF)}>Leave</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {dialogs}
     </div>
   );
 }

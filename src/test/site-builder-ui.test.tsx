@@ -118,12 +118,6 @@ describe("helpers", () => {
 });
 
 describe("the screen", () => {
-  it("narrow screens are sent to Settings", () => {
-    Object.defineProperty(window, "innerWidth", { value: 600, configurable: true, writable: true });
-    renderPage();
-    expect(screen.getByText(/needs a bigger screen/)).toBeInTheDocument();
-  });
-
   it("lists the blocks between the fixed top and quote form, and previews the draft", async () => {
     renderPage();
     expect(screen.getByText("Services and prices")).toBeInTheDocument();
@@ -262,5 +256,48 @@ describe("pages and menu", () => {
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0][0].customPages).toEqual([]);
     expect(save.mock.calls[0][0].menu).toEqual([{ id: "m-home", label: "Home", kind: "home" }]);
+  });
+});
+
+describe("the phone layout", () => {
+  beforeEach(() => {
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
+  });
+
+  it("one column: the block list with arrows, or the page; tapping a block opens its editor in a sheet", async () => {
+    renderPage();
+    expect(screen.getByRole("tab", { name: "Blocks" })).toHaveAttribute("aria-selected", "true");
+    // Arrows move blocks (no drag needed); the first can't go up.
+    expect(screen.getByRole("button", { name: "Move Services and prices up" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Move Services and prices down" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect((save.mock.calls[0][0].blocks as SiteBlock[]).map((b) => b.id).slice(0, 2)).toEqual(["s-steps", "s-services"]);
+
+    fireEvent.click(screen.getByText("Google reviews"));
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByText(/We build this section from your business details/)).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("tab", { name: "Preview" }));
+    expect(await screen.findByTitle("Page preview")).toBeInTheDocument();
+    expect(screen.queryByText("Google reviews")).toBeNull();
+  });
+
+  it("add a block from the bottom sheet, edit it, and add a page from the page picker", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Add block" }));
+    const picker = await screen.findByRole("dialog", { name: "Add a block" });
+    fireEvent.click(within(picker).getByRole("button", { name: /Call to action/ }));
+    const editor = await screen.findByRole("dialog", { name: "Edit block" });
+    fireEvent.change(within(editor).getByDisplayValue("Ready to get started?"), { target: { value: "Book now" } });
+    fireEvent.click(within(editor).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByText("Book now")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Page" }), { target: { value: "__add" } });
+    const settings = await screen.findByRole("dialog", { name: "Page settings" });
+    expect(within(settings).getByDisplayValue("New page")).toBeInTheDocument();
   });
 });
