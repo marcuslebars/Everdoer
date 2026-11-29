@@ -7,7 +7,9 @@ import {
   type BlockAnimation,
   parseVideoUrl,
   SITE_BLOCK_LIMITS,
+  MARQUEE_SEPARATORS,
   SOCIAL_NETWORKS,
+  type MarqueeSeparator,
   type BlockImage,
   type BlockLink,
   type BlockTone,
@@ -65,6 +67,21 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
       {children}
       {hint ? <span className={hintCls}>{hint}</span> : null}
     </label>
+  );
+}
+
+function Choice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<[T, string]>; onChange: (v: T) => void }) {
+  return (
+    <div>
+      <span className={labelCls}>{label}</span>
+      <div className="flex flex-wrap gap-1">
+        {options.map(([v, text]) => (
+          <button key={v} type="button" className={cn(smallBtn, value === v && "bg-primary text-primary-foreground border-primary")} aria-pressed={value === v} onClick={() => onChange(v)}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -416,6 +433,87 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onClose
               </button>
             ) : null}
           </div>
+        </>
+      );
+      break;
+    case "marquee":
+      body = (
+        <>
+          <Field label="Heading (optional)">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <span className={labelCls}>Words that scroll</span>
+          {block.items.map((it, i) => (
+            <div key={i} className="flex gap-1.5">
+              <input className={inputCls} value={it.text} maxLength={L.marqueeItem} placeholder="Free estimates" onChange={(e) => onChange({ items: block.items.map((x, j) => (j === i ? { text: e.target.value } : x)) }, true)} />
+              <button type="button" className={smallBtn} onClick={() => onChange({ items: block.items.filter((_, j) => j !== i) })} aria-label="Remove">
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+          {block.items.length < L.marqueeItems ? (
+            <button type="button" className={smallBtn} onClick={() => onChange({ items: [...block.items, { text: "" }] })}>
+              <Plus className="h-3.5 w-3.5" /> Add words
+            </button>
+          ) : null}
+          <Choice
+            label="Speed"
+            value={block.speed}
+            options={[
+              ["slow", "Slow"],
+              ["normal", "Normal"],
+              ["fast", "Fast"],
+            ]}
+            onChange={(v) => onChange({ speed: v })}
+          />
+          <Choice
+            label="Size"
+            value={block.size}
+            options={[
+              ["small", "Small"],
+              ["large", "Large"],
+            ]}
+            onChange={(v) => onChange({ size: v })}
+          />
+          <Choice
+            label="Between the words"
+            value={block.separator}
+            options={(Object.keys(MARQUEE_SEPARATORS) as MarqueeSeparator[]).map((k) => [k, k === "none" ? "Nothing" : MARQUEE_SEPARATORS[k]])}
+            onChange={(v) => onChange({ separator: v })}
+          />
+          <div className="flex items-center justify-between text-sm">
+            <span>Scroll left to right</span>
+            <Switch checked={block.reverse} onCheckedChange={(on) => onChange({ reverse: on })} aria-label="Scroll left to right" />
+          </div>
+          <p className={hintCls}>It pauses under the pointer, has a pause button, and stays still for visitors who ask for less motion.</p>
+        </>
+      );
+      break;
+    case "accordion":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          {block.items.map((it, i) => (
+            <div key={i} className="space-y-1.5 rounded-md border border-border p-2">
+              <input className={inputCls} value={it.title} maxLength={L.accordionTitle} placeholder="Title" onChange={(e) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) }, true)} />
+              <Area value={it.body} max={L.accordionBody} rows={3} placeholder="What opens underneath" onChange={(v) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, body: v } : x)) }, true)} />
+              <button type="button" className={smallBtn} onClick={() => onChange({ items: block.items.filter((_, j) => j !== i) })}>
+                <X className="h-3 w-3" /> Remove
+              </button>
+            </div>
+          ))}
+          {block.items.length < L.accordionItems ? (
+            <button type="button" className={smallBtn} onClick={() => onChange({ items: [...block.items, { title: "", body: "" }] })}>
+              <Plus className="h-3.5 w-3.5" /> Add an item
+            </button>
+          ) : null}
+          <div className="flex items-center justify-between text-sm">
+            <span>First item starts open</span>
+            <Switch checked={block.openFirst} onCheckedChange={(on) => onChange({ openFirst: on })} aria-label="First item starts open" />
+          </div>
+          <p className={hintCls}>All items show open here so you can edit them; visitors click to open.</p>
         </>
       );
       break;

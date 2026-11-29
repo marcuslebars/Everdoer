@@ -1,5 +1,6 @@
 import {
   AlignLeft,
+  ChevronsUpDown,
   Code2,
   Contact,
   GalleryHorizontalEnd,
@@ -7,6 +8,7 @@ import {
   LayoutList,
   Megaphone,
   MousePointerClick,
+  MoveHorizontal,
   Quote,
   Video,
   type LucideIcon,
@@ -25,4 +27,6 @@ export const BLOCK_ICONS: Record<SiteBlockType, LucideIcon> = {
   buttons: MousePointerClick,
   contact: Contact,
   embed: Code2,
+  marquee: MoveHorizontal,
+  accordion: ChevronsUpDown,
 };

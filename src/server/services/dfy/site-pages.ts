@@ -138,7 +138,7 @@ export function sitePages(content: SiteContent): SitePage[] {
   for (const page of content.settings.customPages ?? []) {
     if (page.hidden) continue;
     const path = take(page.path || page.title);
-    if (path) pages.push({ kind: "custom", path, label: page.title, page });
+    if (path) pages.push({ kind: "custom", path, label: page.title.replace(/==/g, ""), page });
   }
   return pages;
 }

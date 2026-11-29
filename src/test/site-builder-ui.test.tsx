@@ -447,3 +447,32 @@ describe("effects", () => {
     expect((body.blocks as SiteBlock[]).find((b) => b.id === "b-gal")!.layout).toEqual({ animate: "rise", shadow: "strong", hoverZoom: true });
   });
 });
+
+describe("new blocks and polish", () => {
+  const where = { pageId: null, faqs: [], steps: [] };
+  const mq = { id: "tick", type: "marquee", hidden: false, tone: "brand", heading: "", items: [{ text: "Free" }, { text: "Insured" }], speed: "normal", reverse: false, size: "large", separator: "dot" } as unknown as SiteBlock;
+  const acc = { id: "faqx", type: "accordion", hidden: false, tone: "plain", heading: "FAQ", items: [{ title: "Q1", body: "A1" }], openFirst: false } as unknown as SiteBlock;
+  const base = { blocks: [mq, acc], customPages: [], menu: null, edits: {} as SiteEditsDraft };
+
+  it("edits ticker words and accordion titles and bodies on the page", () => {
+    const a = applyTextEdit(base, "block.tick.items.1.text", "  Fully   insured ", where)!;
+    expect((a.blocks[0] as unknown as { items: Array<{ text: string }> }).items[1].text).toBe("Fully insured");
+    expect(applyTextEdit(base, "block.tick.items.0.text", "  ", where)).toBeNull();
+    const b = applyTextEdit(base, "block.faqx.items.0.body", "Line one\n\nLine two", where)!;
+    expect((b.blocks[1] as unknown as { items: Array<{ body: string }> }).items[0].body).toBe("Line one\n\nLine two");
+    expect(applyTextEdit(base, "block.faqx.items.0.quote", "x", where)).toBeNull();
+  });
+
+  it("says what a new ticker or accordion still needs, and starts both ready", () => {
+    expect(blockProblem({ ...mq, items: [{ text: " " }] } as SiteBlock)).toBe("Add some words to scroll.");
+    expect(blockProblem({ ...acc, items: [] } as unknown as SiteBlock)).toBe("Add an item with a title.");
+    expect(blockProblem(mq)).toBeNull();
+    expect(blockProblem(acc)).toBeNull();
+  });
+
+  it("turns highlights back into == markers when editing starts on the page", async () => {
+    const { PREVIEW_SCRIPT } = await import("@/lib/site-builder");
+    expect(PREVIEW_SCRIPT).toContain('querySelectorAll("mark.hl")');
+    expect(PREVIEW_SCRIPT).toContain('replaceWith("=="+ms[i].textContent+"==")');
+  });
+});

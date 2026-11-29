@@ -6,7 +6,7 @@
 
 export type SiteBlockSectionId = "services" | "steps" | "photos" | "about" | "reviews" | "faqs";
 
-export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed"] as const;
+export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion"] as const;
 export type CustomBlockType = (typeof CUSTOM_BLOCK_TYPES)[number];
 export type SiteBlockType = "section" | CustomBlockType;
 
@@ -34,6 +34,11 @@ export const SITE_BLOCK_LIMITS = {
   pageTitle: 80,
   pageDescription: 300,
   menuItems: 8,
+  marqueeItems: 12,
+  marqueeItem: 80,
+  accordionItems: 20,
+  accordionTitle: 140,
+  accordionBody: 2000,
 } as const;
 
 export interface BlockLink {
@@ -87,6 +92,8 @@ export interface BlockLayout {
   art?: BlockArt;
   /** An effect on the background photo (docs/site-builder.md → "3D and WebGL effects"). */
   photoFx?: PhotoFx;
+  /** Cards and photos tilt in 3D toward the pointer (hover devices). */
+  tilt?: boolean;
 }
 
 export const PHOTO_FX = ["liquid", "grain", "lines", "circles", "tilt", "pan", "zoom"] as const;
@@ -224,7 +231,21 @@ export type SiteBlock =
       mapQuery: string;
       socials: Array<{ network: SocialNetwork; url: string }>;
     })
-  | (CustomBase & { type: "embed"; heading: string; html: string; height: number });
+  | (CustomBase & { type: "embed"; heading: string; html: string; height: number })
+  | (CustomBase & {
+      type: "marquee";
+      heading: string;
+      items: Array<{ text: string }>;
+      speed: "slow" | "normal" | "fast";
+      /** Moves left to right instead. */
+      reverse: boolean;
+      size: "small" | "large";
+      separator: MarqueeSeparator;
+    })
+  | (CustomBase & { type: "accordion"; heading: string; items: Array<{ title: string; body: string }>; openFirst: boolean });
+
+export const MARQUEE_SEPARATORS = { dot: "•", star: "✦", slash: "/", none: "" } as const;
+export type MarqueeSeparator = keyof typeof MARQUEE_SEPARATORS;
 
 export type CustomSiteBlock = Exclude<SiteBlock, { type: "section" }>;
 
@@ -277,6 +298,8 @@ export const BLOCK_TYPE_LABELS: Record<SiteBlockType, string> = {
   buttons: "Buttons",
   contact: "Contact and map",
   embed: "Custom code",
+  marquee: "Scrolling text",
+  accordion: "Accordion",
 };
 
 /** One line of text: whitespace collapsed, control characters dropped, trimmed, capped. */
@@ -348,5 +371,9 @@ export function blockTemplate(type: CustomBlockType, id: string): Record<string,
       return { ...base, heading: "Get in touch", text: "", showPhone: true, showHours: true, showArea: true, mapQuery: "", socials: [] };
     case "embed":
       return { ...base, heading: "", html: "", height: 400 };
+    case "marquee":
+      return { ...base, tone: "brand", heading: "", items: [{ text: "Free estimates" }, { text: "Fully insured" }, { text: "Locally owned" }], speed: "normal", reverse: false, size: "large", separator: "star" };
+    case "accordion":
+      return { ...base, heading: "Good to know", items: [{ title: "A question customers ask", body: "The answer." }], openFirst: false };
   }
 }

@@ -1,8 +1,8 @@
-import { ART_3D, BLOCK_ANIMATIONS, DIVIDER_PATHS, GL_PHOTO_FX, revealClasses, type ArtKind, type BlockArt, type BlockDivider } from "@/lib/site-blocks";
+import { ART_3D, BLOCK_ANIMATIONS, DIVIDER_PATHS, GL_PHOTO_FX, MARQUEE_SEPARATORS, revealClasses, type ArtKind, type BlockArt, type BlockDivider } from "@/lib/site-blocks";
 
 import type { BlockImage, BlockLayout, BlockLink, CustomSiteBlock, SocialNetwork } from "./site-blocks";
 import type { SiteFacts } from "./site-content";
-import { editAttr, esc, safeHref } from "./site-render";
+import { editAttr, esc, rich, safeHref } from "./site-render";
 
 /**
  * Drawing the owner's own blocks (site-blocks.ts) as HTML. Same rules as site-render.ts:
@@ -66,7 +66,7 @@ export function paragraphs(text: string): string {
   if (!text) return "";
   return text
     .split(/\n{2,}/)
-    .map((p) => `<p>${p.split("\n").map(esc).join("<br>")}</p>`)
+    .map((p) => `<p>${p.split("\n").map(rich).join("<br>")}</p>`)
     .join("");
 }
 
@@ -76,15 +76,15 @@ function img(image: BlockImage | null, loading: "lazy" | "eager" = "lazy"): stri
 }
 
 function head(id: string, heading: string, ctx: BlockRenderContext, target: string, extra = ""): string {
-  return heading ? `<div class="section-head"><h2 id="${id}-title"${editAttr(ctx, target)}>${esc(heading)}</h2>${extra}</div>` : "";
+  return heading ? `<div class="section-head"><h2 id="${id}-title"${editAttr(ctx, target)}>${rich(heading)}</h2>${extra}</div>` : "";
 }
 
-function wrap(block: CustomSiteBlock, inner: string, ctx: BlockRenderContext): string {
+function wrap(block: CustomSiteBlock, inner: string, ctx: BlockRenderContext, extra = ""): string {
   if (!inner.trim()) return "";
   const id = `b-${block.id}`;
   const labelled = "heading" in block && block.heading ? ` aria-labelledby="${id}-title"` : "";
   const data = ctx.editor ? ` data-block="${esc(block.id)}"` : "";
-  return `<section class="section flow blk blk--${block.type} tone-${block.tone}" id="${id}"${labelled}${data}>
+  return `<section class="section flow blk blk--${block.type} tone-${block.tone}${extra}" id="${id}"${labelled}${data}>
   <div class="wrap">
 ${inner}
   </div>
@@ -112,7 +112,7 @@ export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContex
 function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): string {
   const id = `b-${block.id}`;
   const t = (field: string) => `block.${block.id}.${field}`;
-  const h2 = (heading: string) => (heading ? `<h2 id="${id}-title"${editAttr(ctx, t("heading"))}>${esc(heading)}</h2>` : "");
+  const h2 = (heading: string) => (heading ? `<h2 id="${id}-title"${editAttr(ctx, t("heading"))}>${rich(heading)}</h2>` : "");
   switch (block.type) {
     case "text":
       return wrap(block, `${head(id, block.heading, ctx, t("heading"))}<div class="blk-body"${editAttr(ctx, t("body"), true)}>${paragraphs(block.body)}</div>`, ctx);
@@ -177,6 +177,35 @@ function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): strin
       return wrap(
         block,
         `${head(id, block.heading, ctx, t("heading"))}<iframe class="blk-embed" sandbox="${EMBED_SANDBOX}" srcdoc="${esc(block.html)}" title="${esc(block.heading || "Embedded content")}" loading="lazy" referrerpolicy="no-referrer" style="height:${block.height}px"></iframe>`,
+        ctx,
+      );
+    case "marquee": {
+      // Two identical halves move by half their width, so the loop is seamless; each half repeats
+      // the words until it's long enough to fill a wide screen. Only the first run is read out.
+      const sep = MARQUEE_SEPARATORS[block.separator] ?? "";
+      const run = (editable: boolean) =>
+        block.items.map((it, i) => `<span class="mq-item"${editable ? editAttr(ctx, t(`items.${i}.text`)) : ""}>${rich(it.text)}</span>${sep ? `<span class="mq-sep" aria-hidden="true">${esc(sep)}</span>` : ""}`).join("");
+      const chars = block.items.reduce((n, it) => n + it.text.length + 4, 0);
+      const repeats = Math.max(1, Math.min(8, Math.ceil(160 / Math.max(1, chars))));
+      const half = (first: boolean) =>
+        `<div class="mq-half"${first ? "" : ' aria-hidden="true"'}>${first ? run(true) : run(false)}${Array.from({ length: repeats - 1 }, () => `<span class="mq-rep" aria-hidden="true">${run(false)}</span>`).join("")}</div>`;
+      const seconds = Math.max(10, Math.round(chars * repeats * (block.speed === "slow" ? 0.5 : block.speed === "fast" ? 0.2 : 0.32)));
+      return wrap(
+        block,
+        `${head(id, block.heading, ctx, t("heading"))}<div class="mq mq-${block.size}${block.reverse ? " mq-rev" : ""}" style="--mq-dur:${seconds}s"><div class="mq-track">${half(true)}${half(false)}</div></div>${PAUSE_BUTTON}`,
+        ctx,
+        " has-art",
+      );
+    }
+    case "accordion":
+      return wrap(
+        block,
+        `${head(id, block.heading, ctx, t("heading"))}<div class="acc">${block.items
+          .map(
+            (it, i) =>
+              `<details class="acc-item"${ctx.editor || (block.openFirst && i === 0) ? " open" : ""}><summary><span${editAttr(ctx, t(`items.${i}.title`))}>${rich(it.title)}</span></summary>${it.body || ctx.editor ? `<div class="acc-body"${editAttr(ctx, t(`items.${i}.body`), true)}>${paragraphs(it.body)}</div>` : ""}</details>`,
+          )
+          .join("")}</div>`,
         ctx,
       );
   }
@@ -327,6 +356,7 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
   if (layout.hoverZoom) cls.push("fx-hoverzoom");
   if (layout.shadow === "soft" || layout.shadow === "strong") cls.push(`fx-shadow-${layout.shadow}`);
   if (layout.stagger) cls.push("fx-stagger");
+  if (layout.tilt) cls.push("fx-tilt");
   const style: string[] = [];
   if (layout.width && layout.width !== "normal") cls.push(`w-${layout.width}`);
   if (layout.align === "center") cls.push("al-center");
@@ -421,6 +451,19 @@ export function renderArt(art: BlockArt): string {
 export function usesArt(html: string): boolean {
   return /\b(has-art|pfx-tilt)\b/.test(html);
 }
+
+/** The cards and photos that tilt toward the pointer in a block with "tilt". */
+const TILT_TARGETS = ".gallery li,.blk-quotes li,.steps li,.blk-figure,.fact,.door,.rate,.acc-item,.blk-video,.sheet>li";
+
+export function usesTilt(html: string): boolean {
+  return /\bfx-tilt\b/.test(html);
+}
+
+/** 3D tilt under the pointer, for hover devices that don't ask for less motion. */
+export const TILT_SCRIPT = `(function(){if(!window.matchMedia||!matchMedia("(hover: hover)").matches||matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+Array.prototype.forEach.call(document.querySelectorAll(".fx-tilt"),function(s){Array.prototype.forEach.call(s.querySelectorAll("${TILT_TARGETS}"),function(el){el.classList.add("tilt-card");
+el.addEventListener("pointermove",function(e){var r=el.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;el.style.transform="perspective(900px) rotateX("+(-y*10).toFixed(2)+"deg) rotateY("+(x*12).toFixed(2)+"deg) translateZ(0) scale(1.02)";el.style.setProperty("--gx",((x+.5)*100).toFixed(1)+"%");el.style.setProperty("--gy",((y+.5)*100).toFixed(1)+"%")});
+el.addEventListener("pointerleave",function(){el.style.transform=""})})})})();`;
 
 /** True when the page needs FX_LOADER (a 3D scene, a WebGL photo effect, or tilt). */
 export function usesFx(html: string): boolean {
@@ -543,7 +586,7 @@ sec._artRun=function(){if(!running&&live()){running=true;requestAnimationFrame(t
 size();draw(false);sec._artRun();var t;window.addEventListener("resize",function(){clearTimeout(t);t=setTimeout(function(){size();draw(false)},150)})}})();`;
 
 /** The lists whose items come in one by one with "stagger". */
-const STAGGER_LISTS = ".gallery,.blk-quotes,.steps,.sheet,.facts,.blk-buttons,.highlights,.blk-contact,.blk-social";
+const STAGGER_LISTS = ".gallery,.blk-quotes,.steps,.sheet,.facts,.blk-buttons,.highlights,.blk-contact,.blk-social,.acc";
 
 /** Block styles, shared by every look (looks restyle `.section`, `.btn` and headings around them). */
 export const BLOCK_CSS = `
@@ -648,4 +691,35 @@ ${Array.from({ length: 11 }, (_, i) => `.fx-stagger :is(${STAGGER_LISTS})>:nth-c
   .has-split .blk-split.img-right,.has-split.blk--contact .blk-split{grid-template-columns:1fr var(--split)}
   .has-split .blk-split.no-image{grid-template-columns:1fr}
 }
+.hl{background:none;color:inherit;padding:0 .06em;background-image:linear-gradient(transparent 56%,color-mix(in srgb,var(--a) 50%,transparent) 56%);background-repeat:no-repeat;background-size:100% 100%;transition:background-size calc(var(--fx-dur,.7s) * 1.4) cubic-bezier(.65,0,.25,1) calc(var(--fx-dur,.7s) * .5);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.fx-on :is(${REVEAL_SELECTOR}):not(.fx-in) .hl{background-size:0% 100%}
+.blk--marquee{overflow:hidden}
+.blk--marquee.tone-brand,.blk--marquee.tone-tinted,.blk--marquee.tone-brand+.flow,.blk--marquee.tone-tinted+.flow{padding-top:28px}
+.blk--marquee:not([style*="padding"]){padding-bottom:28px}
+.mq{width:100vw;margin-left:calc(50% - 50vw);overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent);mask-image:linear-gradient(90deg,transparent,#000 6%,#000 94%,transparent)}
+.mq-track{display:flex;width:max-content;animation:mq var(--mq-dur,30s) linear infinite}
+.mq-rev .mq-track{animation-direction:reverse}
+.mq-half,.mq-rep{display:flex;flex:none;align-items:center}
+.mq-item,.mq-sep{flex:none;white-space:nowrap;padding:0 .6em}
+.mq-large{font-weight:800;font-size:clamp(1.6rem,4.4vw,3rem);line-height:1.2;text-transform:uppercase;letter-spacing:.01em}
+.mq-small{font-weight:600;font-size:1.05rem;letter-spacing:.04em;text-transform:uppercase}
+.mq-sep{opacity:.55}
+@keyframes mq{to{transform:translateX(-50%)}}
+@media (hover:hover){.mq:hover .mq-track{animation-play-state:paused}}
+:is(.art-paused,.art-idle) .mq-track{animation-play-state:paused}
+.blk--marquee>.art-pause{bottom:6px;right:6px;width:24px;height:24px;transform:scale(.8);transform-origin:100% 100%}
+@media (prefers-reduced-motion:reduce){.mq-track{animation:none;width:auto;flex-wrap:wrap;justify-content:center}.mq-half[aria-hidden],.mq-rep{display:none}.mq-half{flex-wrap:wrap;justify-content:center;flex:1}.mq-item{white-space:normal}.mq{width:auto;margin-left:0;-webkit-mask-image:none;mask-image:none}}
+.acc{display:grid;gap:10px;max-width:860px}
+.al-center .acc{margin-inline:auto;text-align:left}
+.acc-item{background:var(--card);color:var(--ink);border:1px solid var(--rule);border-radius:12px;overflow:hidden}
+.acc-item summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 20px;font-weight:700;font-size:1.06rem}
+.acc-item summary::-webkit-details-marker{display:none}
+.acc-item summary::after{content:"";flex:none;width:10px;height:10px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-3px);transition:transform .25s ease}
+.acc-item[open] summary::after{transform:rotate(-135deg) translateY(-2px)}
+.acc-item summary:focus-visible{outline:3px solid var(--a);outline-offset:-3px}
+.acc-body{padding:0 20px 18px;color:var(--ink-2)}
+.acc-body p{margin:0 0 .8em}.acc-body p:last-child{margin-bottom:0}
+.tilt-card{transition:transform .25s ease-out;transform-style:preserve-3d;will-change:transform;position:relative}
+.tilt-card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle at var(--gx,50%) var(--gy,50%),rgba(255,255,255,.22),transparent 55%);opacity:0;transition:opacity .25s}
+.tilt-card:hover::after{opacity:1}
 `;

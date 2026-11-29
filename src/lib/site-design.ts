@@ -60,7 +60,20 @@ export interface SiteDesign {
   animate?: BlockAnimation;
   /** How long animations take: slow 1.1 s, normal 0.7 s (default), fast 0.45 s. */
   animSpeed?: "slow" | "fast";
+  /** Main buttons: solid (the look's own, default), outline, soft, shadow or gradient. */
+  buttonStyle?: ButtonStyle;
+  /** What buttons do under the pointer (default: the look's slight brighten). */
+  buttonHover?: ButtonHover;
+  /** How ==highlighted words== look: marker (default), underline, box or colour. */
+  highlight?: HighlightStyle;
 }
+
+export const BUTTON_STYLES = ["outline", "soft", "shadow", "gradient"] as const;
+export type ButtonStyle = (typeof BUTTON_STYLES)[number];
+export const BUTTON_HOVERS = ["lift", "grow", "glow", "shine"] as const;
+export type ButtonHover = (typeof BUTTON_HOVERS)[number];
+export const HIGHLIGHT_STYLES = ["marker", "underline", "box", "color"] as const;
+export type HighlightStyle = (typeof HIGHLIGHT_STYLES)[number];
 
 export const SITE_DESIGN_LIMITS = { headingScale: [80, 140], textSize: [15, 20], radius: [0, 28] } as const;
 
@@ -92,6 +105,9 @@ export function parseSiteDesign(raw: unknown): SiteDesign | undefined {
   if (radius !== undefined) out.radius = radius;
   if ((BLOCK_ANIMATIONS as readonly string[]).includes(r.animate as string)) out.animate = r.animate as BlockAnimation;
   if (r.animSpeed === "slow" || r.animSpeed === "fast") out.animSpeed = r.animSpeed;
+  if ((BUTTON_STYLES as readonly string[]).includes(r.buttonStyle as string)) out.buttonStyle = r.buttonStyle as ButtonStyle;
+  if ((BUTTON_HOVERS as readonly string[]).includes(r.buttonHover as string)) out.buttonHover = r.buttonHover as ButtonHover;
+  if ((HIGHLIGHT_STYLES as readonly string[]).includes(r.highlight as string) && r.highlight !== "marker") out.highlight = r.highlight as HighlightStyle;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -118,6 +134,27 @@ function mix(a: string, b: string, amount: number): string {
 }
 
 const RADIUS_TARGETS = ".blk-figure,.gallery li,.blk-quotes li,.blk-video,.blk-map,.hero-photo,.door,.fact,.steps li,.rate,.form,.blk-embed";
+
+// Main buttons keep the look's colours: the styles work from the button's own background and text.
+const BTN = "body[class][class] .btn-accent";
+const BUTTON_STYLE_CSS: Record<ButtonStyle, string> = {
+  outline: `${BTN}{background:transparent;color:inherit;border-color:currentColor}`,
+  soft: `${BTN}{background:color-mix(in srgb,currentColor 14%,transparent);color:inherit;border-color:transparent}`,
+  shadow: `${BTN}{box-shadow:0 12px 26px -8px rgba(15,23,42,.45)}`,
+  gradient: `${BTN}{background-image:linear-gradient(135deg,rgba(255,255,255,.28),rgba(255,255,255,0) 45%,rgba(0,0,0,.2))}`,
+};
+const BUTTON_HOVER_CSS: Record<ButtonHover, string> = {
+  lift: "body[class] .btn{transition:transform .2s ease,box-shadow .2s ease}@media (hover:hover){body[class] .btn:hover{transform:translateY(-3px);box-shadow:0 14px 28px -10px rgba(15,23,42,.5)}}",
+  grow: "body[class] .btn{transition:transform .2s ease}@media (hover:hover){body[class] .btn:hover{transform:scale(1.05)}}",
+  glow: "body[class] .btn{transition:box-shadow .25s ease}@media (hover:hover){body[class] .btn:hover{box-shadow:0 0 0 5px color-mix(in srgb,currentColor 22%,transparent),0 0 28px color-mix(in srgb,currentColor 30%,transparent)}}",
+  shine:
+    "body[class] .btn{position:relative;overflow:hidden}body[class] .btn::after{content:\"\";position:absolute;top:0;bottom:0;left:-60%;width:40%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.45),transparent);transform:skewX(-20deg);transition:left .6s ease;pointer-events:none}@media (hover:hover){body[class] .btn:hover::after{left:120%}}",
+};
+const HIGHLIGHT_CSS: Record<Exclude<HighlightStyle, "marker">, string> = {
+  underline: "body[class] .hl{background-image:linear-gradient(transparent 84%,var(--a) 84%)}",
+  box: "body[class] .hl{background-image:linear-gradient(var(--a),var(--a));color:var(--on-a);padding:0 .18em;border-radius:.15em}",
+  color: "body[class] .hl{background-image:none;color:var(--a)}",
+};
 
 /**
  * The design as CSS, placed after the look's CSS. Selectors start with `body[class]` (and
@@ -161,6 +198,9 @@ export function designCss(design: SiteDesign | undefined): string {
     out.push(`body[class][class] h1,body[class][class] .hero h1{font-size:calc(clamp(2.1rem,6.2vw,3.6rem) * ${k})}`, `body[class][class] h2{font-size:calc(clamp(1.6rem,4.6vw,2.3rem) * ${k})}`);
   }
   if (design.buttons) out.push(`body[class] .btn{border-radius:${design.buttons === "square" ? "2px" : design.buttons === "rounded" ? "10px" : "999px"}}`);
+  if (design.buttonStyle) out.push(BUTTON_STYLE_CSS[design.buttonStyle]);
+  if (design.buttonHover) out.push(BUTTON_HOVER_CSS[design.buttonHover]);
+  if (design.highlight && design.highlight !== "marker") out.push(HIGHLIGHT_CSS[design.highlight]);
   if (design.animSpeed) out.push(`body[class]{--fx-dur:${design.animSpeed === "slow" ? "1.1s" : ".45s"}}`);
   if (typeof design.radius === "number") out.push(`body[class] :is(${RADIUS_TARGETS}){border-radius:${design.radius}px}`);
   return out.join("\n");
