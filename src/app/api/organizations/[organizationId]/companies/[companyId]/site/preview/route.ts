@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { parseSiteDesign } from "@/lib/site-design";
+import { SITE_THEME_CHOICES, type SiteThemeChoice } from "@/lib/site-style";
+
 import type { Tables } from "@/server/db/database.types";
 import { siteRoute } from "@/server/api/site-route";
 import { parseCustomPages, parseSiteBlocks, parseSiteMenu } from "@/server/services/dfy/site-blocks";
@@ -60,6 +63,10 @@ const draftSchema = z
     menu: z.array(z.record(z.string(), z.unknown())).max(20).nullable().optional(),
     /** The builder's edits (headline, section titles, questions…); absent = the saved ones. */
     edits: z.record(z.string(), z.unknown()).optional(),
+    /** The draft's site style: fonts etc., the look and the main colour. */
+    design: z.record(z.string(), z.unknown()).nullable().optional(),
+    theme: z.enum(SITE_THEME_CHOICES as [SiteThemeChoice, ...SiteThemeChoice[]]).optional(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
     /** One of the owner's pages (by id) instead of the home page. */
     page: z.string().max(60).nullable().optional(),
   })
@@ -94,7 +101,15 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       const draft: SiteContent = {
         ...content,
         edits: body.edits !== undefined ? parseSiteEdits(body.edits) : content.edits,
-        settings: { ...content.settings, blocks: parseSiteBlocks(body.blocks), customPages: shown, menu },
+        settings: {
+          ...content.settings,
+          blocks: parseSiteBlocks(body.blocks),
+          customPages: shown,
+          menu,
+          ...(body.theme !== undefined ? { theme: body.theme } : {}),
+          ...(body.color !== undefined ? { color: body.color ? body.color.toLowerCase() : null } : {}),
+          ...(body.design !== undefined ? { design: parseSiteDesign(body.design ?? undefined) } : {}),
+        },
       };
       const base = `/api/organizations/${encodeURIComponent(organizationId)}/companies/${encodeURIComponent(companyId)}/site/preview`;
       const options = {

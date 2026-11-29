@@ -168,6 +168,35 @@ selected block shows handles: drag the bottom one for the height (double-click =
 content), the side ones for the width (snaps to narrow / normal / wide / full). The preview
 script applies the change live while dragging and posts `layout {id, patch}` when it's dropped.
 
+### Fonts and site style
+
+`settings.design` (`SiteDesign` in `src/lib/site-design.ts`, cleaned by `parseSiteDesign`) sits on
+top of the look and main colour (`settings.theme`, `settings.color`, which the builder now edits
+too). All optional; nothing set = exactly the look.
+
+| Field | Values |
+|---|---|
+| `fonts` | one of 12 pairings (`FONT_PAIRS`: Archivo, Plus Jakarta Sans, Fraunces + Instrument Sans, Playfair Display + Inter, DM Serif Display + DM Sans, Space Grotesk + Inter, Montserrat + Open Sans, Lora + Source Sans 3, Oswald + Roboto, Poppins, Merriweather + Lato, Bebas Neue + Work Sans) |
+| `headingScale` | 80–140 % of the look's heading sizes |
+| `textSize` | 15–20 px |
+| `headingWeight` | 400 / 600 / 800, snapped to weights the face has |
+| `headingCase` | normal / upper |
+| `accent` | button colour |
+| `background`, `text` | page colours. A dark background repaints the parts the looks paint white or with the light tint (cards, form, footer, top bar, tinted blocks) so text stays readable |
+| `buttons` | square / rounded / pill |
+| `radius` | 0–28 px corners on cards, photos, videos, maps |
+
+The page loads the pairing's Google Fonts stylesheet instead of the look's (only that
+pairing's families, with weights each family actually has), and `designCss` adds rules after the
+look's CSS. Selectors start with `body[class]` (or `body[class][class]` for heading sizes and
+capitals), so they win without `!important`. Values come only from the font table, clamped
+numbers and checked hex colours. The button colour goes through `siteTheme` as the accent.
+
+**In the builder:** **Style** (beside Menu; a palette icon on phones) opens the whole-site
+panel: the look, main colour, button colour, font cards shown in their own faces, heading and
+text size, heading weight and capitals, button shape, corners, page background and text colour.
+Saving sends `theme`, `color` and `design` with the rest.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

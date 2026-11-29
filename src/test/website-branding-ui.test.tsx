@@ -63,6 +63,7 @@ function view(over: Partial<SiteView> = {}, site: Partial<NonNullable<SiteView["
       customPages: [],
       menu: null,
       edits: {},
+      design: null,
     pages: null,
     stock: null,
       theme: "auto",

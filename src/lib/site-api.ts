@@ -1,5 +1,6 @@
 /** Settings → Your website: the company's generated page (docs/done-for-you.md → "Generated sites"). */
 import type { SiteBlock, SiteCustomPage, SiteEditsDraft, SiteMenuItem } from "@/lib/site-blocks";
+import type { SiteDesign } from "@/lib/site-design";
 import type { SiteStyle, SiteThemeChoice, SiteThemeId } from "@/lib/site-style";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -59,6 +60,8 @@ export interface SiteView {
     menu: SiteMenuItem[] | null;
     /** The owner's raw wording edits (headline, section headings, questions…), edited in place by the builder. */
     edits: SiteEditsDraft;
+    /** Site-wide fonts, sizes, colours, buttons and corners; null = the look's own. */
+    design: SiteDesign | null;
     /** The stock photo for the top while the owner has no photos (Unsplash). */
     stock: null | {
       available: boolean;
@@ -133,6 +136,7 @@ export interface SiteEditInput {
   menu?: SiteMenuItem[] | null;
   /** The builder's whole edits object (replaces the stored one). */
   edits?: SiteEditsDraft;
+  design?: SiteDesign | null;
   theme?: SiteThemeChoice;
   color?: string | null;
 }
@@ -337,6 +341,10 @@ export interface BuilderDraft {
   customPages: SiteCustomPage[];
   menu: SiteMenuItem[] | null;
   edits: SiteEditsDraft;
+  /** The look, main colour and site style (fonts, sizes, colours, buttons, corners). */
+  theme: SiteThemeChoice;
+  color: string | null;
+  design: SiteDesign | null;
 }
 
 /** The home page (or one of the owner's pages) drawn from the unsaved draft, for the live preview. */
