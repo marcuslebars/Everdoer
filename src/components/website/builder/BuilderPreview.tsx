@@ -1,0 +1,79 @@
+import { Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { withPreviewScript } from "@/lib/site-builder";
+
+export type PreviewDevice = "desktop" | "tablet" | "phone";
+const WIDTH: Record<PreviewDevice, string> = { desktop: "100%", tablet: "820px", phone: "390px" };
+
+/**
+ * The page as visitors will see it, drawn from the unsaved blocks. It's a srcdoc iframe with
+ * `sandbox="allow-scripts"` only (no same-origin), so the page (and any embed code in it) can't
+ * reach the app; it talks to us with postMessage, which we accept only from this frame.
+ */
+export function BuilderPreview({
+  html,
+  loading,
+  device,
+  selectedId,
+  onSelect,
+}: {
+  html: string | null;
+  loading: boolean;
+  device: PreviewDevice;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+}) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const scrollY = useRef(0);
+  const selectedRef = useRef(selectedId);
+  const [ready, setReady] = useState(false);
+  selectedRef.current = selectedId;
+
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow) return;
+      const d = e.data as { evd?: number; type?: string; id?: string | null; y?: number };
+      if (!d || d.evd !== 1) return;
+      if (d.type === "ready") {
+        setReady(true);
+        // Same place as before the redraw, and the selection still marked.
+        frame.current.contentWindow?.postMessage({ evd: 1, type: "scroll", y: scrollY.current }, "*");
+        frame.current.contentWindow?.postMessage({ evd: 1, type: "select", id: selectedRef.current, scroll: false }, "*");
+      } else if (d.type === "scroll" && typeof d.y === "number") {
+        scrollY.current = d.y;
+      } else if (d.type === "select") {
+        onSelect(typeof d.id === "string" ? d.id : null);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [onSelect]);
+
+  useEffect(() => {
+    if (!ready) return;
+    frame.current?.contentWindow?.postMessage({ evd: 1, type: "select", id: selectedId, scroll: true }, "*");
+  }, [selectedId, ready]);
+
+  useEffect(() => setReady(false), [html]);
+
+  return (
+    <div className="relative flex h-full justify-center overflow-hidden bg-muted/40 p-3">
+      {html ? (
+        <iframe
+          ref={frame}
+          title="Page preview"
+          sandbox="allow-scripts"
+          srcDoc={withPreviewScript(html)}
+          className="h-full rounded-lg border border-border bg-white shadow-sm transition-[width] duration-200"
+          style={{ width: WIDTH[device], maxWidth: "100%" }}
+        />
+      ) : null}
+      {loading ? (
+        <div className="absolute right-5 top-5 inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2.5 py-1 text-xs text-muted-foreground shadow">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Updating…
+        </div>
+      ) : null}
+    </div>
+  );
+}

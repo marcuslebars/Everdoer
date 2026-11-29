@@ -18,7 +18,8 @@ import { parseSiteContent, type SiteContent } from "./site-content";
 export const SITE_IMAGES_BUCKET = "site-images";
 export const MAX_SITE_PHOTOS = 6;
 
-export const SITE_IMAGE_KINDS = ["logo", "photo", "favicon"] as const;
+/** "block": an image for one of the builder's blocks (image + text, gallery); not added to the business's photos. */
+export const SITE_IMAGE_KINDS = ["logo", "photo", "favicon", "block"] as const;
 export type SiteImageKind = (typeof SITE_IMAGE_KINDS)[number];
 
 /** What each kind is stored as (the browser re-encodes before upload). */
@@ -26,6 +27,7 @@ const KIND_FORMAT: Record<SiteImageKind, { ext: "png" | "jpg"; contentType: "ima
   logo: { ext: "png", contentType: "image/png" },
   favicon: { ext: "png", contentType: "image/png" },
   photo: { ext: "jpg", contentType: "image/jpeg" },
+  block: { ext: "jpg", contentType: "image/jpeg" },
 };
 
 type Scope = { organizationId: string; companyId: string };
@@ -155,11 +157,15 @@ export async function syncSiteImages(admin: AdminClient, scope: Scope): Promise<
   if (error) throw error;
 }
 
-/** Record an uploaded image: the logo, a photo (added at the end), or the tab icon. */
-export async function saveSiteImage(admin: AdminClient, scope: Scope, kind: SiteImageKind, path: string): Promise<void> {
+/**
+ * Record an uploaded image: the logo, a photo (added at the end), the tab icon, or a block image
+ * (only checked and handed back: the builder puts its URL in the block). Returns the public URL.
+ */
+export async function saveSiteImage(admin: AdminClient, scope: Scope, kind: SiteImageKind, path: string): Promise<string> {
   if (!ownImagePath(scope, kind, path)) throw new UserFacingError("That upload doesn't belong to this business.");
   if (!(await objectExists(admin, path))) throw new UserFacingError("The upload didn't finish. Try again.");
   const url = admin.storage.from(SITE_IMAGES_BUCKET).getPublicUrl(path).data.publicUrl;
+  if (kind === "block") return url;
 
   if (kind === "favicon") {
     const { data: site } = await admin.from("company_sites").select("id, favicon_url").eq("organization_id", scope.organizationId).eq("company_id", scope.companyId).maybeSingle();
@@ -168,7 +174,7 @@ export async function saveSiteImage(admin: AdminClient, scope: Scope, kind: Site
     const { error } = await admin.from("company_sites").update({ favicon_url: url }).eq("id", row.id);
     if (error) throw error;
     await removeObject(admin, scope, row.favicon_url);
-    return;
+    return url;
   }
 
   const company = await loadCompanyImages(admin, scope);
@@ -189,6 +195,7 @@ export async function saveSiteImage(admin: AdminClient, scope: Scope, kind: Site
     }
   }
   await syncSiteImages(admin, scope);
+  return url;
 }
 
 /** Remove the logo, the tab icon, or one photo (by URL). */

@@ -51,6 +51,8 @@ function site(patch: Partial<Site> = {}): Site {
       { title: "Pick a time", text: "We set it." },
     ],
     stepsEdited: false,
+    blocks: [],
+    blocksCustomised: false,
     pages: null,
     stock: null,
     theme: "auto",

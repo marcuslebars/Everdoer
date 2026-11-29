@@ -192,6 +192,16 @@ describe("logo, photos and tab icon", () => {
     expect(storage.removed).toEqual([`${ORG}/${CO}/photo-${uuid(1)}.jpg`]);
   });
 
+  it("a block image is checked and handed back, never added to the business's photos (no limit)", async () => {
+    companyRow().profile = { photos: Array.from({ length: 6 }, (_, i) => `https://x/${i}.jpg`) };
+    const up = await createSiteImageUpload(db.client, scope, "block");
+    expect(up.path).toMatch(new RegExp(`^${ORG}/${CO}/block-[0-9a-f-]{36}\\.jpg$`));
+    storage.objects.add(up.path);
+    expect(await saveSiteImage(db.client, scope, "block", up.path)).toBe(`${STORAGE}${up.path}`);
+    expect(profilePhotos(companyRow().profile)).toHaveLength(6);
+    await expect(saveSiteImage(db.client, scope, "block", `${ORG}/${CO}/photo-${uuid(1)}.jpg`)).rejects.toThrow(/doesn't belong/);
+  });
+
   it("a seventh photo is refused", async () => {
     companyRow().profile = { photos: Array.from({ length: 6 }, (_, i) => `https://x/${i}.jpg`) };
     await expect(createSiteImageUpload(db.client, scope, "photo")).rejects.toThrow(/up to 6/);

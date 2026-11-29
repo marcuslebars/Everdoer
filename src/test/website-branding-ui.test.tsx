@@ -58,6 +58,8 @@ function view(over: Partial<SiteView> = {}, site: Partial<NonNullable<SiteView["
       steps: [],
       generatedSteps: [],
       stepsEdited: false,
+      blocks: [],
+      blocksCustomised: false,
     pages: null,
     stock: null,
       theme: "auto",

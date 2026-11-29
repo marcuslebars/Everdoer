@@ -64,6 +64,8 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
       const body = changeSchema.parse(await request.json().catch(() => ({})));
       const admin = createSupabaseAdminClient();
       const scope = { organizationId, companyId };
+      // A block image only comes back as its URL; the builder puts it in the block.
+      if (body.action === "save" && body.kind === "block") return NextResponse.json({ data: { url: await saveSiteImage(admin, scope, "block", body.path ?? "") } });
       if (body.action === "from-job") await addJobPhotoToSite(admin, scope, body.jobPhotoId);
       else if (body.action === "save") await saveSiteImage(admin, scope, body.kind, body.path ?? "");
       else if (body.action === "remove") await removeSiteImage(admin, scope, body.kind, body.url);
