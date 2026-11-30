@@ -56,6 +56,8 @@ import {
   SITE_VERSIONS_MAX,
 } from "./site-content";
 import { parseSiteParts } from "./site-parts";
+import { parseBlog, parsePosts } from "./site-posts";
+import type { SitePost } from "@/lib/site-posts";
 import { applySectionsToBlocks, blocksToSections, parseCustomPages, parseSiteBlocks, parseSiteMenu } from "./site-blocks";
 import { findStockPhoto, stockQuery } from "./site-stock";
 import { siteUrl } from "./site-url";
@@ -363,6 +365,10 @@ export interface SiteEditInput extends Omit<SiteEdits, "serviceBlurbs"> {
   design?: Record<string, unknown> | null;
   /** The hero (and later header and footer), untrusted (parseSiteParts). Null clears it. */
   parts?: Record<string, unknown> | null;
+  /** The owner's posts (untrusted; parsePosts), replacing the stored ones. */
+  posts?: unknown[];
+  /** The posts list page's title and intro (untrusted; parseBlog). Null = ours. */
+  blog?: Record<string, unknown> | null;
 }
 
 /** The builder's edits: parsed, and service lines only for services the page still has. */
@@ -399,6 +405,11 @@ function pagesAndMenu(current: SiteSettings, input: SiteEditInput): Partial<Site
   const customPages = input.customPages !== undefined ? parseCustomPages(input.customPages) : current.customPages;
   const menu = input.menu !== undefined ? parseSiteMenu(input.menu, customPages) : current.menu ? parseSiteMenu(current.menu, customPages) : null;
   return { customPages, menu };
+}
+
+/** Posts for the settings: none means the key goes (old content never had it). */
+function postsSettings(posts: SitePost[]): Pick<SiteSettings, "posts"> {
+  return { posts: posts.length ? posts : undefined };
 }
 
 /**
@@ -438,6 +449,8 @@ export async function updateSiteEdits(admin: AdminClient, companyId: string, inp
     ...pagesAndMenu(content.settings, input),
     ...(input.design !== undefined ? { design: parseSiteDesign(input.design ?? undefined) } : {}),
     ...(input.parts !== undefined ? { parts: parseSiteParts(input.parts ?? undefined) } : {}),
+    ...(input.posts !== undefined ? postsSettings(parsePosts(input.posts, now.toISOString().slice(0, 10))) : {}),
+    ...(input.blog !== undefined ? { blog: parseBlog(input.blog) } : {}),
     ...(input.stockPhoto !== undefined ? { stockPhoto: input.stockPhoto } : {}),
     ...(input.pages !== undefined ? { pages: parseSitePagesSettings({ ...content.settings.pages, ...input.pages }) } : {}),
   };

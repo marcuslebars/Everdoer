@@ -9,7 +9,8 @@ import { siteRoute } from "@/server/api/site-route";
 import { parseCustomPages, parseSiteBlocks, parseSiteMenu } from "@/server/services/dfy/site-blocks";
 import { parseSiteParts } from "@/server/services/dfy/site-parts";
 import { parseSiteContent, parseSiteEdits, type SiteContent } from "@/server/services/dfy/site-content";
-import { findSitePage, sitePages } from "@/server/services/dfy/site-pages";
+import { findSitePage, postPages, sitePages } from "@/server/services/dfy/site-pages";
+import { parseBlog, parsePosts } from "@/server/services/dfy/site-posts";
 import { siteRuntime } from "@/server/services/dfy/site-public";
 import { renderSitePage, renderSiteSubpage } from "@/server/services/dfy/site-render";
 import { createSupabaseAdminClient } from "@/server/supabase/admin";
@@ -42,7 +43,7 @@ export async function GET(request: Request, context: RouteContext): Promise<Next
       return NextResponse.json({ error: "This company doesn't have a page yet." }, { status: 404 });
     }
     const pagePath = new URL(request.url).searchParams.get("page");
-    const page = pagePath ? findSitePage(content, pagePath) : null;
+    const page = pagePath ? findSitePage(content, pagePath, { drafts: true }) : null;
     if (pagePath && !page) return NextResponse.json({ error: "That page isn't part of this site." }, { status: 404 });
     const base = `/api/organizations/${encodeURIComponent(organizationId)}/companies/${encodeURIComponent(companyId)}/site/preview`;
     const options = {
@@ -71,6 +72,12 @@ const draftSchema = z
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
     /** One of the owner's pages (by id) instead of the home page. */
     page: z.string().max(60).nullable().optional(),
+    /** The draft's posts and list page (absent = the saved ones). */
+    posts: z.array(z.record(z.string(), z.unknown())).max(40, "That's too many posts.").optional(),
+    blog: z.record(z.string(), z.unknown()).nullable().optional(),
+    /** Draw a post (by id, drafts included) or the posts list instead. */
+    post: z.string().max(40).nullable().optional(),
+    postsList: z.boolean().optional(),
   })
   .strict();
 
@@ -112,6 +119,8 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
           ...(body.color !== undefined ? { color: body.color ? body.color.toLowerCase() : null } : {}),
           ...(body.design !== undefined ? { design: parseSiteDesign(body.design ?? undefined) } : {}),
           ...(body.parts !== undefined ? { parts: parseSiteParts(body.parts ?? undefined) } : {}),
+          ...(body.posts !== undefined ? { posts: parsePosts(body.posts) } : {}),
+          ...(body.blog !== undefined ? { blog: parseBlog(body.blog) } : {}),
         },
       };
       const base = `/api/organizations/${encodeURIComponent(organizationId)}/companies/${encodeURIComponent(companyId)}/site/preview`;
@@ -124,7 +133,12 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         pageHref: (path: string | null) => (path ? `${base}?page=${encodeURIComponent(path)}` : base),
       };
       let html: string;
-      if (body.page) {
+      if (body.post || body.postsList) {
+        // Drafts preview too (the owner is writing them).
+        const entry = postPages(draft, true).find((p) => (body.postsList ? p.kind === "posts" : p.kind === "post" && p.post.id === body.post));
+        if (!entry) return NextResponse.json({ error: "That post isn't part of this site." }, { status: 404 });
+        html = renderSiteSubpage(draft, options, entry);
+      } else if (body.page) {
         const entry = sitePages(draft).find((p) => p.kind === "custom" && p.page.id === body.page);
         if (!entry) return NextResponse.json({ error: "That page isn't part of this site." }, { status: 404 });
         html = renderSiteSubpage(draft, options, entry);

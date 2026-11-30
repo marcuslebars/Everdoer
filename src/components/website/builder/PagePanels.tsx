@@ -122,9 +122,10 @@ export function MenuPanel({
 }) {
   const items = menu ?? [];
   const set = (i: number, item: SiteMenuItem, typing = false) => onChange(items.map((x, j) => (j === i ? item : x)), typing);
-  const targetValue = (m: SiteMenuItem) => (m.kind === "home" ? "home" : m.kind === "page" ? `page:${m.pageId}` : "link");
+  const targetValue = (m: SiteMenuItem) => (m.kind === "home" ? "home" : m.kind === "posts" ? "posts" : m.kind === "page" ? `page:${m.pageId}` : "link");
   const retarget = (i: number, m: SiteMenuItem, value: string) => {
     if (value === "home") set(i, { id: m.id, label: m.label, kind: "home" });
+    else if (value === "posts") set(i, { id: m.id, label: m.label, kind: "posts" });
     else if (value === "link") set(i, { id: m.id, label: m.label, kind: "link", href: "" });
     else set(i, { id: m.id, label: m.label, kind: "page", pageId: value.slice(5) });
   };
@@ -149,6 +150,7 @@ export function MenuPanel({
                       {p.hidden ? " (hidden)" : ""}
                     </option>
                   ))}
+                  <option value="posts">Posts</option>
                   <option value="link">Another link…</option>
                 </select>
                 {m.kind === "link" ? (

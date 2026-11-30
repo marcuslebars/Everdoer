@@ -48,13 +48,13 @@ export interface SiteWriterResult<T> {
   usage: AiUsageMeta;
 }
 
-async function ask(system: string, user: string, schema: Record<string, unknown>, label: string): Promise<{ data: unknown; usage: AiUsageMeta }> {
+async function ask(system: string, user: string, schema: Record<string, unknown>, label: string, maxTokens = 1_500): Promise<{ data: unknown; usage: AiUsageMeta }> {
   if (!isAIConfigured()) throw new Error("AI is not configured.");
   const client = new Anthropic();
   const model = getDraftsModel();
   const response = await client.messages.create({
     model,
-    max_tokens: 1_500,
+    max_tokens: maxTokens,
     system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
     messages: [{ role: "user", content: user }],
     output_config: { format: { type: "json_schema", schema } },
@@ -116,4 +116,27 @@ export async function writeSiteBlock(input: { type: AiBlockType; prompt: string;
   const { data, usage } = await ask(RULES, user, BLOCK_SCHEMAS[input.type], "block");
   if (!data || typeof data !== "object") throw new Error("The writer came back empty. Try again.");
   return { value: data as Record<string, unknown>, usage };
+}
+
+const POST_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["title", "excerpt", "body"],
+  properties: { title: { type: "string" }, excerpt: { type: "string" }, body: { type: "string" } },
+};
+
+const POST_SHAPE = `a short blog post for the business's website, as JSON:
+- title: at most 80 characters, no full stop at the end;
+- excerpt: one or two sentences (at most 250 characters) saying what the post is about;
+- body: 350 to 700 words of practical, useful advice for the business's customers. Format it with blank lines between paragraphs, "## " at the start of each of two to four section headings, and "- " at the start of list items where a list helps. You may use **bold** for a few key words. No links, no photos, no title at the top (the title is separate). End with one short paragraph inviting the reader to call or ask for a quote, without promising anything the facts don't say.`;
+
+/** Draft a post (title, summary, text in the posts' light formatting) from a topic. */
+export async function writeSitePost(input: { prompt: string; facts: Record<string, unknown> }): Promise<SiteWriterResult<{ title: string; excerpt: string; body: string }>> {
+  const user = `FACTS JSON:\n${JSON.stringify(input.facts)}\n\nTASK: Write ${POST_SHAPE}\n\nTHE OWNER'S TOPIC:\n${input.prompt || "A seasonal tip for the business's customers, from the facts."}`;
+  const { data, usage } = await ask(RULES, user, POST_SCHEMA, "post", 3_000);
+  const d = (data ?? {}) as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const value = { title: str(d.title), excerpt: str(d.excerpt), body: str(d.body) };
+  if (!value.title || !value.body) throw new Error("The writer came back empty. Try again.");
+  return { value, usage };
 }

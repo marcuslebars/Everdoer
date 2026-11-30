@@ -16,6 +16,7 @@ import { renderSiteNotFound } from "./site-render";
 
 const HTML = "text/html; charset=utf-8";
 const XML = "application/xml; charset=utf-8";
+const RSS = "application/rss+xml; charset=utf-8";
 
 function notFound(): NextResponse {
   return new NextResponse(renderSiteNotFound(), {
@@ -32,7 +33,7 @@ export async function serveSite(request: Request, slug: string, what: SiteReques
       : await loadPublishedSitePage(slug, undefined, what);
     if (!page) return notFound();
     const headers: Record<string, string> = {
-      "content-type": what.kind === "sitemap" ? XML : HTML,
+      "content-type": what.kind === "sitemap" ? XML : what.kind === "feed" ? RSS : HTML,
       "cache-control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",
       etag: page.etag,
       "x-content-type-options": "nosniff",

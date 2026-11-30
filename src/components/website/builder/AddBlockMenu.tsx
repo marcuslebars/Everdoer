@@ -30,6 +30,7 @@ const DESCRIPTIONS: Record<CustomBlockType, string> = {
   map: "A Google map of any place",
   spacer: "Room between blocks",
   form: "Your own questions, sent to Everdoer as a lead",
+  posts: "Your newest posts as cards",
 };
 
 function TypeGrid({ onPick, onWrite }: { onPick: (type: CustomBlockType) => void; onWrite?: () => void }) {

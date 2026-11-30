@@ -1,4 +1,5 @@
 import {
+  Newspaper,
   Award,
   BarChart3,
   Columns2,
@@ -47,4 +48,5 @@ export const BLOCK_ICONS: Record<SiteBlockType, LucideIcon> = {
   map: MapPin,
   spacer: SeparatorHorizontal,
   form: ClipboardList,
+  posts: Newspaper,
 };

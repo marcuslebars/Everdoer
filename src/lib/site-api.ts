@@ -1,4 +1,5 @@
 /** Settings → Your website: the company's generated page (docs/done-for-you.md → "Generated sites"). */
+import type { SiteBlog, SitePost } from "@/lib/site-posts";
 import type { SiteBlock, SiteCustomPage, SiteEditsDraft, SiteMenuItem } from "@/lib/site-blocks";
 import type { SiteDesign } from "@/lib/site-design";
 import type { AiBlockType, AiFieldKind, AiTextAction } from "@/lib/site-ai";
@@ -72,6 +73,9 @@ export interface SiteView {
     defaultHeroPhoto: string | null;
     /** The business has a phone number (the floating Call and Text buttons need one). */
     hasPhone?: boolean;
+    /** The owner's posts and the list page's title (docs/site-builder.md → "Posts"). */
+    posts?: SitePost[];
+    blog?: SiteBlog | null;
     /** The home page's title and description in Google as we'd write them. */
     seoDefaults: { title: string; description: string };
     /** When the builder's earlier saves were made, newest first. */
@@ -154,6 +158,8 @@ export interface SiteEditInput {
   parts?: SiteParts | null;
   theme?: SiteThemeChoice;
   color?: string | null;
+  posts?: SitePost[];
+  blog?: SiteBlog | null;
 }
 
 export type SiteAction = "generate" | "regenerate" | "publish" | "unpublish" | "stock-next";
@@ -362,12 +368,24 @@ export interface BuilderDraft {
   design: SiteDesign | null;
   /** The hero (and later header and footer). */
   parts: SiteParts | null;
+  /** The owner's posts and the list page's title. */
+  posts: SitePost[];
+  blog: SiteBlog | null;
 }
 
 /** The home page (or one of the owner's pages) drawn from the unsaved draft, for the live preview. */
-export async function fetchBuilderPreview(orgId: string, companyId: string, draft: BuilderDraft, page: string | null = null): Promise<string> {
-  const data = await apiFetch<{ html: string }>(`${path(orgId, companyId)}/preview`, { method: "POST", body: JSON.stringify({ ...draft, page }) });
+export async function fetchBuilderPreview(orgId: string, companyId: string, draft: BuilderDraft, page: string | null = null, posts: { post?: string | null; list?: boolean } = {}): Promise<string> {
+  // The posts only travel when this draw shows them (a post, the list, or a "Latest posts" block).
+  const showsPosts = Boolean(posts.post || posts.list) || draft.blocks.some((b) => b.type === "posts") || draft.customPages.some((p) => p.blocks.some((b) => b.type === "posts"));
+  const { posts: list, blog, ...rest } = draft;
+  const body = { ...rest, page, ...(showsPosts ? { posts: list, blog, post: posts.post ?? null, postsList: Boolean(posts.list) } : {}) };
+  const data = await apiFetch<{ html: string }>(`${path(orgId, companyId)}/preview`, { method: "POST", body: JSON.stringify(body) });
   return data.html;
+}
+
+/** AI writing help: draft a post (title, summary and text) from a topic. */
+export async function aiWritePost(orgId: string, companyId: string, prompt: string): Promise<{ title: string; excerpt: string; body: string }> {
+  return apiFetch<{ title: string; excerpt: string; body: string }>(`${path(orgId, companyId)}/ai`, { method: "POST", body: JSON.stringify({ mode: "post", prompt }) });
 }
 
 /** AI writing help: rewrite (or write) one field's text. */

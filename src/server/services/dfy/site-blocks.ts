@@ -429,6 +429,10 @@ export function parseCustomBlock(raw: unknown, id: string): CustomSiteBlock | nu
     }
     case "spacer":
       return { ...base, type: "spacer", height: clampInt(r.height, 8, L.spacerMax, 48), line: r.line === true };
+    case "posts": {
+      const count = typeof r.count === "number" && Number.isFinite(r.count) ? Math.min(12, Math.max(1, Math.round(r.count))) : 3;
+      return { ...base, type: "posts", heading, count, showDates: r.showDates !== false, showAll: r.showAll !== false };
+    }
     case "form": {
       const seen = new Set<string>();
       const fields = list(r.fields, L.formFields, (it) => {
@@ -631,6 +635,7 @@ export function parseSiteMenu(raw: unknown, pages: SiteCustomPage[]): SiteMenuIt
     let id = typeof r.id === "string" && MENU_ID_RE.test(r.id) && !ids.has(r.id) ? r.id : null;
     while (!id || ids.has(id)) id = `m-item-${(n += 1)}`;
     if (r.kind === "home") out.push({ id, label, kind: "home" });
+    else if (r.kind === "posts") out.push({ id, label, kind: "posts" });
     else if (r.kind === "page" && typeof r.pageId === "string" && pageIds.has(r.pageId)) out.push({ id, label, kind: "page", pageId: r.pageId });
     else if (r.kind === "link") {
       const href = cleanBlockHref(r.href);

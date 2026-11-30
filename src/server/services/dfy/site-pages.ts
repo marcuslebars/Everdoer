@@ -1,4 +1,5 @@
 import { pageSlug, type SiteCustomPage } from "@/lib/site-blocks";
+import { DEFAULT_BLOG, livePosts, type SitePost } from "@/lib/site-posts";
 
 import { defaultSitePagesSettings, MAX_AREA_PAGES, tradeProfile, uniqueTowns, type SiteContent, type SitePagesSettings, type SiteService } from "./site-content";
 
@@ -19,7 +20,7 @@ export { MAX_AREA_PAGES };
 export const MAX_SERVICE_PAGES = 20;
 
 /** Paths a page may never take (they're other routes on the same host). */
-const RESERVED = new Set(["jobs", "plans", "sitemap-xml", "sitemap", "robots", "robots-txt", "s", "api", "embed", "_next", "_domain", "favicon-ico", "form-frame"]);
+const RESERVED = new Set(["jobs", "plans", "sitemap-xml", "sitemap", "robots", "robots-txt", "s", "api", "embed", "_next", "_domain", "favicon-ico", "form-frame", "posts"]);
 
 /** Words that mean "a region", not a town we can name a page after. */
 const NOT_A_TOWN = /\b(area|areas|region|regions|surrounding|surroundings|nearby|county|counties|district|km|kms|kilometres?|miles?|within|all|ontario|canada|province|gta|and more|etc)\b/i;
@@ -66,7 +67,34 @@ export interface SiteCustomPageEntry {
   page: SiteCustomPage;
 }
 
-export type SitePage = SiteServicePage | SiteAreaPage | SiteCustomPageEntry;
+/** The posts list (/posts), there once a post is published. */
+export interface SitePostsPage {
+  kind: "posts";
+  path: "posts";
+  label: string;
+}
+
+/** One post (/posts/<slug>). */
+export interface SitePostPage {
+  kind: "post";
+  path: string;
+  label: string;
+  post: SitePost;
+}
+
+export type SitePage = SiteServicePage | SiteAreaPage | SiteCustomPageEntry | SitePostsPage | SitePostPage;
+
+/**
+ * The posts pages (docs/site-builder.md → "Posts"): the list and one page per published post,
+ * newest first; none until something is published. `drafts` adds the unpublished ones (the
+ * owner's preview).
+ */
+export function postPages(content: SiteContent, drafts = false): Array<SitePostsPage | SitePostPage> {
+  const posts = drafts ? [...livePosts(content.settings.posts), ...(content.settings.posts ?? []).filter((p) => p.draft)] : livePosts(content.settings.posts);
+  if (!posts.length) return [];
+  const label = (content.settings.blog ?? DEFAULT_BLOG).title;
+  return [{ kind: "posts", path: "posts", label }, ...posts.map((post) => ({ kind: "post" as const, path: `posts/${post.slug}`, label: post.title.replace(/==/g, ""), post }))];
+}
 
 /** The towns the area pages are built for (the owner's list, else the service area's). */
 function pagesSettings(content: SiteContent): SitePagesSettings {
@@ -149,8 +177,9 @@ export function customPagePaths(content: SiteContent): Map<string, string | null
   return new Map((content.settings.customPages ?? []).map((p) => [p.id, live.get(p.id) ?? null]));
 }
 
-export function findSitePage(content: SiteContent, path: string): SitePage | null {
+export function findSitePage(content: SiteContent, path: string, options: { drafts?: boolean } = {}): SitePage | null {
   const p = (path ?? "").trim().toLowerCase().replace(/\/+$/, "");
+  if (p === "posts" || /^posts\/[a-z0-9-]{1,64}$/.test(p)) return postPages(content, options.drafts).find((page) => page.path === p) ?? null;
   if (!/^[a-z0-9-]{1,64}$/.test(p)) return null;
   return sitePages(content).find((page) => page.path === p) ?? null;
 }
@@ -166,10 +195,12 @@ export function siteSitemapXml(content: SiteContent, homeUrl: string, lastmod: s
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const day = lastmod && /^\d{4}-\d{2}-\d{2}/.test(lastmod) ? lastmod.slice(0, 10) : null;
   // Pages the owner keeps out of Google aren't listed either.
-  const urls = [homeUrl, ...sitePages(content).filter((p) => !(p.kind === "custom" && p.page.noindex)).map((p) => sitePageUrl(homeUrl, p.path))];
+  const urls: Array<[string, string | null]> = [homeUrl, ...sitePages(content).filter((p) => !(p.kind === "custom" && p.page.noindex)).map((p) => sitePageUrl(homeUrl, p.path))].map((u) => [u, day]);
+  // Posts: the list, then each post with its own date.
+  for (const p of postPages(content)) urls.push([sitePageUrl(homeUrl, p.path), p.kind === "post" ? p.post.date : day]);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((u) => `  <url><loc>${esc(u)}</loc>${day ? `<lastmod>${day}</lastmod>` : ""}</url>`).join("\n")}
+${urls.map(([u, d]) => `  <url><loc>${esc(u)}</loc>${d ? `<lastmod>${d}</lastmod>` : ""}</url>`).join("\n")}
 </urlset>
 `;
 }

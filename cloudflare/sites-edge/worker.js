@@ -35,9 +35,13 @@ export default {
         headers: { "content-type": "text/plain", "cache-control": "public, max-age=3600" },
       });
     }
-    // The home page, its service and town pages (one path segment), and its sitemap. Anything
-    // else (an old site's deep links, /login…) goes to the home page; the app is never served here.
-    const page = url.pathname === "/" ? "" : (url.pathname.match(/^\/([a-z0-9-]{1,64}|sitemap\.xml)\/?$/) || [])[1];
+    // The home page, its service, town and owner pages (one path segment), its sitemap, and its
+    // posts (/posts/<post> and /posts/feed.xml). Anything else (an old site's deep links,
+    // /login…) goes to the home page; the app is never served here.
+    const page =
+      url.pathname === "/"
+        ? ""
+        : (url.pathname.match(/^\/([a-z0-9-]{1,64}|sitemap\.xml|posts\/(?:[a-z0-9-]{1,64}|feed\.xml))\/?$/) || [])[1];
     if (page === undefined) {
       return Response.redirect(`https://${host}/${url.search}`, 301);
     }
@@ -63,7 +67,7 @@ export default {
     // app's "private, no-cache" for the zone's 4-hour browser cache.)
     const res = await fetch(upstream, { method: request.method, headers, redirect: "manual", cache: "no-store" });
     // A path the site doesn't have (often an old site's page): send it home, as before.
-    if (page && page !== "sitemap.xml" && res.status === 404) {
+    if (page && page !== "sitemap.xml" && page !== "posts/feed.xml" && res.status === 404) {
       return Response.redirect(`https://${host}/${url.search}`, 301);
     }
     const out = new Response(res.body, res);

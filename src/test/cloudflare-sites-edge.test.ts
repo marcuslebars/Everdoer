@@ -69,6 +69,25 @@ describe("sites-edge Worker", () => {
     expect((await w.fetch(new Request("https://www.acme.ca/", { method: "POST" }), env)).status).toBe(405);
   });
 
+  it("posts (/posts/<post>, /posts/feed.xml) go to the app; a missing post goes home, a missing feed stays a 404", async () => {
+    const upstream = vi.fn(async (_url: URL | string, _init?: RequestInit) => new Response("<html>post</html>", { status: 200 }));
+    vi.stubGlobal("fetch", upstream);
+    expect((await w.fetch(new Request("https://www.acme.ca/posts/spring-checklist"), env)).status).toBe(200);
+    expect(String(upstream.mock.calls[0][0])).toBe("https://app.everdoer.com/s/_domain/posts/spring-checklist");
+    await w.fetch(new Request("https://www.acme.ca/posts"), env);
+    expect(String(upstream.mock.calls[1][0])).toBe("https://app.everdoer.com/s/_domain/posts");
+    await w.fetch(new Request("https://www.acme.ca/posts/feed.xml"), env);
+    expect(String(upstream.mock.calls[2][0])).toBe("https://app.everdoer.com/s/_domain/posts/feed.xml");
+    upstream.mockResolvedValueOnce(new Response("nope", { status: 404 }));
+    const gone = await w.fetch(new Request("https://www.acme.ca/posts/old-one"), env);
+    expect(gone.status).toBe(301);
+    upstream.mockResolvedValueOnce(new Response("nope", { status: 404 }));
+    expect((await w.fetch(new Request("https://www.acme.ca/posts/feed.xml"), env)).status).toBe(404);
+    // Deeper than one post: never reaches the app.
+    expect((await w.fetch(new Request("https://www.acme.ca/posts/a/b"), env)).status).toBe(301);
+    expect(upstream).toHaveBeenCalledTimes(5);
+  });
+
   it("certificate validation paths reach Cloudflare untouched (issue and every renewal)", async () => {
     const passthrough = vi.fn(async () => new Response("token"));
     vi.stubGlobal("fetch", passthrough);
