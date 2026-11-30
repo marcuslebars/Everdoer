@@ -18,6 +18,8 @@ import { AddBlockMenu } from "@/components/website/builder/AddBlockMenu";
 import { BlockInspector } from "@/components/website/builder/BlockInspector";
 import { BlockList } from "@/components/website/builder/BlockList";
 import { BuilderPreview, type PreviewDevice } from "@/components/website/builder/BuilderPreview";
+import { BuilderAiContext, type BuilderAi } from "@/components/website/builder/ai-context";
+import { AiBlockDialog } from "@/components/website/builder/AiBlockDialog";
 import { HeroPanel } from "@/components/website/builder/HeroPanel";
 import { ShortcutsDialog, VersionsDialog } from "@/components/website/builder/HistoryDialogs";
 import { MenuPanel, PageSettingsPanel } from "@/components/website/builder/PagePanels";
@@ -27,7 +29,7 @@ import { StylePanel } from "@/components/website/builder/StylePanel";
 import { useCompanies } from "@/lib/api-hooks";
 import { useOrg } from "@/lib/org-context";
 import { useSettingsCompany } from "@/lib/settings-company";
-import { fetchBuilderPreview, uploadBlockImage, useSaveSiteEdits, useSite, type BuilderDraft, type SiteView } from "@/lib/site-api";
+import { aiWriteBlock, aiWriteText, fetchBuilderPreview, uploadBlockImage, useSaveSiteEdits, useSite, type BuilderDraft, type SiteView } from "@/lib/site-api";
 import { SITE_BLOCK_LIMITS, type BlockLayout, type CustomBlockType, type CustomSiteBlock, type SiteBlock, type SiteCustomPage } from "@/lib/site-blocks";
 import {
   applyTextEdit,
@@ -128,6 +130,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [aiBlockOpen, setAiBlockOpen] = useState(false);
   /** Unsaved changes this browser kept from last time (offered once, on load). */
   const [backupOffer, setBackupOffer] = useState<{ at: number; draft: BuilderDraft } | null>(null);
   const [hasClip, setHasClip] = useState(() => {
@@ -457,6 +460,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   onSaveRef.current = onSave;
 
   const uploadImage = useCallback((file: File) => uploadBlockImage(orgId, companyId, file), [orgId, companyId]);
+  const ai = useMemo<BuilderAi>(() => ({ writeText: (req) => aiWriteText(orgId, companyId, req) }), [orgId, companyId]);
   const onSelect = useCallback(
     (id: string | null) =>
       setPanel(id === PART_IDS.hero ? { kind: "hero" } : id === PART_IDS.header ? { kind: "header" } : id === PART_IDS.footer ? { kind: "footer" } : id ? { kind: "block", id } : null),
@@ -634,8 +638,20 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
     </button>
   ) : null;
 
+  // Panels get the AI writing help (the "AI" buttons beside text fields).
+  if (inspector) inspector = <BuilderAiContext.Provider value={ai}>{inspector}</BuilderAiContext.Provider>;
+
+  const addWritten = (type: CustomBlockType, fields: Record<string, unknown>) => {
+    const base = createBlock(type, blocks.map((b) => b.id));
+    const block = { ...base, ...fields, id: base.id } as SiteBlock;
+    changeBlocks(insertBlock(blocks, block, selectedId));
+    setPanel({ kind: "block", id: block.id });
+    toast.success("Drafted. Read it over and change anything before you save.");
+  };
+
   const dialogs = (
     <>
+      <AiBlockDialog open={aiBlockOpen} onOpenChange={setAiBlockOpen} write={(type, prompt) => aiWriteBlock(orgId, companyId, { type, prompt })} onWritten={addWritten} />
       <VersionsDialog open={versionsOpen} onOpenChange={setVersionsOpen} orgId={orgId} companyId={companyId} savedAts={site.versions ?? []} onLoad={loadVersion} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <AlertDialog open={confirmSave !== null} onOpenChange={(open) => !open && setConfirmSave(null)}>
@@ -810,7 +826,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
         {phoneView === "blocks" ? (
           <div className="flex-none border-t border-border bg-background px-3 pt-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
-            <AddBlockMenu sheet onAdd={add} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
+            <AddBlockMenu sheet onAdd={add} onWrite={() => setAiBlockOpen(true)} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
             {pasteButton}
           </div>
         ) : null}
@@ -938,7 +954,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
             </div>
           </div>
           <div className="border-t border-border p-3">
-            <AddBlockMenu onAdd={add} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
+            <AddBlockMenu onAdd={add} onWrite={() => setAiBlockOpen(true)} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
             {pasteButton}
           </div>
         </aside>

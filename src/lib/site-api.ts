@@ -1,6 +1,7 @@
 /** Settings → Your website: the company's generated page (docs/done-for-you.md → "Generated sites"). */
 import type { SiteBlock, SiteCustomPage, SiteEditsDraft, SiteMenuItem } from "@/lib/site-blocks";
 import type { SiteDesign } from "@/lib/site-design";
+import type { AiBlockType, AiFieldKind, AiTextAction } from "@/lib/site-ai";
 import type { SiteParts } from "@/lib/site-parts";
 import type { SiteStyle, SiteThemeChoice, SiteThemeId } from "@/lib/site-style";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -365,6 +366,18 @@ export interface BuilderDraft {
 export async function fetchBuilderPreview(orgId: string, companyId: string, draft: BuilderDraft, page: string | null = null): Promise<string> {
   const data = await apiFetch<{ html: string }>(`${path(orgId, companyId)}/preview`, { method: "POST", body: JSON.stringify({ ...draft, page }) });
   return data.html;
+}
+
+/** AI writing help: rewrite (or write) one field's text. */
+export async function aiWriteText(orgId: string, companyId: string, body: { action: AiTextAction; kind: AiFieldKind; text: string; prompt?: string }): Promise<string> {
+  const data = await apiFetch<{ text: string }>(`${path(orgId, companyId)}/ai`, { method: "POST", body: JSON.stringify({ mode: "text", ...body }) });
+  return data.text;
+}
+
+/** AI writing help: draft a block's words from a sentence (no id yet; the screen adds one). */
+export async function aiWriteBlock(orgId: string, companyId: string, body: { type: AiBlockType; prompt: string }): Promise<Record<string, unknown>> {
+  const data = await apiFetch<{ block: Record<string, unknown> }>(`${path(orgId, companyId)}/ai`, { method: "POST", body: JSON.stringify({ mode: "block", ...body }) });
+  return data.block;
 }
 
 /** The builder's earlier saves, newest first, each as a draft to load into the editor. */

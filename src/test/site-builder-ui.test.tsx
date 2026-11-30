@@ -26,6 +26,8 @@ import {
 const save = vi.fn();
 const preview = vi.fn();
 const upload = vi.fn();
+const aiText = vi.fn();
+const aiBlock = vi.fn();
 let siteView: SiteView;
 
 vi.mock("@/components/ui/sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
@@ -36,6 +38,8 @@ vi.mock("@/lib/site-api", () => ({
   useSaveSiteEdits: () => ({ mutateAsync: save, isPending: false }),
   fetchBuilderPreview: (...args: unknown[]) => preview(...args),
   uploadBlockImage: (...args: unknown[]) => upload(...args),
+  aiWriteText: (...args: unknown[]) => aiText(...args),
+  aiWriteBlock: (...args: unknown[]) => aiBlock(...args),
 }));
 
 import SiteBuilderPage from "@/screens/SiteBuilderPage";
@@ -547,5 +551,27 @@ describe("editing comfort", () => {
     await waitFor(() => expect(screen.queryByText("Note")).not.toBeInTheDocument());
     fireEvent.keyDown(window, { key: "z", ctrlKey: true });
     expect(await screen.findByText("Note")).toBeInTheDocument();
+  });
+});
+
+describe("AI writing help", () => {
+  it("rewrites a block's heading from the panel, and drafts a whole block from a sentence", async () => {
+    siteView = view([...sections, { id: "b-note01", type: "text", hidden: false, tone: "plain", heading: "Our team", body: "We plow." } as unknown as SiteBlock]);
+    aiText.mockReset().mockResolvedValue("Meet ==the crew==");
+    aiBlock.mockReset().mockResolvedValue({ type: "features", hidden: false, tone: "plain", heading: "Why choose us", items: [{ icon: "clock", title: "On time", text: "We show up." }] });
+    renderPage();
+    fireEvent.click(screen.getByText("Our team"));
+    fireEvent.click(screen.getAllByRole("button", { name: "Write with AI" })[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Shorter" }));
+    await waitFor(() => expect(aiText).toHaveBeenCalledWith("org-1", "co-1", { action: "shorter", kind: "heading", text: "Our team", prompt: undefined }));
+    expect(await screen.findByDisplayValue("Meet ==the crew==")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Add block/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Write a block with AI/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Features" }));
+    fireEvent.change(screen.getByPlaceholderText(/Why homeowners choose us/), { target: { value: "why us" } });
+    fireEvent.click(screen.getByRole("button", { name: /Write it/ }));
+    await waitFor(() => expect(aiBlock).toHaveBeenCalledWith("org-1", "co-1", { type: "features", prompt: "why us" }));
+    expect(await screen.findByDisplayValue("Why choose us")).toBeInTheDocument();
   });
 });

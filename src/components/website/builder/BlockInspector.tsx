@@ -18,7 +18,10 @@ import {
   type SocialNetwork,
 } from "@/lib/site-blocks";
 import { FEATURE_ICON_LABELS, FEATURE_ICONS, featureIconSvg } from "@/lib/site-feature-icons";
+import type { AiFieldKind } from "@/lib/site-ai";
 import { cn } from "@/lib/utils";
+
+import { AiAssist } from "./AiAssist";
 
 import { ArtEditor } from "./ArtEditor";
 import { DividerEditor } from "./DividerEditor";
@@ -80,11 +83,26 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
   );
 }
 
-function Text({ value, onChange, max, placeholder }: { value: string; onChange: (v: string) => void; max: number; placeholder?: string }) {
-  return <input className={inputCls} value={value ?? ""} maxLength={max} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+function Text({ value, onChange, max, placeholder, ai }: { value: string; onChange: (v: string) => void; max: number; placeholder?: string; ai?: AiFieldKind }) {
+  const input = <input className={inputCls} value={value ?? ""} maxLength={max} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />;
+  if (!ai) return input;
+  return (
+    <span className="flex items-center gap-1">
+      {input}
+      <AiAssist value={value ?? ""} kind={ai} onResult={(t) => onChange(t.slice(0, max))} />
+    </span>
+  );
 }
 
-function Area({ value, onChange, max, rows = 5, placeholder, mono }: { value: string; onChange: (v: string) => void; max: number; rows?: number; placeholder?: string; mono?: boolean }) {
+function Area({ value, onChange, max, rows = 5, placeholder, mono, ai }: { value: string; onChange: (v: string) => void; max: number; rows?: number; placeholder?: string; mono?: boolean; ai?: AiFieldKind }) {
+  if (ai) {
+    return (
+      <span className="relative block">
+        <Area value={value} onChange={onChange} max={max} rows={rows} placeholder={placeholder} mono={mono} />
+        <AiAssist value={value ?? ""} kind={ai} onResult={(t) => onChange(t.slice(0, max))} className="absolute right-1 top-1 bg-background/90" />
+      </span>
+    );
+  }
   return (
     <textarea
       className={cn(inputCls, "resize-y", mono && "font-mono text-xs")}
@@ -225,10 +243,10 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <Field label="Text" hint="Leave a blank line between paragraphs.">
-            <Area value={block.body} max={L.text} rows={8} onChange={type("body")} />
+            <Area value={block.body} max={L.text} rows={8} onChange={type("body")} ai="paragraph" />
           </Field>
         </>
       );
@@ -237,10 +255,10 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <Field label="Text">
-            <Area value={block.body} max={L.text} rows={6} onChange={type("body")} />
+            <Area value={block.body} max={L.text} rows={6} onChange={type("body")} ai="paragraph" />
           </Field>
           <div>
             <span className={labelCls}>Image</span>
@@ -267,7 +285,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <div className="space-y-2">
             <span className={labelCls}>
@@ -297,7 +315,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
             <Text value={url} max={500} placeholder="https://youtu.be/…" onChange={(v) => onChange({ url: v, provider: undefined, videoId: undefined }, true)} />
           </Field>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <Field label="Caption">
             <Text value={block.caption} max={L.short} onChange={type("caption")} />
@@ -310,10 +328,10 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <Field label="Text">
-            <Area value={block.text} max={L.short * 2} rows={3} onChange={type("text")} />
+            <Area value={block.text} max={L.short * 2} rows={3} onChange={type("text")} ai="paragraph" />
           </Field>
           <LinkEditor link={block.button} onChange={set("button")} />
         </>
@@ -323,7 +341,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <p className={hintCls}>Use your customers' real words, with their permission.</p>
           {block.items.map((t, i) => (
@@ -350,7 +368,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading (optional)">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           {block.items.map((btn, i) => (
             <div key={i} className="space-y-1.5">
@@ -379,10 +397,10 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <Field label="Text (optional)">
-            <Area value={block.text} max={L.short * 2} rows={3} onChange={type("text")} />
+            <Area value={block.text} max={L.short * 2} rows={3} onChange={type("text")} ai="paragraph" />
           </Field>
           <div className="space-y-2">
             {(
@@ -435,7 +453,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           {(["before", "after"] as const).map((side) => (
             <div key={side}>
@@ -458,7 +476,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading (optional)">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           {block.items.map((it, i) => (
             <div key={i} className="flex gap-1.5">
@@ -485,7 +503,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <Field label="Line under the heading (optional)">
             <Text value={block.text} max={L.short} onChange={type("text")} />
@@ -526,7 +544,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           {block.items.map((it, i) => {
             const setPerson = (patch: Partial<typeof it>, typing = true) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, ...patch } : x)) }, typing);
@@ -560,7 +578,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           {block.items.map((it, i) => {
             const setItem = (patch: Partial<typeof it>, typing = true) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, ...patch } : x)) }, typing);
@@ -581,7 +599,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
                   ))}
                 </div>
                 <input className={inputCls} value={it.title} maxLength={60} placeholder="Fully insured" onChange={(e) => setItem({ title: e.target.value })} />
-                <Area value={it.text} max={240} rows={2} placeholder="A short line" onChange={(v) => setItem({ text: v })} />
+                <Area value={it.text} max={240} rows={2} placeholder="A short line" ai="line" onChange={(v) => setItem({ text: v })} />
                 <button type="button" className={smallBtn} onClick={() => onChange({ items: block.items.filter((_, j) => j !== i) })}>
                   <X className="h-3 w-3" /> Remove
                 </button>
@@ -600,7 +618,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading (optional)">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <div className="space-y-2">
             <span className={labelCls}>
@@ -630,7 +648,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading (optional)">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <Field label="Address or place" hint="Anything Google Maps understands: a street address, a town, a business name.">
             <Text value={block.address} max={160} placeholder="123 Main St, Barrie, ON" onChange={type("address")} />
@@ -666,7 +684,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading (optional)">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <span className={labelCls}>Words that scroll</span>
           {block.items.map((it, i) => (
@@ -719,12 +737,12 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           {block.items.map((it, i) => (
             <div key={i} className="space-y-1.5 rounded-md border border-border p-2">
               <input className={inputCls} value={it.title} maxLength={L.accordionTitle} placeholder="Title" onChange={(e) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)) }, true)} />
-              <Area value={it.body} max={L.accordionBody} rows={3} placeholder="What opens underneath" onChange={(v) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, body: v } : x)) }, true)} />
+              <Area value={it.body} max={L.accordionBody} rows={3} placeholder="What opens underneath" ai="answer" onChange={(v) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, body: v } : x)) }, true)} />
               <button type="button" className={smallBtn} onClick={() => onChange({ items: block.items.filter((_, j) => j !== i) })}>
                 <X className="h-3 w-3" /> Remove
               </button>
@@ -747,7 +765,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       body = (
         <>
           <Field label="Heading (optional)">
-            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
           </Field>
           <Field label="Code" hint="HTML from a booking tool, form, calendar or widget. It runs in a sealed box, so it can't change the rest of your page.">
             <Area value={block.html} max={L.embedHtml} rows={10} mono placeholder="<iframe src=…></iframe>" onChange={type("html")} />
