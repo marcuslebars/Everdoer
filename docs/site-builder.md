@@ -610,6 +610,44 @@ cleaned by `parsePosts`). The posts list page's title and intro are in `settings
 - **In the builder**: the **Posts** row opens the list of posts, and the preview shows the list
   page or the post being written.
 
+### Redirects and page not found
+
+`settings.redirects` (`SiteRedirect`, `src/lib/site-redirects.ts`) and `settings.notFound` are set
+from the **Redirects** row.
+
+- **Redirects**: up to 150 old addresses, each sent to a page of this site (home, any page, the
+  posts list or a post) or an http(s) address with a **301**.
+  - Old addresses are normalised the way requests are matched (`normalizeRedirectPath`):
+    - just the path of a pasted whole address;
+    - decoded, lowercase, single slashes, no trailing slash, no query or `#`;
+    - `..` refused.
+  - The first redirect for an address wins, and one to itself is dropped. A page the site has
+    always wins over a redirect (the panel says so).
+  - **Paste a list** takes "old new" lines (space, tab, comma or `->`) and leaves the lines that
+    didn't work in the box.
+- **Page not found** (`SiteNotFound`, optional):
+  - What it shows: the owner's heading and line, Call and Get a quote buttons, and links to home,
+    their pages, the service pages and the posts (`renderSiteNotFoundPage`).
+  - It's served with a 404 and noindex. While the panel is open with it on, the builder's preview
+    shows it.
+  - **Off** (the default), nothing changes: on a business's own domain a missing address still
+    goes home, and on the pages host it's the neutral 404.
+- **How a missing address is answered** (`serveSite` → `loadSiteMiss`, only after the page lookup
+  fails, so ordinary pages cost nothing extra):
+  - a matching redirect → 301 to its absolute address under the site's public address (the own
+    domain when it's live);
+  - else the not-found page, if on → 404, marked `x-everdoer-not-found-page`;
+  - else the neutral 404.
+- **Getting the address to the app**:
+  - One-segment addresses use the page route.
+  - Deeper ones go to `/s/<slug>/path.lookup?p=` (the dot means no page can take it). On the
+    pages host, `pagesRewritePath` sends them there.
+  - On a business's own domain, the sites-edge Worker forwards them there too. Obvious probes
+    (`.php`, `wp-`, `.env`, `.git`…) still go straight home without asking. The Worker passes
+    redirects through, and a 404 that isn't the marked page still goes home, as before.
+  - **The Worker must be redeployed** (`npm run job:cloudflare-sites-setup`) for this on own
+    domains.
+
 ### Editing comfort
 
 - **Keyboard shortcuts** (the keyboard button lists them, or press ?): ⌘/Ctrl+S save, ⌘Z / ⇧⌘Z

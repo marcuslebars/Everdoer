@@ -54,6 +54,7 @@ import {
 } from "./site-render-blocks";
 import type { CustomSiteBlock } from "./site-blocks";
 import { DEFAULT_BLOG, formatPostDate } from "@/lib/site-posts";
+import { DEFAULT_NOT_FOUND } from "@/lib/site-redirects";
 import { postPlainText, readingMinutes, renderPostBody } from "./site-posts";
 import { customPagePaths, postPages, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SitePostPage, type SitePostsPage, type SiteServicePage } from "./site-pages";
 
@@ -1496,6 +1497,43 @@ function renderPost(content: SiteContent, opts: SiteRenderOptions, entry: SitePo
     feed: sitePageUrl(opts.url, "posts/feed.xml"),
   };
   return documentHtml(content, opts, theme, look, meta, [hero, article, moreHtml, quoteForm(content, opts)], { home: false, path: entry.path });
+}
+
+/**
+ * The owner's page-not-found page (docs/site-builder.md → "Redirects and page not found"): their
+ * heading and line, Call and Get a quote buttons, and links to the home page, their own pages,
+ * the service pages and the posts. Served with a 404 status and never indexed.
+ */
+export function renderSiteNotFoundPage(content: SiteContent, opts: SiteRenderOptions): string {
+  const f = content.facts;
+  const theme = siteTheme(f, content.settings.color, content.settings.design?.accent ?? null);
+  const look = resolveSiteTheme(content.settings.theme, f.tradeId);
+  const nf = content.settings.notFound ?? DEFAULT_NOT_FOUND;
+  const tel = telHref(f.phoneE164);
+  const home = pageHref(opts, null);
+  const buttons = [
+    tel ? `<a class="btn btn-accent btn-big" href="${esc(tel)}">${ICON.phone}<span>Call <span class="phone-num">${esc(f.phoneDisplay)}</span></span></a>` : "",
+    opts.formKey ? `<a class="btn ${tel ? "btn-ghost" : "btn-accent"} btn-big" href="${esc(home)}#quote">Get a quote</a>` : "",
+  ].join("");
+  const heroClass = look === "classic" ? "classic" : look === "clean" ? "clean" : theme.variant;
+  const hero = `<header class="hero ${heroClass} page-hero">
+  <div class="wrap">
+    <div class="hero-text">
+      <h1>${rich(nf.heading)}</h1>
+      ${nf.text ? `<p class="sub">${esc(nf.text)}</p>` : ""}
+      ${buttons ? `<div class="ctas">${buttons}</div>` : ""}
+    </div>
+  </div>
+</header>`;
+  const pages = sitePages(content);
+  const items = [
+    { href: home, label: "Home page" },
+    ...pages.filter((p) => p.kind === "custom").map((p) => ({ href: pageHref(opts, p.path), label: p.label })),
+    ...pages.filter((p) => p.kind === "service").slice(0, 8).map((p) => ({ href: pageHref(opts, p.path), label: p.label })),
+    ...(postPages(content).length ? [{ href: pageHref(opts, "posts"), label: plainText((content.settings.blog ?? DEFAULT_BLOG).title) }] : []),
+  ];
+  const meta: PageMeta = { title: `${plainText(nf.heading)} | ${f.name}`.slice(0, 120), description: nf.text || f.name, url: "", jsonLd: [], noindex: true };
+  return documentHtml(content, opts, theme, look, meta, [hero, linkList("nf-links", "Try one of these", items)], { home: false, path: "" });
 }
 
 /**

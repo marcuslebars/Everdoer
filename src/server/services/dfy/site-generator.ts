@@ -57,6 +57,7 @@ import {
 } from "./site-content";
 import { parseSiteParts } from "./site-parts";
 import { parseBlog, parsePosts } from "./site-posts";
+import { parseNotFound, parseRedirects } from "./site-redirects";
 import type { SitePost } from "@/lib/site-posts";
 import { applySectionsToBlocks, blocksToSections, parseCustomPages, parseSiteBlocks, parseSiteMenu } from "./site-blocks";
 import { findStockPhoto, stockQuery } from "./site-stock";
@@ -369,6 +370,10 @@ export interface SiteEditInput extends Omit<SiteEdits, "serviceBlurbs"> {
   posts?: unknown[];
   /** The posts list page's title and intro (untrusted; parseBlog). Null = ours. */
   blog?: Record<string, unknown> | null;
+  /** Old addresses sent on (untrusted; parseRedirects), replacing the stored ones. */
+  redirects?: unknown[];
+  /** The page-not-found page (untrusted; parseNotFound). Null = none of our own. */
+  notFound?: Record<string, unknown> | null;
 }
 
 /** The builder's edits: parsed, and service lines only for services the page still has. */
@@ -451,6 +456,8 @@ export async function updateSiteEdits(admin: AdminClient, companyId: string, inp
     ...(input.parts !== undefined ? { parts: parseSiteParts(input.parts ?? undefined) } : {}),
     ...(input.posts !== undefined ? postsSettings(parsePosts(input.posts, now.toISOString().slice(0, 10))) : {}),
     ...(input.blog !== undefined ? { blog: parseBlog(input.blog) } : {}),
+    ...(input.redirects !== undefined ? { redirects: (() => { const r = parseRedirects(input.redirects); return r.length ? r : undefined; })() } : {}),
+    ...(input.notFound !== undefined ? { notFound: parseNotFound(input.notFound) } : {}),
     ...(input.stockPhoto !== undefined ? { stockPhoto: input.stockPhoto } : {}),
     ...(input.pages !== undefined ? { pages: parseSitePagesSettings({ ...content.settings.pages, ...input.pages }) } : {}),
   };

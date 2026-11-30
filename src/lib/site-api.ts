@@ -1,5 +1,6 @@
 /** Settings → Your website: the company's generated page (docs/done-for-you.md → "Generated sites"). */
 import type { SiteBlog, SitePost } from "@/lib/site-posts";
+import type { SiteNotFound, SiteRedirect } from "@/lib/site-redirects";
 import type { SiteBlock, SiteCustomPage, SiteEditsDraft, SiteMenuItem } from "@/lib/site-blocks";
 import type { SiteDesign } from "@/lib/site-design";
 import type { AiBlockType, AiFieldKind, AiTextAction } from "@/lib/site-ai";
@@ -76,6 +77,10 @@ export interface SiteView {
     /** The owner's posts and the list page's title (docs/site-builder.md → "Posts"). */
     posts?: SitePost[];
     blog?: SiteBlog | null;
+    /** Old addresses sent on, the page-not-found page, and the pages a redirect can go to. */
+    redirects?: SiteRedirect[];
+    notFound?: SiteNotFound | null;
+    linkTargets?: Array<{ path: string; label: string }>;
     /** The home page's title and description in Google as we'd write them. */
     seoDefaults: { title: string; description: string };
     /** When the builder's earlier saves were made, newest first. */
@@ -160,6 +165,8 @@ export interface SiteEditInput {
   color?: string | null;
   posts?: SitePost[];
   blog?: SiteBlog | null;
+  redirects?: SiteRedirect[];
+  notFound?: SiteNotFound | null;
 }
 
 export type SiteAction = "generate" | "regenerate" | "publish" | "unpublish" | "stock-next";
@@ -371,14 +378,23 @@ export interface BuilderDraft {
   /** The owner's posts and the list page's title. */
   posts: SitePost[];
   blog: SiteBlog | null;
+  /** Old addresses sent on, and the page-not-found page. */
+  redirects: SiteRedirect[];
+  notFound: SiteNotFound | null;
 }
 
 /** The home page (or one of the owner's pages) drawn from the unsaved draft, for the live preview. */
-export async function fetchBuilderPreview(orgId: string, companyId: string, draft: BuilderDraft, page: string | null = null, posts: { post?: string | null; list?: boolean } = {}): Promise<string> {
+export async function fetchBuilderPreview(orgId: string, companyId: string, draft: BuilderDraft, page: string | null = null, posts: { post?: string | null; list?: boolean; notFound?: boolean } = {}): Promise<string> {
   // The posts only travel when this draw shows them (a post, the list, or a "Latest posts" block).
-  const showsPosts = Boolean(posts.post || posts.list) || draft.blocks.some((b) => b.type === "posts") || draft.customPages.some((p) => p.blocks.some((b) => b.type === "posts"));
-  const { posts: list, blog, ...rest } = draft;
-  const body = { ...rest, page, ...(showsPosts ? { posts: list, blog, post: posts.post ?? null, postsList: Boolean(posts.list) } : {}) };
+  const showsPosts = Boolean(posts.post || posts.list || posts.notFound) || draft.blocks.some((b) => b.type === "posts") || draft.customPages.some((p) => p.blocks.some((b) => b.type === "posts"));
+  // Redirects never affect a drawing; the not-found page's words only when it's the one shown.
+  const { posts: list, blog, redirects: _redirects, notFound, ...rest } = draft;
+  const body = {
+    ...rest,
+    page,
+    ...(showsPosts ? { posts: list, blog, post: posts.post ?? null, postsList: Boolean(posts.list) } : {}),
+    ...(posts.notFound ? { notFound: notFound ?? {}, showNotFound: true } : {}),
+  };
   const data = await apiFetch<{ html: string }>(`${path(orgId, companyId)}/preview`, { method: "POST", body: JSON.stringify(body) });
   return data.html;
 }

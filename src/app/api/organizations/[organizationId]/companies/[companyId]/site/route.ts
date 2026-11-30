@@ -80,6 +80,8 @@ const patchSchema = z
     parts: z.record(z.string(), z.unknown()).nullable().optional(),
     posts: z.array(z.record(z.string(), z.unknown())).max(40, "That's too many posts.").optional(),
     blog: z.record(z.string(), z.unknown()).nullable().optional(),
+    redirects: z.array(z.record(z.string(), z.unknown())).max(150, "That's too many redirects.").optional(),
+    notFound: z.record(z.string(), z.unknown()).nullable().optional(),
     menu: z.array(z.record(z.string(), z.unknown())).max(20, "That's too many menu links.").nullable().optional(),
     showPrices: z.boolean().optional(),
     mode: z.enum(SITE_MODES).optional(),

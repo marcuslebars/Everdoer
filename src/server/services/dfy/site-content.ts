@@ -8,6 +8,8 @@ import { toE164 } from "@/server/services/retell/payload";
 import { parseSiteParts } from "./site-parts";
 import { parseBlog, parsePosts } from "./site-posts";
 import type { SiteBlog, SitePost } from "@/lib/site-posts";
+import type { SiteNotFound, SiteRedirect } from "@/lib/site-redirects";
+import { parseNotFound, parseRedirects } from "./site-redirects";
 import { parseCustomPages, parseSiteBlocks, parseSiteMenu, sectionsToBlocks, type SiteBlock, type SiteCustomPage, type SiteMenuItem } from "./site-blocks";
 
 /**
@@ -264,6 +266,10 @@ export interface SiteSettings {
   posts?: SitePost[];
   /** The posts list page's title and intro; missing = ours. */
   blog?: SiteBlog;
+  /** Old addresses sent on with a 301 (src/lib/site-redirects.ts); missing = none. */
+  redirects?: SiteRedirect[];
+  /** The owner's page-not-found page; missing = as before (no page of our own). */
+  notFound?: SiteNotFound;
 }
 
 /** Settings for a new page: prices shown, and the look the owner picked before it existed. */
@@ -1155,7 +1161,7 @@ export function parseSiteContent(raw: unknown): SiteContent | null {
     copySource: c.copySource ?? "template",
     copyNotes: Array.isArray(c.copyNotes) ? c.copyNotes : [],
     edits: parseEdits(c.edits),
-    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks), ...pagesAndMenu(c.settings), ...designOf(c.settings), ...partsOf(c.settings), ...postsOf(c.settings) },
+    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks), ...pagesAndMenu(c.settings), ...designOf(c.settings), ...partsOf(c.settings), ...postsOf(c.settings), ...redirectsOf(c.settings) },
     stockPhoto: parseStockPhoto(c.stockPhoto),
     copyNote: typeof c.copyNote === "string" && c.copyNote.trim() ? c.copyNote.trim().slice(0, SITE_COPY_NOTE_MAX) : null,
     generatedAt: typeof c.generatedAt === "string" ? c.generatedAt : "",
@@ -1169,6 +1175,13 @@ function versionsOf(raw: unknown): Pick<SiteContent, "versions"> {
     .filter((v): v is SiteVersion => Boolean(v) && typeof v === "object" && typeof (v as SiteVersion).savedAt === "string" && Boolean((v as SiteVersion).draft) && typeof (v as SiteVersion).draft === "object")
     .slice(0, SITE_VERSIONS_MAX);
   return versions.length ? { versions } : {};
+}
+
+function redirectsOf(settings: unknown): Pick<SiteSettings, "redirects" | "notFound"> {
+  const r = (settings ?? {}) as { redirects?: unknown; notFound?: unknown };
+  const redirects = parseRedirects(r.redirects);
+  const notFound = parseNotFound(r.notFound);
+  return { ...(redirects.length ? { redirects } : {}), ...(notFound ? { notFound } : {}) };
 }
 
 function postsOf(settings: unknown): Pick<SiteSettings, "posts" | "blog"> {

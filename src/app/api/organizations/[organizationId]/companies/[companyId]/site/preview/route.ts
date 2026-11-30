@@ -12,7 +12,8 @@ import { parseSiteContent, parseSiteEdits, type SiteContent } from "@/server/ser
 import { findSitePage, postPages, sitePages } from "@/server/services/dfy/site-pages";
 import { parseBlog, parsePosts } from "@/server/services/dfy/site-posts";
 import { siteRuntime } from "@/server/services/dfy/site-public";
-import { renderSitePage, renderSiteSubpage } from "@/server/services/dfy/site-render";
+import { renderSiteNotFoundPage, renderSitePage, renderSiteSubpage } from "@/server/services/dfy/site-render";
+import { parseNotFound } from "@/server/services/dfy/site-redirects";
 import { createSupabaseAdminClient } from "@/server/supabase/admin";
 
 export const dynamic = "force-dynamic";
@@ -78,6 +79,9 @@ const draftSchema = z
     /** Draw a post (by id, drafts included) or the posts list instead. */
     post: z.string().max(40).nullable().optional(),
     postsList: z.boolean().optional(),
+    /** Draw the page-not-found page with this draft's words. */
+    notFound: z.record(z.string(), z.unknown()).nullable().optional(),
+    showNotFound: z.boolean().optional(),
   })
   .strict();
 
@@ -121,6 +125,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
           ...(body.parts !== undefined ? { parts: parseSiteParts(body.parts ?? undefined) } : {}),
           ...(body.posts !== undefined ? { posts: parsePosts(body.posts) } : {}),
           ...(body.blog !== undefined ? { blog: parseBlog(body.blog) } : {}),
+          ...(body.notFound !== undefined ? { notFound: parseNotFound(body.notFound) } : {}),
         },
       };
       const base = `/api/organizations/${encodeURIComponent(organizationId)}/companies/${encodeURIComponent(companyId)}/site/preview`;
@@ -133,7 +138,9 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         pageHref: (path: string | null) => (path ? `${base}?page=${encodeURIComponent(path)}` : base),
       };
       let html: string;
-      if (body.post || body.postsList) {
+      if (body.showNotFound) {
+        html = renderSiteNotFoundPage(draft, options);
+      } else if (body.post || body.postsList) {
         // Drafts preview too (the owner is writing them).
         const entry = postPages(draft, true).find((p) => (body.postsList ? p.kind === "posts" : p.kind === "post" && p.post.id === body.post));
         if (!entry) return NextResponse.json({ error: "That post isn't part of this site." }, { status: 404 });

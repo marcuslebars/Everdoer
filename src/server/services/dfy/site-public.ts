@@ -20,7 +20,8 @@ import { isValidSlug, parseSiteContent, siteBlocks, type SiteContent } from "./s
 import { findSitePage, sitePages, siteSitemapXml } from "./site-pages";
 import { postsFeedXml } from "./site-posts";
 import { livePosts } from "@/lib/site-posts";
-import { renderFormFrame, renderSitePage, renderSiteSubpage, type SiteRenderOptions } from "./site-render";
+import { renderFormFrame, renderSiteNotFoundPage, renderSitePage, renderSiteSubpage, type SiteRenderOptions } from "./site-render";
+import { findRedirect, redirectLocation } from "./site-redirects";
 import { siteUrl } from "./site-url";
 import { isPlacesConfigured } from "./places";
 import { appBaseUrlFor } from "@/server/services/platform-brand";
@@ -100,7 +101,7 @@ export async function siteRuntime(
 const SITE_COLUMNS = "id, organization_id, company_id, slug, status, content, updated_at, favicon_url, custom_domain, custom_domain_status";
 
 /** What to render for a site: the home page, one of its extra pages (posts too), its sitemap, its posts' RSS feed, or one form block's frame. */
-export type SiteRequest = { kind: "home" } | { kind: "page"; path: string } | { kind: "sitemap" } | { kind: "feed" } | { kind: "form"; blockId: string };
+export type SiteRequest = { kind: "home" } | { kind: "page"; path: string } | { kind: "sitemap" } | { kind: "feed" } | { kind: "form"; blockId: string } | { kind: "path"; path: string };
 
 /** A visible form block on the live site (the home page or a shown page of the owner's), else null. */
 export function findFormBlock(content: SiteContent, blockId: string): CustomSiteBlock | null {
@@ -124,6 +125,8 @@ async function renderSite(
   if (!site || site.status !== "published") return null;
   const content = parseSiteContent(site.content);
   if (!content) return null;
+  // Any other address (an old site's deep link): only ever a redirect or the not-found page (loadSiteMiss).
+  if (request.kind === "path") return null;
   // An unknown page is a 404 before any further reads.
   const page = request.kind === "page" ? findSitePage(content, request.path) : null;
   if (request.kind === "page" && !page) return null;
@@ -179,4 +182,38 @@ export async function loadPublishedSiteForDomain(
   const { data, error } = await admin.from("company_sites").select(SITE_COLUMNS).eq("custom_domain", h).eq("custom_domain_status", "active").maybeSingle();
   if (error) throw new Error(`site read failed: ${error.message}`);
   return renderSite(admin, data as PublicSiteRow | null, { onCustomDomain: true }, request);
+}
+
+/** What a missing address gets: a permanent redirect, the owner's page-not-found page, or nothing (as before). */
+export type SiteMiss = { location: string } | { html: string } | null;
+
+/**
+ * An address a published site doesn't have (docs/site-builder.md → "Redirects and page not found"):
+ * the owner's redirect for it (absolute, under the site's public address), else their
+ * page-not-found page if they've set one, else null (the caller does what it always did).
+ * `where` is the slug, or the business's own domain.
+ */
+export async function loadSiteMiss(where: { slug: string } | { domain: string | null }, path: string, admin: AdminClient = createSupabaseAdminClient()): Promise<SiteMiss> {
+  let query;
+  if ("slug" in where) {
+    const s = (where.slug ?? "").trim().toLowerCase();
+    if (!isValidSlug(s)) return null;
+    query = admin.from("company_sites").select(SITE_COLUMNS).eq("slug", s);
+  } else {
+    const h = (where.domain ?? "").trim().toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+    if (!h || h.length > 253) return null;
+    query = admin.from("company_sites").select(SITE_COLUMNS).eq("custom_domain", h).eq("custom_domain_status", "active");
+  }
+  const { data, error } = await query.maybeSingle();
+  if (error) throw new Error(`site read failed: ${error.message}`);
+  const site = data as PublicSiteRow | null;
+  if (!site || site.status !== "published") return null;
+  const content = parseSiteContent(site.content);
+  if (!content) return null;
+  const home = "domain" in where ? `https://${(where.domain ?? "").trim().toLowerCase()}/` : sitePublicUrl(site, content.facts.brand);
+  const redirect = findRedirect(content.settings.redirects, path);
+  if (redirect) return { location: redirectLocation(redirect, home) };
+  if (!content.settings.notFound) return null;
+  const runtime = await siteRuntime(admin, site, content, { onCustomDomain: "domain" in where });
+  return { html: renderSiteNotFoundPage(content, runtime) };
 }

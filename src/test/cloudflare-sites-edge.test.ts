@@ -58,10 +58,15 @@ describe("sites-edge Worker", () => {
     const login = await w.fetch(new Request("https://www.acme.ca/login"), env);
     expect(login.status).toBe(301);
     expect(login.headers.get("location")).toBe("https://www.acme.ca/");
-    // Deep links (an old site's) never reach the app.
+    // Deep links (an old site's) are looked up; with no redirect or page of the owner's, home.
     const deep = await w.fetch(new Request("https://www.acme.ca/services/old-page.html"), env);
     expect(deep.status).toBe(301);
-    expect(upstream).toHaveBeenCalledTimes(1);
+    expect(deep.headers.get("location")).toBe("https://www.acme.ca/");
+    expect(String((upstream.mock.calls[1] as unknown[])[0])).toBe("https://app.everdoer.com/s/_domain/path.lookup?p=%2Fservices%2Fold-page.html");
+    // Obvious probes never reach the app.
+    expect((await w.fetch(new Request("https://www.acme.ca/wp-login.php"), env)).status).toBe(301);
+    expect((await w.fetch(new Request("https://www.acme.ca/.env"), env)).status).toBe(301);
+    expect(upstream).toHaveBeenCalledTimes(2);
     const robots = await w.fetch(new Request("https://www.acme.ca/robots.txt"), env);
     const text = await robots.text();
     expect(text).toContain("Allow: /");
@@ -83,9 +88,24 @@ describe("sites-edge Worker", () => {
     expect(gone.status).toBe(301);
     upstream.mockResolvedValueOnce(new Response("nope", { status: 404 }));
     expect((await w.fetch(new Request("https://www.acme.ca/posts/feed.xml"), env)).status).toBe(404);
-    // Deeper than one post: never reaches the app.
+    // Deeper than one post: only the redirect lookup, which has nothing → home.
+    upstream.mockResolvedValueOnce(new Response("nope", { status: 404 }));
     expect((await w.fetch(new Request("https://www.acme.ca/posts/a/b"), env)).status).toBe(301);
-    expect(upstream).toHaveBeenCalledTimes(5);
+    expect(String(upstream.mock.calls[5][0])).toBe("https://app.everdoer.com/s/_domain/path.lookup?p=%2Fposts%2Fa%2Fb");
+  });
+
+  it("the owner's redirects and page-not-found page come straight through", async () => {
+    const upstream = vi.fn(async (_url: URL | string, _init?: RequestInit) => new Response(null, { status: 301, headers: { location: "https://www.acme.ca/snow-plowing", "cache-control": "private, max-age=300" } }));
+    vi.stubGlobal("fetch", upstream);
+    const moved = await w.fetch(new Request("https://www.acme.ca/Services/Plowing.html"), env);
+    expect(moved.status).toBe(301);
+    expect(moved.headers.get("location")).toBe("https://www.acme.ca/snow-plowing");
+    expect(String(upstream.mock.calls[0][0])).toBe("https://app.everdoer.com/s/_domain/path.lookup?p=%2FServices%2FPlowing.html");
+    upstream.mockResolvedValueOnce(new Response("<h1>Lost?</h1>", { status: 404, headers: { "x-everdoer-not-found-page": "1", "content-type": "text/html" } }));
+    const lost = await w.fetch(new Request("https://www.acme.ca/gone"), env);
+    expect(lost.status).toBe(404);
+    expect(await lost.text()).toBe("<h1>Lost?</h1>");
+    expect(lost.headers.get("x-everdoer-not-found-page")).toBeNull();
   });
 
   it("certificate validation paths reach Cloudflare untouched (issue and every renewal)", async () => {

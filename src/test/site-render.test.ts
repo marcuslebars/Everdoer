@@ -220,7 +220,9 @@ describe("host-based routing", () => {
     expect(pagesRewritePath("pages.crankleads.com", "/settings/billing", base)).toBe("/s/settings/billing");
     expect(pagesRewritePath("pages.crankleads.com", "/northshore/roof-snow-removal", base)).toBe("/s/northshore/roof-snow-removal");
     expect(pagesRewritePath("pages.crankleads.com", "/northshore/sitemap.xml", base)).toBe("/s/northshore/sitemap.xml");
-    expect(pagesRewritePath("pages.crankleads.com", "/northshore/a/b", base)).toBe("/s/_");
+    // Deeper addresses: the site's redirect lookup (an old site's links), never anything else.
+    expect(pagesRewritePath("pages.crankleads.com", "/northshore/a/b", base)).toBe("/s/northshore/path.lookup?p=%2Fa%2Fb");
+    expect(pagesRewritePath("pages.crankleads.com", "/northshore/a/../b", base)).toBe("/s/_");
     expect(pagesRewritePath("pages.crankleads.com", "/api/organizations/x", base)).toBe("/s/_");
     expect(pagesRewritePath("pages.crankleads.com", "/api/public/forms/evpk_1", base)).toBeNull();
     expect(pagesRewritePath("pages.crankleads.com", "/_next/static/x.js", base)).toBeNull();
