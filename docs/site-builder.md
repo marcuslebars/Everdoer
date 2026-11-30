@@ -244,7 +244,9 @@ How it's drawn (`site-render-blocks.ts`):
   reaches under the shape), and stacking order puts each shape above the part it overlaps. When
   both blocks have a shape on the edge they share, the lower block's shape is the one you see.
   Pages without dividers come out exactly as before.
-- A plain block with a divider gets the page colour as its background so the shape shows.
+- A divided block with no background of its own (no colour, photo, art, tinted or brand tone)
+  gets one so the shape shows (`div-auto`): a light tint, or the page colour (`div-alt`) when the
+  block its shape lies over is tinted too, so two plain blocks with dividers still contrast.
 
 **In the builder:** "Dividers" in the block's panel: None or a shape for the top and bottom edge
 (little pictures of each), height slider, Flip.

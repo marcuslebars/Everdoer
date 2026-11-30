@@ -287,6 +287,19 @@ export function stitchDividers(parts: string[]): string[] {
   };
   const info = parts.map(read);
   if (!info.some((i) => i.t || i.b)) return parts;
+  // A divided block with no background of its own is tinted, unless the block its shape lies
+  // over is tinted too; then it keeps the page colour. Either way the shape stands out.
+  const tag = (p: string) => OPEN_TAG.exec(p)?.[2] ?? "";
+  const tinted = parts.map((p) => /\btone-tinted\b/.test(tag(p)));
+  const auto = parts.map((p) => /\bdiv-auto\b/.test(tag(p)));
+  const alt = parts.map(() => false);
+  const decide = (i: number, j: number) => {
+    if (j < 0 || j >= parts.length) return;
+    const neighbourTinted = tinted[j] || (auto[j] && !alt[j]);
+    if (neighbourTinted && !tinted[i]) alt[i] = true;
+  };
+  for (let i = parts.length - 1; i >= 0; i--) if (auto[i] && info[i].b) decide(i, i + 1);
+  for (let i = 0; i < parts.length; i++) if (auto[i] && info[i].t && !info[i].b) decide(i, i - 1);
   // A shaped edge has to paint over the part it overlaps (whose background fills the room under
   // it): above it in stacking order. Where both sides of an edge have a shape, the later one wins.
   const z: number[] = info.map((i) => (i.t || i.b ? 2 : 0));
@@ -314,6 +327,7 @@ export function stitchDividers(parts: string[]): string[] {
     if (below) add.push(`border-bottom:${own.b + below}px solid transparent`, `--bb:${own.b + below}px`);
     if (own.b && i < parts.length - 1) add.push(`margin-bottom:-${own.b}px`);
     if (z[i] > 2) add.push(`z-index:${z[i]}`);
+    if (alt[i]) part = part.replace(OPEN_TAG, (m) => m.replace(/\bdiv-auto\b/, "div-auto div-alt"));
     if (!add.length) return part;
     return part.replace(OPEN_TAG, (_m, start: string, attrs: string) => {
       const styled = / style="([^"]*)"/.exec(attrs);
@@ -386,6 +400,8 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
   const divider = dividerStyle(layout.dividerTop, layout.dividerBottom);
   if (divider.length) {
     cls.push("has-div");
+    // No background of its own: it gets one (stitchDividers picks tint or page colour) so the shape shows.
+    if (!color && !photo && !art && !/^\s*<section[^>]*\btone-(tinted|brand)\b/.test(html)) cls.push("div-auto");
     style.push(...divider);
   }
   const dim = Math.min(85, Math.max(0, Math.round(layout.bgDim ?? 40))) / 100;
@@ -650,7 +666,8 @@ export const BLOCK_CSS = `
 ${Array.from({ length: 11 }, (_, i) => `.fx-stagger :is(${STAGGER_LISTS})>:nth-child(${i + 2}){transition-delay:calc(var(--fx-dur,.7s) * ${((i + 1) * 0.12).toFixed(2)})}`).join("\n")}
 .fx-stagger :is(${STAGGER_LISTS})>:nth-child(n+13){transition-delay:calc(var(--fx-dur,.7s) * 1.4)}
 .has-div{position:relative;z-index:2}
-:where(.has-div){background-color:var(--paper)}
+:where(.div-auto){background-color:var(--p-soft)}
+:where(.div-auto.div-alt){background-color:var(--paper)}
 .blk-bg{top:calc(-1 * var(--bt,0px));bottom:calc(-1 * var(--bb,0px))}
 .fx-hoverzoom :is(.blk-figure,.gallery li){overflow:hidden}
 .fx-hoverzoom :is(.blk-figure img,.gallery img){transition:transform .5s ease}
