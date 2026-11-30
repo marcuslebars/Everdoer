@@ -203,13 +203,15 @@ On each block's `layout` (all optional):
 
 | Field | Values | On the page |
 |---|---|---|
-| `animate` | fade / rise / slide / zoom / none; missing = the site's `design.animate` | the block's content animates in as it scrolls into view |
+| `animate` | fade / rise / slide / zoom / clip (wipe) / blur / flip / drop / none; missing = the site's `design.animate` | the block's content animates in as it scrolls into view |
+| `stagger` | true | its cards, photos, steps, buttons and list items come in one after another (works with or without `animate`) |
 | `shadow` | soft / strong | shadows under its cards, photos, videos and map |
 | `hoverZoom` | true (gallery, image + text) | photos zoom slightly under the pointer (hover devices only) |
 | `parallax` | true (only with a background photo) | the photo stays put while the page scrolls (desktop; phones scroll it normally) |
 
 `design.animate` sets a default animation for every block (Style → "Animate blocks as they scroll
-into view"); a block can pick its own or None.
+into view"); a block can pick its own or None. `design.animSpeed` (slow 1.1 s / fast 0.45 s;
+missing = 0.7 s) sets `--fx-dur`, which every animation and the stagger delays use.
 
 How it's safe and light: the page gets a small script (`REVEAL_SCRIPT`) only when some block
 animates. Blocks start hidden only once that script runs (`html.fx-on`) and an
@@ -221,6 +223,31 @@ simply shows. Only the content (`> .wrap`) moves, never the background.
 hover zoom, parallax). The preview never runs the reveal script, so blocks don't vanish and
 replay on every redraw. Picking an animation, or pressing Play, plays it once on that block
 (`play` message), after the redraw if there is one.
+
+### Dividers
+
+A shaped edge at the top and/or bottom of any block (`layout.dividerTop`, `layout.dividerBottom`:
+`{shape, height 16–200, flip?}`), shapes from `DIVIDER_SHAPES`: wave, layered waves, curve, arch,
+slant, zigzag, scallop, point, steps, cloud. Each shape is one or more SVG paths in a 1200×100 box
+(`DIVIDER_PATHS`, shared with the builder's shape buttons); a top edge is the same path upside
+down, flip mirrors it.
+
+How it's drawn (`site-render-blocks.ts`):
+
+- The block gets a transparent border as tall as each shape (its background still paints under a
+  border) and a CSS mask: a plain rectangle for the middle plus the shape (an SVG data URL built
+  only from our own paths, URL-encoded) for each edge. Its background, tone, colour or photo is cut
+  into the shape; content never sits in the border, so it's never cut.
+- `stitchDividers()` runs over the page's parts (hero, blocks, quote form) in `documentHtml`: the
+  divided block moves over its neighbour by the shape's height (negative margin), the neighbour
+  gets that much extra room (transparent border, and `--bt`/`--bb` so its background photo layer
+  reaches under the shape), and stacking order puts each shape above the part it overlaps. When
+  both blocks have a shape on the edge they share, the lower block's shape is the one you see.
+  Pages without dividers come out exactly as before.
+- A plain block with a divider gets the page colour as its background so the shape shows.
+
+**In the builder:** "Dividers" in the block's panel: None or a shape for the top and bottom edge
+(little pictures of each), height slider, Flip.
 
 ### On phones
 

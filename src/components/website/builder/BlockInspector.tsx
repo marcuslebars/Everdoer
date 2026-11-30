@@ -16,6 +16,7 @@ import {
 } from "@/lib/site-blocks";
 import { cn } from "@/lib/utils";
 
+import { DividerEditor } from "./DividerEditor";
 import { EffectsEditor } from "./EffectsEditor";
 import { ImagePicker } from "./ImagePicker";
 import { LayoutEditor } from "./LayoutEditor";
@@ -477,6 +478,12 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onClose
               onPlay={() => onPlay?.()}
               onChange={(patch) => onChange({ layout: mergeLayout(block.layout, patch) })}
             />
+          </div>
+        </details>
+        <details className="group rounded-md border border-border">
+          <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Dividers</summary>
+          <div className="border-t border-border px-3 py-3">
+            <DividerEditor layout={block.layout} onChange={(patch) => onChange({ layout: mergeLayout(block.layout, patch) })} />
           </div>
         </details>
         {block.type !== "section" ? (

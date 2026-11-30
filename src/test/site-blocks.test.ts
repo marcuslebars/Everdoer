@@ -614,3 +614,70 @@ describe("effects", () => {
     expect(renderSitePage(content(null), opts)).not.toContain('classList.add("fx-on")');
   });
 });
+
+describe("dividers and more animations", () => {
+  it("parses dividers (known shapes, clamped height, flip), stagger and the new animations", async () => {
+    const { parseBlockLayout } = await import("@/server/services/dfy/site-blocks");
+    expect(
+      parseBlockLayout({ dividerTop: { shape: "wave", height: 999, flip: true }, dividerBottom: { shape: "zigzag", height: 3 }, stagger: true, animate: "clip" }, "gallery"),
+    ).toEqual({ dividerTop: { shape: "wave", height: 200, flip: true }, dividerBottom: { shape: "zigzag", height: 16 }, stagger: true, animate: "clip" });
+    expect(parseBlockLayout({ dividerTop: { shape: "<svg>" }, dividerBottom: "wave", animate: "blur" }, "text")).toEqual({ animate: "blur" });
+    expect(parseBlockLayout({ dividerBottom: { shape: "slant" } }, "text")).toEqual({ dividerBottom: { shape: "slant", height: 60 } });
+  });
+
+  it("cuts the block's background into the shape and pulls it over its neighbours", () => {
+    const html = renderSitePage(
+      content([
+        { id: "above", type: "text", body: "Above" },
+        { id: "wavy", type: "text", body: "Wavy", tone: "brand", layout: { dividerTop: { shape: "slant", height: 40 }, dividerBottom: { shape: "wave", height: 80, flip: true } } },
+        { id: "below", type: "text", body: "Below", layout: { bgImage: "https://img.example/b.jpg" } },
+      ]),
+      opts,
+    );
+    const wavy = /<section[^>]*id="b-wavy"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(wavy).toContain("has-div");
+    expect(wavy).toContain("-webkit-mask-image:linear-gradient(#000,#000),url('data:image/svg+xml,");
+    expect(wavy).toContain("mask-size:100% calc(100% - 120px + 2px),100% 40px,100% 80px");
+    expect(wavy).toMatch(/margin-top:-40px/);
+    expect(wavy).toMatch(/margin-bottom:-80px/);
+    expect(wavy).not.toMatch(/[<>"]svg|<path/); // the SVG is URL-encoded inside the attribute
+    const above = /<section[^>]*id="b-above"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(above).toContain("border-bottom:40px solid transparent;--bb:40px");
+    const below = /<section[^>]*id="b-below"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(below).toContain("border-top:80px solid transparent;--bt:80px");
+    // The mask's paths are only ours: decoding it gives back an SVG made of the known shape.
+    const url = /url\('data:image\/svg\+xml,([^']+)'\)/.exec(wavy)?.[1] ?? "";
+    expect(decodeURIComponent(url)).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 1200 100" preserveAspectRatio="none"><g transform="translate\(0 100\) scale\(1 -1\)"><path d="M0 0H1200V0L0 100Z"\/><\/g><\/svg>$/);
+  });
+
+  it("leaves pages without dividers exactly as before", async () => {
+    const { stitchDividers } = await import("@/server/services/dfy/site-render-blocks");
+    const parts = ['<section class="a">x</section>', '<div class="b" style="color:red">y</div>'];
+    expect(stitchDividers(parts)).toBe(parts);
+    expect(stitchDividers(['<section style="--divb:30px;border-bottom:30px solid transparent">a</section>', '<footer class="q">b</footer>'])).toEqual([
+      '<section style="--divb:30px;border-bottom:30px solid transparent;margin-bottom:-30px">a</section>',
+      '<footer class="q" style="border-top:30px solid transparent;--bt:30px">b</footer>',
+    ]);
+  });
+
+  it("puts stagger and the new animations on blocks, and site-wide speed in the design CSS", async () => {
+    const html = renderSitePage(
+      content(
+        [
+          { id: "gal", type: "gallery", images: [{ url: "https://img.example/1.jpg" }], layout: { stagger: true, animate: "none" } },
+          { id: "wipe", type: "text", body: "Wipe", layout: { animate: "clip" } },
+        ],
+        { design: { animate: "flip", animSpeed: "slow" } },
+      ),
+      opts,
+    );
+    expect(html).toMatch(/blk--gallery tone-plain lay fx-stagger/);
+    expect(html).toMatch(/blk--text tone-plain lay fx-clip/);
+    expect(html).toContain("--fx-dur:1.1s");
+    expect(html).toContain(".fx-drop,.fx-stagger\")");
+    expect(html).toContain('classList.add("fx-on")');
+    const { parseSiteDesign } = await import("@/lib/site-design");
+    expect(parseSiteDesign({ animate: "drop", animSpeed: "fast" })).toEqual({ animate: "drop", animSpeed: "fast" });
+    expect(parseSiteDesign({ animate: "spin", animSpeed: "warp" })).toBeUndefined();
+  });
+});

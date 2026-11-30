@@ -8,6 +8,9 @@ import {
   BLOCK_ANIMATIONS,
   BLOCK_LAYOUT_LIMITS,
   BLOCK_WIDTHS,
+  DIVIDER_HEIGHT,
+  DIVIDER_SHAPES,
+  type BlockDivider,
   type BlockImage,
   type BlockLayout,
   type BlockLink,
@@ -212,7 +215,21 @@ export function parseBlockLayout(raw: unknown, type: string): BlockLayout | unde
   if (r.parallax === true && out.bgImage) out.parallax = true;
   if (r.hoverZoom === true && (type === "gallery" || type === "image_text")) out.hoverZoom = true;
   if (r.shadow === "soft" || r.shadow === "strong") out.shadow = r.shadow;
+  if (r.stagger === true) out.stagger = true;
+  const top = parseDivider(r.dividerTop);
+  if (top) out.dividerTop = top;
+  const bottom = parseDivider(r.dividerBottom);
+  if (bottom) out.dividerBottom = bottom;
   return Object.keys(out).length ? out : undefined;
+}
+
+export function parseDivider(raw: unknown): BlockDivider | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (!(DIVIDER_SHAPES as readonly string[]).includes(r.shape as string)) return undefined;
+  const [min, max] = DIVIDER_HEIGHT;
+  const height = typeof r.height === "number" && Number.isFinite(r.height) ? Math.min(max, Math.max(min, Math.round(r.height))) : 60;
+  return { shape: r.shape as BlockDivider["shape"], height, ...(r.flip === true ? { flip: true } : {}) };
 }
 
 /**

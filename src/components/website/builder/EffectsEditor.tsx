@@ -6,6 +6,8 @@ import { cn } from "@/lib/utils";
 const labelCls = "block text-xs font-medium text-foreground mb-1";
 const smallBtn = "inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-secondary disabled:opacity-50";
 const on = "bg-primary text-primary-foreground border-primary";
+/** Blocks with a list of cards, photos or buttons to bring in one by one. */
+const STAGGER_TYPES = new Set<SiteBlockType>(["section", "gallery", "testimonials", "buttons", "contact"]);
 
 /**
  * A block's effects (docs/site-builder.md → "Effects"): its scroll-in animation (or the site's
@@ -28,7 +30,7 @@ export function EffectsEditor({
 }) {
   const l = layout ?? {};
   const current = l.animate ?? "default";
-  const playing = (l.animate && l.animate !== "none") || (!l.animate && siteAnimate);
+  const playing = (l.animate && l.animate !== "none") || (!l.animate && siteAnimate) || l.stagger;
   return (
     <div className="space-y-4">
       <div>
@@ -68,6 +70,12 @@ export function EffectsEditor({
           ))}
         </div>
       </div>
+      {STAGGER_TYPES.has(type) ? (
+        <label className="flex items-center justify-between text-sm">
+          <span>Cards and photos come in one by one</span>
+          <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={Boolean(l.stagger)} onChange={(e) => onChange({ stagger: e.target.checked || undefined })} />
+        </label>
+      ) : null}
       {type === "gallery" || type === "image_text" ? (
         <label className="flex items-center justify-between text-sm">
           <span>Zoom photos under the pointer</span>
