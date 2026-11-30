@@ -9,6 +9,7 @@ import {
   BLOCK_LAYOUT_LIMITS,
   BLOCK_WIDTHS,
   ART_KINDS,
+  PHOTO_FX,
   DIVIDER_HEIGHT,
   DIVIDER_SHAPES,
   type BlockArt,
@@ -224,6 +225,7 @@ export function parseBlockLayout(raw: unknown, type: string): BlockLayout | unde
   if (bottom) out.dividerBottom = bottom;
   const art = parseArt(r.art);
   if (art) out.art = art;
+  if (out.bgImage && !out.art && (PHOTO_FX as readonly string[]).includes(r.photoFx as string)) out.photoFx = r.photoFx as BlockLayout["photoFx"];
   return Object.keys(out).length ? out : undefined;
 }
 

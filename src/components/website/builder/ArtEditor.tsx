@@ -1,4 +1,4 @@
-import { ART_KINDS, ART_LABELS, type ArtKind, type BlockArt, type BlockLayout } from "@/lib/site-blocks";
+import { ART_3D, ART_KINDS, ART_LABELS, type ArtKind, type BlockArt, type BlockLayout } from "@/lib/site-blocks";
 import { cn } from "@/lib/utils";
 
 const labelCls = "block text-xs font-medium text-foreground mb-1";
@@ -37,7 +37,34 @@ function swatch(kind: ArtKind, c: string[]): React.CSSProperties {
       return { background: `repeating-linear-gradient(45deg, ${b} 0 1px, transparent 1px 7px), ${a}` };
     case "grain":
       return { background: `radial-gradient(120% 120% at 20% 10%, ${d}, ${a} 65%)` };
+    case "shapes3d":
+      return { background: `conic-gradient(from 200deg at 30% 40%, ${b} 0 12%, transparent 12% 100%), radial-gradient(circle at 70% 60%, ${d} 0 16%, transparent 17%), linear-gradient(135deg, transparent 40%, ${b} 40% 48%, transparent 48%), ${a}` };
+    case "wavegrid3d":
+      return { background: `radial-gradient(${b} 1px, transparent 1.4px) 0 0/6px 5px, linear-gradient(180deg, ${a} 35%, transparent 36%), ${a}` };
+    case "galaxy3d":
+      return { background: `radial-gradient(ellipse 50% 22% at 50% 55%, ${b}, transparent 70%), radial-gradient(${d} .8px, transparent 1.2px) 0 0/7px 9px, ${a}` };
+    case "globe3d":
+      return { background: `radial-gradient(circle at 50% 50%, transparent 0 34%, ${b} 35% 37%, transparent 38%), radial-gradient(${b} .9px, transparent 1.3px) 0 0/5px 5px, ${a}` };
+    case "blob3d":
+      return { background: `radial-gradient(circle at 45% 40%, ${d}, ${b} 30%, transparent 46%), ${a}` };
   }
+}
+
+const KINDS_2D = ART_KINDS.filter((k) => !ART_3D.has(k));
+const KINDS_3D = ART_KINDS.filter((k) => ART_3D.has(k));
+
+function KindButton({ kind, selected, colors, onPick }: { kind: ArtKind; selected: boolean; colors: string[]; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      title={ART_LABELS[kind]}
+      aria-label={ART_LABELS[kind]}
+      aria-pressed={selected}
+      className={cn("h-12 rounded-md border border-border", selected && "border-primary ring-2 ring-primary/40")}
+      style={swatch(kind, colors)}
+      onClick={onPick}
+    />
+  );
 }
 
 /**
@@ -61,18 +88,17 @@ export function ArtEditor({ layout, onChange }: { layout: BlockLayout | undefine
         <button type="button" className={cn("flex h-12 items-center justify-center rounded-md border border-border text-[11px] font-medium hover:bg-secondary", !art && "border-primary ring-2 ring-primary/30")} aria-pressed={!art} onClick={() => set(null)}>
           None
         </button>
-        {ART_KINDS.map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            title={ART_LABELS[kind]}
-            aria-label={ART_LABELS[kind]}
-            aria-pressed={art?.kind === kind}
-            className={cn("h-12 rounded-md border border-border", art?.kind === kind && "border-primary ring-2 ring-primary/40")}
-            style={swatch(kind, colors)}
-            onClick={() => set({ kind })}
-          />
+        {KINDS_2D.map((kind) => (
+          <KindButton key={kind} kind={kind} selected={art?.kind === kind} colors={colors} onPick={() => set({ kind })} />
         ))}
+      </div>
+      <div>
+        <span className={labelCls}>3D</span>
+        <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="3D background art">
+          {KINDS_3D.map((kind) => (
+            <KindButton key={kind} kind={kind} selected={art?.kind === kind} colors={colors} onPick={() => set({ kind })} />
+          ))}
+        </div>
       </div>
       {art ? (
         <>
@@ -133,7 +159,11 @@ export function ArtEditor({ layout, onChange }: { layout: BlockLayout | undefine
             </div>
           </div>
           {layout?.bgImage ? <p className="text-[11px] text-amber-700 dark:text-amber-300">The art shows in place of this block's background photo.</p> : null}
-          <p className="text-[11px] text-muted-foreground">Visitors get a small pause button, and people who ask for less motion see it still.</p>
+          {ART_3D.has(art.kind) ? (
+            <p className="text-[11px] text-muted-foreground">3D moves on computers and phones that can handle it, and follows the pointer. Older or low-power devices, data savers and people who ask for less motion see a still version.</p>
+          ) : (
+            <p className="text-[11px] text-muted-foreground">Visitors get a small pause button, and people who ask for less motion see it still.</p>
+          )}
         </>
       ) : null}
     </div>

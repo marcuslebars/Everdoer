@@ -718,3 +718,56 @@ describe("background art", () => {
     expect(plain).not.toContain(".has-art");
   });
 });
+
+describe("3D and WebGL effects", () => {
+  it("parses photo effects only with a background photo and no art; 3D scenes are art kinds", async () => {
+    const { parseBlockLayout } = await import("@/server/services/dfy/site-blocks");
+    expect(parseBlockLayout({ bgImage: "https://img.example/a.jpg", photoFx: "liquid" }, "text")).toEqual({ bgImage: "https://img.example/a.jpg", bgDim: 40, photoFx: "liquid" });
+    expect(parseBlockLayout({ photoFx: "liquid" }, "text")).toBeUndefined();
+    expect(parseBlockLayout({ bgImage: "https://img.example/a.jpg", photoFx: "melt" }, "text")).toEqual({ bgImage: "https://img.example/a.jpg", bgDim: 40 });
+    expect(parseBlockLayout({ bgImage: "https://img.example/a.jpg", photoFx: "zoom", art: { kind: "globe3d" } }, "text")).toEqual({ bgImage: "https://img.example/a.jpg", bgDim: 40, art: { kind: "globe3d" } });
+  });
+
+  it("marks 3D scenes and WebGL photo effects for the loader, which points at the app's bundle", () => {
+    const html = renderSitePage(
+      content([
+        { id: "orb", type: "cta", heading: "Orb", layout: { art: { kind: "blob3d", colors: ["#0f172a", "#38bdf8"] } } },
+        { id: "wet", type: "text", body: "Liquid", layout: { bgImage: 'https://img.example/a.jpg?x="><script>', photoFx: "liquid" } },
+        { id: "tlt", type: "text", body: "Tilt", layout: { bgImage: "https://img.example/b.jpg", photoFx: "tilt" } },
+      ]),
+      { ...opts, fxScriptUrl: "https://app.everdoer.com/site-fx/fx.abc123.js" },
+    );
+    expect(html).toContain('<div class="blk-art art-3d art-blob3d" data-fx="blob3d" aria-hidden="true" style="--c1:#0f172a;--c2:#38bdf8;');
+    const wet = /<section[^>]*id="b-wet"[^>]*>[\s\S]*?<div class="wrap">/.exec(html)?.[0] ?? "";
+    expect(wet).toContain("pfx-liquid has-art");
+    expect(wet).toMatch(/<div class="blk-bg" data-fx="liquid" data-src="https:\/\/img\.example\/a\.jpg\?x=[^"<>]*" aria-hidden="true"><i class="blk-photo" style="background-image:url\('/);
+    expect(wet).not.toContain("<script>");
+    expect(wet).toContain('class="art-pause"');
+    const tlt = /<section[^>]*id="b-tlt"[^>]*>[\s\S]*?<div class="wrap">/.exec(html)?.[0] ?? "";
+    expect(tlt).toContain("pfx-tilt");
+    expect(tlt).not.toContain("has-art");
+    expect(tlt).not.toContain("data-fx");
+    expect(tlt).not.toContain("art-pause");
+    expect(html).toContain('})({"src":"https://app.everdoer.com/site-fx/fx.abc123.js"});');
+    expect(html).toContain("n.hardwareConcurrency<4");
+    expect(html).toContain("prefers-reduced-motion: reduce");
+  });
+
+  it("keeps the still version when there's no bundle URL, and adds no loader to pages without effects", async () => {
+    const { fxLoaderScript } = await import("@/server/services/dfy/site-render-blocks");
+    expect(fxLoaderScript("javascript:alert(1)")).toContain('({"src":null})');
+    expect(fxLoaderScript('https://x.example/a.js"</script>')).toContain('({"src":null})');
+    const plain = renderSitePage(content([{ id: "zzz", type: "text", body: "Plain", layout: { art: { kind: "waves" } } }]), { ...opts, fxScriptUrl: "https://app.everdoer.com/site-fx/fx.abc.js" });
+    expect(plain).not.toContain("site-fx/fx.abc.js");
+  });
+
+  it("ships the effects bundle the pages point at", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const { SITE_FX_FILE } = await import("@/lib/site-fx-asset");
+    expect(readdirSync("public/site-fx")).toEqual([SITE_FX_FILE]);
+    const code = readFileSync(`public/site-fx/${SITE_FX_FILE}`, "utf8");
+    expect(code).toContain("EvdFx");
+    const { createHash } = await import("node:crypto");
+    expect(SITE_FX_FILE).toBe(`fx.${createHash("sha256").update(code).digest("hex").slice(0, 12)}.js`);
+  });
+});

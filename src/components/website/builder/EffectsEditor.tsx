@@ -1,6 +1,6 @@
 import { Play } from "lucide-react";
 
-import { BLOCK_ANIMATION_LABELS, BLOCK_ANIMATIONS, type BlockAnimation, type BlockLayout, type SiteBlockType } from "@/lib/site-blocks";
+import { BLOCK_ANIMATION_LABELS, BLOCK_ANIMATIONS, GL_PHOTO_FX, PHOTO_FX, PHOTO_FX_LABELS, type BlockAnimation, type BlockLayout, type SiteBlockType } from "@/lib/site-blocks";
 import { cn } from "@/lib/utils";
 
 const labelCls = "block text-xs font-medium text-foreground mb-1";
@@ -81,6 +81,24 @@ export function EffectsEditor({
           <span>Zoom photos under the pointer</span>
           <input type="checkbox" className="h-4 w-4 accent-[hsl(var(--primary))]" checked={Boolean(l.hoverZoom)} onChange={(e) => onChange({ hoverZoom: e.target.checked || undefined })} />
         </label>
+      ) : null}
+      {l.bgImage && !l.art ? (
+        <div>
+          <span className={labelCls}>Background photo effect</span>
+          <div className="flex flex-wrap gap-1">
+            <button type="button" className={cn(smallBtn, !l.photoFx && on)} aria-pressed={!l.photoFx} onClick={() => onChange({ photoFx: undefined })}>
+              None
+            </button>
+            {PHOTO_FX.map((fx) => (
+              <button key={fx} type="button" className={cn(smallBtn, l.photoFx === fx && on)} aria-pressed={l.photoFx === fx} onClick={() => onChange({ photoFx: fx })}>
+                {PHOTO_FX_LABELS[fx]}
+              </button>
+            ))}
+          </div>
+          {l.photoFx && GL_PHOTO_FX.has(l.photoFx) ? (
+            <p className="mt-1 text-[11px] text-muted-foreground">Drawn with WebGL on devices that can handle it; everyone else sees the photo as it is. Works with photos you upload or pick here.</p>
+          ) : null}
+        </div>
       ) : null}
       {l.bgImage ? (
         <label className="flex items-center justify-between text-sm">
