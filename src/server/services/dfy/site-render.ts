@@ -27,6 +27,9 @@ import {
   blockHref,
   FORM_FRAME_CHILD_SCRIPT,
   FORM_FRAME_PARENT_SCRIPT,
+  focusStyle,
+  GALLERY_SCRIPT,
+  usesGallery,
   fxLoaderScript,
   BLOCKS_SCRIPT,
   usesBlocksScript,
@@ -839,7 +842,9 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
     </aside>`
       : "";
   const photoAlt = hp?.photo?.url && hp.photo.url === top?.url ? esc(hp.photo.alt) : "";
-  const heroAside = photo ? `<div class="hero-photo"><img src="${photo}" alt="${photoAlt}" loading="eager" decoding="async"></div>` : door;
+  // The owner's focal point for their chosen photo (beside: the crop; behind: the background).
+  const heroFocus = hp?.photo?.url && hp.photo.url === top?.url ? hp.photo.focus : undefined;
+  const heroAside = photo ? `<div class="hero-photo"><img src="${photo}" alt="${photoAlt}" loading="eager" decoding="async"${focusStyle(heroFocus)}></div>` : door;
 
   const kicker = hp?.kicker
     ? `<p class="kicker"${editAttr(opts, "hero.kicker")}>${rich(hp.kicker)}</p>`
@@ -862,7 +867,7 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
     hero =
       look === "classic"
         ? `<header${heroData} class="hero classic${photo ? " has-photo" : ""}">
-  ${photo ? `<img class="hero-bg" src="${photo}" alt="" loading="eager" decoding="async">` : ""}
+  ${photo ? `<img class="hero-bg" src="${photo}" alt="" loading="eager" decoding="async"${focusStyle(heroFocus)}>` : ""}
   <div class="wrap hero-grid">
     ${heroText}
     ${photo ? "" : heroAside}
@@ -883,7 +888,7 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
     const aside = place === "beside" ? heroAside : place === "none" || !top ? door : "";
     const layout = {
       ...hp.layout,
-      ...(behind && top ? { bgImage: top.url, bgDim: hp.layout?.bgDim ?? 45 } : {}),
+      ...(behind && top ? { bgImage: top.url, bgDim: hp.layout?.bgDim ?? 45, ...(heroFocus ? { bgFocus: heroFocus } : {}) } : {}),
       ...(behind ? {} : { photoFx: undefined }),
     };
     hero = applyLayout(
@@ -1131,6 +1136,7 @@ ${((hasForm && !embedForm) || (usesBlockForm(main) && !opts.preview && !opts.edi
 ${hasForm && !embedForm ? `<script>${FORM_JS}</script>` : ""}
 ${usesBlockForm(main) ? `<script>${BLOCK_FORM_SCRIPT}</script>` : ""}
 ${usesFormFrame(main) ? `<script>${FORM_FRAME_PARENT_SCRIPT}</script>` : ""}
+${usesGallery(main) ? `<script>${GALLERY_SCRIPT}</script>` : ""}
 ${!opts.editor && usesReveal(main) ? `<script>${REVEAL_SCRIPT}</script>` : ""}
 ${art ? `<script>${ART_SCRIPT}</script>` : ""}
 ${usesFx(main) ? `<script>${fxLoaderScript(opts.fxScriptUrl ?? null)}</script>` : ""}

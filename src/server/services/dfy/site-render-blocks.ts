@@ -86,7 +86,52 @@ export function paragraphs(text: string): string {
 
 function img(image: BlockImage | null, loading: "lazy" | "eager" = "lazy"): string {
   const src = image ? safeHref(image.url) : null;
-  return src ? `<img src="${src}" alt="${esc(image?.alt ?? "")}" loading="${loading}" decoding="async">` : "";
+  return src ? `<img src="${src}" alt="${esc(image?.alt ?? "")}" loading="${loading}" decoding="async"${focusStyle(image?.focus)}>` : "";
+}
+
+/** object-position for a cropped photo's focal point (nothing for the middle). */
+export function focusStyle(focus: { x: number; y: number } | undefined): string {
+  if (!focus) return "";
+  const x = Math.min(100, Math.max(0, Math.round(focus.x)));
+  const y = Math.min(100, Math.max(0, Math.round(focus.y)));
+  return ` style="object-position:${x}% ${y}%"`;
+}
+
+type GalleryBlock = Extract<CustomSiteBlock, { type: "gallery" }>;
+
+/**
+ * A gallery's photos: a grid of same-shape crops (captions over the bottom), masonry (whole
+ * photos in columns, captions under them) or a slideshow (one at a time, arrows, dots, swipe).
+ * With the viewer on, each photo is a link to itself (works without script) that GALLERY_SCRIPT
+ * opens big instead. Never in the builder, where a click selects the block.
+ */
+function galleryHtml(block: GalleryBlock, ctx: BlockRenderContext): string {
+  const photos = block.images.flatMap((im) => {
+    const src = safeHref(im.url);
+    return src ? [{ im, src }] : [];
+  });
+  if (!photos.length) return "";
+  const viewer = block.lightbox && !ctx.editor;
+  const photo = (im: BlockImage, src: string, i: number) => {
+    const picture = img(im);
+    return viewer ? `<a class="g-open" href="${src}" data-i="${i}"${im.caption ? ` data-cap="${esc(im.caption)}"` : ""} aria-label="${esc(im.alt ? `Open photo: ${im.alt}` : `Open photo ${i + 1}`)}">${picture}</a>` : picture;
+  };
+  const lb = viewer ? " data-lightbox" : "";
+  if (block.style === "slideshow") {
+    const n = photos.length;
+    const slides = photos
+      .map(({ im, src }, i) => `<figure class="g-slide" role="group" aria-roledescription="slide" aria-label="${i + 1} of ${n}">${photo(im, src, i)}${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ""}</figure>`)
+      .join("");
+    const controls =
+      n > 1
+        ? `<button type="button" class="g-prev" aria-label="Previous photo"><span aria-hidden="true">&#8249;</span></button><button type="button" class="g-next" aria-label="Next photo"><span aria-hidden="true">&#8250;</span></button><div class="g-dots">${photos.map((_, i) => `<button type="button" aria-label="Photo ${i + 1}"${i === 0 ? ' aria-current="true"' : ""}></button>`).join("")}</div>`
+        : "";
+    return `<div class="g-show" data-gallery${lb}${block.autoplay && !ctx.editor ? " data-autoplay" : ""} role="region" aria-roledescription="carousel" aria-label="${esc(block.heading || "Photos")}"><div class="g-track" tabindex="0">${slides}</div>${controls}</div>`;
+  }
+  if (block.style === "masonry") {
+    return `<ul class="g-masonry" data-gallery${lb}>${photos.map(({ im, src }, i) => `<li><figure>${photo(im, src, i)}${im.caption ? `<figcaption>${esc(im.caption)}</figcaption>` : ""}</figure></li>`).join("")}</ul>`;
+  }
+  return `<ul class="gallery blk-gallery" data-gallery${lb}>${photos.map(({ im, src }, i) => `<li>${photo(im, src, i)}${im.caption ? `<span class="g-cap">${esc(im.caption)}</span>` : ""}</li>`).join("")}</ul>`;
 }
 
 function head(id: string, heading: string, ctx: BlockRenderContext, target: string, extra = ""): string {
@@ -232,6 +277,44 @@ window.addEventListener("message",function(e){var d=e.data;if(!d||d.evdForm!==1)
 /** Inside the form frame: tells the page around it how tall the form is. */
 export const FORM_FRAME_CHILD_SCRIPT = `(function(){if(window.parent===window)return;var last=0;function s(){var h=document.documentElement.scrollHeight;if(h!==last){last=h;parent.postMessage({evdForm:1,h:h},"*")}}s();if(window.ResizeObserver)new ResizeObserver(s).observe(document.body);else setInterval(s,500)})();`;
 
+/** True when a page has a gallery that needs GALLERY_SCRIPT (a viewer or a slideshow). */
+export function usesGallery(html: string): boolean {
+  return /data-gallery data-lightbox|class="g-show"/.test(html);
+}
+
+/**
+ * Galleries: the photo viewer and slideshows.
+ * Viewer: a click on a gallery's photo link opens a full-screen dialog with that photo, its
+ * caption, "n / total", previous/next buttons, arrow keys, swiping and Escape; focus stays in it
+ * and goes back to the photo on close; the page doesn't scroll behind it.
+ * Slideshow: a scroll-snapping strip (swipe works without script), arrows, dots, arrow keys on the
+ * strip, and autoplay every 5 s when asked (paused under the pointer, while focused, on hidden
+ * tabs, and never for reduced motion).
+ */
+export const GALLERY_SCRIPT = `(function(){var rm=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+document.querySelectorAll(".g-show").forEach(function(s){var tr=s.querySelector(".g-track"),n=tr.children.length,dots=s.querySelectorAll(".g-dots button"),cur=0,t=null,hold=false;
+function at(){return Math.round(tr.scrollLeft/Math.max(1,tr.clientWidth))}
+function go(i){cur=(i%n+n)%n;tr.scrollTo({left:cur*tr.clientWidth,behavior:rm?"auto":"smooth"})}
+function mark(){cur=at();dots.forEach(function(d,j){if(j===cur)d.setAttribute("aria-current","true");else d.removeAttribute("aria-current")})}
+var tm;tr.addEventListener("scroll",function(){clearTimeout(tm);tm=setTimeout(mark,60)},{passive:true});
+var p=s.querySelector(".g-prev"),x=s.querySelector(".g-next");if(p)p.addEventListener("click",function(){go(at()-1)});if(x)x.addEventListener("click",function(){go(at()+1)});
+dots.forEach(function(d,j){d.addEventListener("click",function(){go(j)})});
+tr.addEventListener("keydown",function(e){if(e.key==="ArrowRight"){e.preventDefault();go(at()+1)}else if(e.key==="ArrowLeft"){e.preventDefault();go(at()-1)}});
+if(s.hasAttribute("data-autoplay")&&!rm&&n>1){var on=function(v){return function(){hold=v}};s.addEventListener("mouseenter",on(true));s.addEventListener("mouseleave",on(false));s.addEventListener("focusin",on(true));s.addEventListener("focusout",on(false));
+t=setInterval(function(){if(!hold&&!document.hidden&&!document.querySelector(".g-lb:not([hidden])"))go(at()+1)},5000)}});
+var box=null,im,cap,cnt,list=[],idx=0,opener=null,x0=null;
+function show(i){idx=(i%list.length+list.length)%list.length;var a=list[idx],pic=a.querySelector("img");im.src=a.getAttribute("href");im.alt=pic?pic.alt:"";cap.textContent=a.getAttribute("data-cap")||"";cap.hidden=!cap.textContent;cnt.textContent=list.length>1?(idx+1)+" / "+list.length:"";box.querySelector(".g-lb-p").hidden=box.querySelector(".g-lb-n").hidden=list.length<2}
+function close(){box.hidden=true;document.documentElement.style.overflow="";if(opener)opener.focus()}
+function build(){box=document.createElement("div");box.className="g-lb";box.hidden=true;box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label","Photo viewer");
+box.innerHTML='<button type="button" class="g-lb-x" aria-label="Close">&times;</button><button type="button" class="g-lb-p" aria-label="Previous photo">&#8249;</button><figure><img alt=""><figcaption></figcaption></figure><button type="button" class="g-lb-n" aria-label="Next photo">&#8250;</button><p class="g-lb-c" aria-live="polite"></p>';
+document.body.appendChild(box);im=box.querySelector("img");cap=box.querySelector("figcaption");cnt=box.querySelector(".g-lb-c");
+box.querySelector(".g-lb-x").addEventListener("click",close);box.querySelector(".g-lb-p").addEventListener("click",function(){show(idx-1)});box.querySelector(".g-lb-n").addEventListener("click",function(){show(idx+1)});
+box.addEventListener("click",function(e){if(e.target===box)close()});
+box.addEventListener("keydown",function(e){if(e.key==="Escape"){e.preventDefault();close()}else if(e.key==="ArrowRight")show(idx+1);else if(e.key==="ArrowLeft")show(idx-1);else if(e.key==="Tab"){var b=[].slice.call(box.querySelectorAll("button")).filter(function(x){return !x.hidden});var k=b.indexOf(document.activeElement);e.preventDefault();b[(k+(e.shiftKey?-1:1)+b.length)%b.length].focus()}});
+box.addEventListener("pointerdown",function(e){x0=e.clientX});box.addEventListener("pointerup",function(e){if(x0===null)return;var dx=e.clientX-x0;x0=null;if(Math.abs(dx)>50)show(idx+(dx<0?1:-1))})}
+document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("[data-lightbox] a.g-open"):null;if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();if(!box)build();
+list=[].slice.call(a.closest("[data-lightbox]").querySelectorAll("a.g-open"));opener=a;show(list.indexOf(a));box.hidden=false;document.documentElement.style.overflow="hidden";box.querySelector(".g-lb-x").focus()})})();`;
+
 export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContext): string {
   if (block.hidden) return "";
   const html = renderBlockBody(block, ctx);
@@ -251,8 +334,8 @@ function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): strin
       return wrap(block, `<div class="blk-split${picture ? "" : " no-image"} img-${block.imageSide}">${picture ? `<figure class="blk-figure">${picture}</figure>` : ""}${text}</div>`, ctx);
     }
     case "gallery": {
-      const items = block.images.map((im) => img(im)).filter(Boolean);
-      return items.length ? wrap(block, `${head(id, block.heading, ctx, t("heading"))}<ul class="gallery blk-gallery">${items.map((i) => `<li>${i}</li>`).join("")}</ul>`, ctx) : "";
+      const body = galleryHtml(block, ctx);
+      return body ? wrap(block, `${head(id, block.heading, ctx, t("heading"))}${body}`, ctx, block.style === "grid" ? "" : ` blk--g-${block.style}`) : "";
     }
     case "video": {
       const title = block.heading || block.caption || "Video";
@@ -617,12 +700,14 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
   }
   const dim = Math.min(85, Math.max(0, Math.round(layout.bgDim ?? 40))) / 100;
   const gl = pfx && GL_PHOTO_FX.has(pfx) && layout.bgImage ? ` data-fx="${pfx}" data-src="${esc(layout.bgImage)}"` : "";
+  // The owner's focal point keeps that part of the photo in view however the block is cropped.
+  const pos = layout.bgFocus ? `;background-position:${Math.min(100, Math.max(0, Math.round(layout.bgFocus.x)))}% ${Math.min(100, Math.max(0, Math.round(layout.bgFocus.y)))}%` : "";
   const bg = art
     ? renderArt(art)
     : photo && pfx
-      ? `<div class="blk-bg"${gl} aria-hidden="true"><i class="blk-photo" style="background-image:url('${photo}')"></i><span style="opacity:${dim}"></span></div>${pfx === "tilt" ? "" : PAUSE_BUTTON}`
+      ? `<div class="blk-bg"${gl} aria-hidden="true"><i class="blk-photo" style="background-image:url('${photo}')${pos}"></i><span style="opacity:${dim}"></span></div>${pfx === "tilt" ? "" : PAUSE_BUTTON}`
       : photo
-        ? `<div class="blk-bg" aria-hidden="true" style="background-image:url('${photo}')"><span style="opacity:${dim}"></span></div>`
+        ? `<div class="blk-bg" aria-hidden="true" style="background-image:url('${photo}')${pos}"><span style="opacity:${dim}"></span></div>`
         : "";
   // Blocks are <section>s; the hero (site parts) is a <header>.
   return html.replace(/^<(section|header)\b([^>]*?) class="([^"]*)"([^>]*)>/, (_m, tagName: string, before: string, classes: string, after: string) => {
@@ -1044,6 +1129,39 @@ footer.foot.foot.ink-dark,footer.foot.foot.ink-dark :is(a,.foot-name,p){color:#1
 @media (max-width:720px){:is(.cols-3,.cols-4) :is(.stats,.team,.feats){grid-template-columns:repeat(2,minmax(0,1fr))}:is(.cols-2,.cols-3,.cols-4) .plans{grid-template-columns:1fr}}
 @media (max-width:720px){.hide-phone{display:none!important}}
 @media (min-width:721px){.hide-computer{display:none!important}}
+/* gallery styles, captions and the viewer */
+.gallery li{position:relative}.g-open{display:block;width:100%;height:100%;cursor:zoom-in}
+.g-cap{position:absolute;left:0;right:0;bottom:0;padding:22px 12px 9px;font-size:13px;line-height:1.35;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.62));pointer-events:none}
+.g-masonry{list-style:none;margin:0;padding:0;columns:3 220px;column-gap:14px}
+.g-masonry li{break-inside:avoid;margin:0 0 14px}.g-masonry figure{margin:0}
+.g-masonry img{display:block;width:100%;height:auto;border-radius:10px}
+.g-masonry figcaption{font-size:14px;color:var(--ink-2);padding:7px 2px 0}
+.cols-2 .g-masonry{column-count:2}.cols-3 .g-masonry{column-count:3}.cols-4 .g-masonry{column-count:4}.cols-5 .g-masonry{column-count:5}.cols-6 .g-masonry{column-count:6}
+@media (max-width:720px){.g-masonry{columns:2!important;column-gap:10px}.g-masonry li{margin-bottom:10px}}
+.g-show{position:relative}
+.g-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:12px;outline-offset:3px}
+.g-track::-webkit-scrollbar{display:none}
+.g-slide{flex:0 0 100%;scroll-snap-align:start;margin:0;position:relative;aspect-ratio:16/9;background:var(--rule)}
+.g-slide img,.g-slide .g-open{display:block;width:100%;height:100%}.g-slide img{object-fit:cover}
+.g-slide figcaption{position:absolute;left:0;right:0;bottom:0;padding:36px 20px 16px;color:#fff;font-size:15px;background:linear-gradient(transparent,rgba(0,0,0,.6));pointer-events:none}
+.g-prev,.g-next{position:absolute;top:calc(50% - 14px);transform:translateY(-50%);width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.92);color:#111;font-size:28px;line-height:1;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.25);display:grid;place-items:center;padding:0 0 3px}
+.g-prev{left:12px}.g-next{right:12px}
+.g-dots{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
+.g-dots button{width:10px;height:10px;border-radius:50%;border:0;padding:0;background:currentColor;opacity:.25;cursor:pointer}
+.g-dots button[aria-current="true"]{opacity:1;background:var(--p)}
+.ink-light .g-dots button[aria-current="true"],.tone-brand .g-dots button[aria-current="true"]{background:currentColor}
+@media (max-width:720px){.g-slide{aspect-ratio:4/3}.g-prev,.g-next{width:38px;height:38px;font-size:24px}}
+.look-classic .g-masonry img,.look-classic .g-track{border-radius:0}
+.g-lb{position:fixed;inset:0;z-index:1000;background:rgba(8,10,14,.94);display:flex;align-items:center;justify-content:center;touch-action:pan-y;color:#fff}
+.g-lb[hidden]{display:none}
+.g-lb figure{margin:0;display:flex;flex-direction:column;align-items:center;max-width:92vw}
+.g-lb img{max-width:92vw;max-height:80vh;object-fit:contain;border-radius:4px;user-select:none;-webkit-user-drag:none}
+.g-lb figcaption{margin-top:12px;max-width:60em;text-align:center;font-size:15px;color:#e5e7eb}
+.g-lb button{position:absolute;border:0;background:rgba(255,255,255,.12);color:#fff;width:48px;height:48px;border-radius:50%;font-size:30px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0 0 3px}
+.g-lb button:hover,.g-lb button:focus-visible{background:rgba(255,255,255,.25)}
+.g-lb-x{top:14px;right:14px}.g-lb-p{left:14px;top:50%;transform:translateY(-50%)}.g-lb-n{right:14px;top:50%;transform:translateY(-50%)}
+.g-lb-c{position:absolute;bottom:12px;left:0;right:0;margin:0;text-align:center;font-size:13px;color:#9ca3af}
+@media (max-width:720px){.g-lb-p,.g-lb-n{top:auto;bottom:40px;transform:none}}
 /* form block */
 .bform-box{max-width:620px}.bform-box .form-done{background:var(--card);color:var(--ink);border:1px solid var(--rule);border-left:4px solid var(--p);font-weight:600}.bform-box .form-done p{margin:0}.blk--form .section-head{margin-bottom:22px}
 .bform fieldset{border:0;margin:0;padding:0;min-width:0}

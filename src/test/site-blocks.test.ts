@@ -1285,3 +1285,91 @@ describe("forms", () => {
     expect(blockProblem({ ...(blocks[0] as object), fields: [{ id: "f1", type: "name", label: "Name", required: false }] } as never)).toMatch(/Email or a Phone/);
   });
 });
+
+describe("galleries and photos", () => {
+  const photo = (n: number, extra: Record<string, unknown> = {}) => ({ url: `https://img.example/${n}.jpg`, alt: `Job ${n}`, ...extra });
+  const gal = (extra: Record<string, unknown> = {}) => ({ id: "gal", type: "gallery", heading: "Our work", images: [photo(1, { caption: "Driveway <after>", focus: { x: 20, y: 80 } }), photo(2), photo(3)], ...extra });
+
+  it("parses styles, the viewer, autoplay, captions and focal points", async () => {
+    const { cleanImage, parseBlockLayout } = await import("@/server/services/dfy/site-blocks");
+    const [g] = parseSiteBlocks([gal()])!;
+    expect(g).toMatchObject({ style: "grid", lightbox: true, autoplay: false });
+    const images = (g as unknown as { images: Array<Record<string, unknown>> }).images;
+    expect(images[0]).toEqual({ url: "https://img.example/1.jpg", alt: "Job 1", caption: "Driveway <after>", focus: { x: 20, y: 80 } });
+    expect(images[1]).toEqual({ url: "https://img.example/2.jpg", alt: "Job 2" });
+    expect(parseSiteBlocks([gal({ style: "slideshow", autoplay: true, lightbox: false })])![0]).toMatchObject({ style: "slideshow", autoplay: true, lightbox: false });
+    expect(parseSiteBlocks([gal({ style: "carousel3d", autoplay: true })])![0]).toMatchObject({ style: "grid", autoplay: false });
+    expect(cleanImage({ url: "https://img.example/x.jpg", alt: "", focus: { x: 50, y: 50 }, caption: "  " })).toEqual({ url: "https://img.example/x.jpg", alt: "" });
+    expect(cleanImage({ url: "https://img.example/x.jpg", alt: "", focus: { x: 140.6, y: -3 } })!.focus).toEqual({ x: 100, y: 0 });
+    expect(cleanImage({ url: "https://img.example/x.jpg", alt: "", focus: { x: "1", y: 2 } })!.focus).toBeUndefined();
+    expect(cleanImage({ url: "https://img.example/x.jpg", alt: "", caption: "c".repeat(400) })!.caption).toHaveLength(SITE_BLOCK_LIMITS.imageCaption);
+    expect(parseBlockLayout({ bgImage: "https://img.example/bg.jpg", bgFocus: { x: 10, y: 90 } }, "cta")).toMatchObject({ bgFocus: { x: 10, y: 90 } });
+    expect(parseBlockLayout({ bgFocus: { x: 10, y: 90 } }, "cta")).toBeUndefined();
+  });
+
+  it("draws a grid with the viewer, captions over the photos and the crop point", () => {
+    const html = renderSitePage(content([gal()]), opts);
+    expect(html).toContain('<ul class="gallery blk-gallery" data-gallery data-lightbox>');
+    expect(html).toContain('<a class="g-open" href="https://img.example/1.jpg" data-i="0" data-cap="Driveway &lt;after&gt;" aria-label="Open photo: Job 1"><img src="https://img.example/1.jpg" alt="Job 1" loading="lazy" decoding="async" style="object-position:20% 80%"></a><span class="g-cap">Driveway &lt;after&gt;</span>');
+    expect(html).toContain('querySelectorAll(".g-show")');
+    // No viewer, no slideshow: no script.
+    const plain = renderSitePage(content([gal({ lightbox: false })]), opts);
+    expect(plain).not.toContain('class="g-open"');
+    expect(plain).not.toContain('querySelectorAll(".g-show")');
+  });
+
+  it("draws masonry and a slideshow, and keeps the builder still", () => {
+    const masonry = renderSitePage(content([gal({ style: "masonry" })]), opts);
+    expect(masonry).toMatch(/blk--gallery tone-plain blk--g-masonry/);
+    expect(masonry).toContain('<ul class="g-masonry" data-gallery data-lightbox><li><figure><a class="g-open"');
+    expect(masonry).toContain("<figcaption>Driveway &lt;after&gt;</figcaption>");
+    const show = renderSitePage(content([gal({ style: "slideshow", autoplay: true })]), opts);
+    expect(show).toContain('<div class="g-show" data-gallery data-lightbox data-autoplay role="region" aria-roledescription="carousel" aria-label="Our work"><div class="g-track" tabindex="0"><figure class="g-slide" role="group" aria-roledescription="slide" aria-label="1 of 3">');
+    expect(show).toContain('<button type="button" class="g-next" aria-label="Next photo">');
+    expect(show.match(/<div class="g-dots">(.*?)<\/div>/)![1].match(/<button/g)).toHaveLength(3);
+    const editor = renderSitePage(content([gal({ style: "slideshow", autoplay: true })]), { ...opts, preview: true, editor: true });
+    expect(editor).not.toContain("data-autoplay role=");
+    expect(editor).not.toContain('class="g-open"');
+    // One photo: no arrows or dots.
+    const one = renderSitePage(content([gal({ style: "slideshow", images: [photo(1)] })]), opts);
+    expect(one).not.toContain(`class="g-next"`);
+  });
+
+  it("keeps the chosen part of a background photo and the top photo in view", () => {
+    const html = renderSitePage(content([{ id: "ban", type: "cta", heading: "Hi", button: null, layout: { bgImage: "https://img.example/bg.jpg", bgFocus: { x: 15, y: 70 } } }]), opts);
+    expect(html).toContain(`<div class="blk-bg" aria-hidden="true" style="background-image:url('https://img.example/bg.jpg');background-position:15% 70%">`);
+    const parts = parseSiteParts({ hero: { photoPlace: "beside", photo: { url: "https://img.example/top.jpg", alt: "Top", focus: { x: 30, y: 10 } } } });
+    const beside = renderSitePage(content(null, { parts } as never), opts);
+    expect(beside).toContain('<img src="https://img.example/top.jpg" alt="Top" loading="eager" decoding="async" style="object-position:30% 10%">');
+    const behind = renderSitePage(content(null, { parts: parseSiteParts({ hero: { photoPlace: "behind", photo: { url: "https://img.example/top.jpg", alt: "Top", focus: { x: 30, y: 10 } } } }) } as never), opts);
+    expect(behind).toContain("background-image:url('https://img.example/top.jpg');background-position:30% 10%");
+  });
+
+  it("the viewer opens a photo, steps through, shows captions and closes back to the photo", async () => {
+    const { GALLERY_SCRIPT } = await import("@/server/services/dfy/site-render-blocks");
+    const html = renderSitePage(content([gal()]), opts);
+    const start = html.indexOf('<ul class="gallery blk-gallery"');
+    document.body.innerHTML = html.slice(start, html.indexOf("</ul>", start) + 5);
+    new Function(GALLERY_SCRIPT)();
+    const links = document.querySelectorAll<HTMLAnchorElement>("a.g-open");
+    links[0].focus();
+    links[0].click();
+    const box = document.querySelector(".g-lb") as HTMLElement;
+    expect(box.hidden).toBe(false);
+    expect(box.getAttribute("role")).toBe("dialog");
+    expect((box.querySelector("img") as HTMLImageElement).getAttribute("src")).toBe("https://img.example/1.jpg");
+    expect(box.querySelector("figcaption")!.textContent).toBe("Driveway <after>");
+    expect(box.querySelector(".g-lb-c")!.textContent).toBe("1 / 3");
+    expect(document.activeElement).toBe(box.querySelector(".g-lb-x"));
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    expect((box.querySelector("img") as HTMLImageElement).getAttribute("src")).toBe("https://img.example/3.jpg");
+    expect((box.querySelector("figcaption") as HTMLElement).hidden).toBe(true);
+    (box.querySelector(".g-lb-n") as HTMLButtonElement).click();
+    expect(box.querySelector(".g-lb-c")!.textContent).toBe("1 / 3");
+    box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(box.hidden).toBe(true);
+    expect(document.activeElement).toBe(links[0]);
+    document.body.innerHTML = "";
+    document.documentElement.style.overflow = "";
+  });
+});

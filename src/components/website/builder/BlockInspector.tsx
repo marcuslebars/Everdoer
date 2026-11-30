@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, ClipboardCopy, Copy, EyeOff, Plus, Trash2, X } from "lucide-react";
+import { useState } from "react";
+import { ArrowDown, ArrowUp, ClipboardCopy, Copy, Crosshair, EyeOff, Plus, Trash2, X } from "lucide-react";
 
 import { Switch } from "@/components/ui/switch";
 import { blockKind, blockProblem, blockTitle, mergeLayout } from "@/lib/site-builder";
@@ -6,6 +7,8 @@ import {
   BLOCK_TONES,
   FORM_FIELD_LABELS,
   FORM_FIELD_TYPES,
+  GALLERY_STYLE_LABELS,
+  GALLERY_STYLES,
   type BlockAnimation,
   type FormField,
   type FormFieldType,
@@ -30,6 +33,7 @@ import { AiAssist } from "./AiAssist";
 import { ArtEditor } from "./ArtEditor";
 import { DividerEditor } from "./DividerEditor";
 import { EffectsEditor } from "./EffectsEditor";
+import { FocusPicker } from "./FocusPicker";
 import { ImagePicker } from "./ImagePicker";
 import { LayoutEditor } from "./LayoutEditor";
 
@@ -301,28 +305,62 @@ function LinkEditor({ link, onChange, allowNone = true }: { link: BlockLink | nu
 
 // ── Images ───────────────────────────────────────────────────────────────────
 
-function ImageRow({ image, onChange, onRemove, onUp, onDown }: { image: BlockImage; onChange: (img: BlockImage) => void; onRemove: () => void; onUp?: () => void; onDown?: () => void }) {
+function ImageRow({
+  image,
+  onChange,
+  onRemove,
+  onUp,
+  onDown,
+  details = false,
+}: {
+  image: BlockImage;
+  onChange: (img: BlockImage) => void;
+  onRemove: () => void;
+  onUp?: () => void;
+  onDown?: () => void;
+  /** Gallery photos: a caption, and the focal point behind "Crop". */
+  details?: boolean;
+}) {
+  const [cropping, setCropping] = useState(false);
   return (
-    <div className="flex gap-2 rounded-md border border-border p-2">
-      <img src={image.url} alt="" className="h-14 w-16 flex-none rounded object-cover bg-secondary" />
-      <div className="min-w-0 flex-1 space-y-1">
-        <input className={inputCls} value={image.alt} maxLength={SITE_BLOCK_LIMITS.short} placeholder="Describe the photo (for screen readers)" onChange={(e) => onChange({ ...image, alt: e.target.value })} />
-        <div className="flex gap-1">
-          {onUp ? (
-            <button type="button" className={smallBtn} onClick={onUp} aria-label="Move up">
-              <ArrowUp className="h-3 w-3" />
-            </button>
+    <div className="space-y-2 rounded-md border border-border p-2">
+      <div className="flex gap-2">
+        <img src={image.url} alt="" className="h-14 w-16 flex-none rounded object-cover bg-secondary" style={image.focus ? { objectPosition: `${image.focus.x}% ${image.focus.y}%` } : undefined} />
+        <div className="min-w-0 flex-1 space-y-1">
+          <input className={inputCls} value={image.alt} maxLength={SITE_BLOCK_LIMITS.short} placeholder="Describe the photo (for screen readers)" onChange={(e) => onChange({ ...image, alt: e.target.value })} />
+          {details ? (
+            <input
+              className={inputCls}
+              value={image.caption ?? ""}
+              maxLength={SITE_BLOCK_LIMITS.imageCaption}
+              placeholder="Caption (optional, shown with the photo)"
+              aria-label="Caption"
+              onChange={(e) => onChange({ ...image, caption: e.target.value || undefined })}
+            />
           ) : null}
-          {onDown ? (
-            <button type="button" className={smallBtn} onClick={onDown} aria-label="Move down">
-              <ArrowDown className="h-3 w-3" />
+          <div className="flex gap-1">
+            {onUp ? (
+              <button type="button" className={smallBtn} onClick={onUp} aria-label="Move up">
+                <ArrowUp className="h-3 w-3" />
+              </button>
+            ) : null}
+            {onDown ? (
+              <button type="button" className={smallBtn} onClick={onDown} aria-label="Move down">
+                <ArrowDown className="h-3 w-3" />
+              </button>
+            ) : null}
+            {details ? (
+              <button type="button" className={cn(smallBtn, cropping && "bg-secondary")} aria-expanded={cropping} onClick={() => setCropping((v) => !v)}>
+                <Crosshair className="h-3 w-3" /> Crop
+              </button>
+            ) : null}
+            <button type="button" className={smallBtn} onClick={onRemove} aria-label="Remove photo">
+              <X className="h-3 w-3" /> Remove
             </button>
-          ) : null}
-          <button type="button" className={smallBtn} onClick={onRemove} aria-label="Remove photo">
-            <X className="h-3 w-3" /> Remove
-          </button>
+          </div>
         </div>
       </div>
+      {details && cropping ? <FocusPicker url={image.url} focus={image.focus} onChange={(f) => onChange({ ...image, focus: f })} /> : null}
     </div>
   );
 }
@@ -415,6 +453,7 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
               <ImageRow
                 key={`${img.url}-${i}`}
                 image={img}
+                details
                 onChange={(next) => onChange({ images: block.images.map((x, j) => (j === i ? next : x)) }, true)}
                 onRemove={() => onChange({ images: block.images.filter((_, j) => j !== i) })}
                 onUp={i > 0 ? () => onChange({ images: swap(block.images, i, i - 1) }) : undefined}
@@ -423,6 +462,20 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
             ))}
             {block.images.length < L.galleryImages ? <ImagePicker onPick={(img) => onChange({ images: [...block.images, img] })} uploadImage={uploadImage} photos={photos} /> : null}
           </div>
+          <Choice label="Style" value={block.style ?? "grid"} options={GALLERY_STYLES.map((g) => [g, GALLERY_STYLE_LABELS[g]])} onChange={(v) => onChange({ style: v, ...(v === "slideshow" ? {} : { autoplay: false }) })} />
+          <p className={hintCls}>
+            {block.style === "masonry" ? "Whole photos in columns, each its own height." : block.style === "slideshow" ? "One photo at a time with arrows and dots; visitors can swipe." : "Every photo cropped to the same shape. Crop sets which part shows."}
+          </p>
+          <div className="flex items-center justify-between text-sm">
+            <span>Open photos big when clicked</span>
+            <Switch checked={block.lightbox !== false} onCheckedChange={(on) => onChange({ lightbox: on })} aria-label="Open photos big when clicked" />
+          </div>
+          {block.style === "slideshow" ? (
+            <div className="flex items-center justify-between text-sm">
+              <span>Move on by itself</span>
+              <Switch checked={Boolean(block.autoplay)} onCheckedChange={(on) => onChange({ autoplay: on })} aria-label="Move on by itself" />
+            </div>
+          ) : null}
         </>
       );
       break;
