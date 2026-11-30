@@ -7,9 +7,9 @@ const labelCls = "block text-xs font-medium text-foreground mb-1";
 const smallBtn = "inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-secondary disabled:opacity-50";
 const on = "bg-primary text-primary-foreground border-primary";
 /** Blocks with cards or photos to tilt. */
-const TILT_TYPES = new Set<SiteBlockType>(["section", "gallery", "testimonials", "image_text", "video", "accordion"]);
+const TILT_TYPES = new Set<SiteBlockType>(["section", "gallery", "testimonials", "image_text", "video", "accordion", "stats", "pricing", "team", "features"]);
 /** Blocks with a list of cards, photos or buttons to bring in one by one. */
-const STAGGER_TYPES = new Set<SiteBlockType>(["section", "gallery", "testimonials", "buttons", "contact", "accordion"]);
+const STAGGER_TYPES = new Set<SiteBlockType>(["section", "gallery", "testimonials", "buttons", "contact", "accordion", "stats", "pricing", "team", "features", "logos"]);
 
 /**
  * A block's effects (docs/site-builder.md → "Effects"): its scroll-in animation (or the site's

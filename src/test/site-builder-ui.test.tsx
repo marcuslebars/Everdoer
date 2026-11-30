@@ -496,3 +496,15 @@ describe("header and footer text on the page", () => {
     expect(applyTextEdit(base, "header.announcement.text", "  ", where)).toBeNull();
   });
 });
+
+describe("more blocks in the builder", () => {
+  it("says what each new block still needs and edits their list fields on the page", () => {
+    const ba = { id: "bfa", type: "beforeafter", hidden: false, tone: "plain", heading: "", before: { url: "https://x/b.jpg", alt: "" }, after: null, caption: "" } as unknown as SiteBlock;
+    expect(blockProblem(ba)).toBe("Add both photos.");
+    expect(blockProblem({ id: "mpx", type: "map", hidden: false, tone: "plain", heading: "", address: " ", height: 380 } as unknown as SiteBlock)).toBe("Type an address or place.");
+    expect(blockProblem({ id: "spc", type: "spacer", hidden: false, tone: "plain", height: 40, line: false } as unknown as SiteBlock)).toBeNull();
+    const sts = { id: "sts", type: "stats", hidden: false, tone: "plain", heading: "", items: [{ value: "15", label: "Years" }], count: true } as unknown as SiteBlock;
+    const next = applyTextEdit({ blocks: [sts], customPages: [], menu: null, edits: {} as SiteEditsDraft }, "block.sts.items.0.value", " 20+ ", { pageId: null, faqs: [], steps: [] })!;
+    expect((next.blocks[0] as unknown as { items: Array<{ value: string }> }).items[0].value).toBe("20+");
+  });
+});

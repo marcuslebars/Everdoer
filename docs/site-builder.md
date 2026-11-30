@@ -379,6 +379,27 @@ block list, or click them in the preview: `@header`, `@footer`). Stored in `part
 - Both panels show a Google-style preview, cut where Google cuts (about 60 / 155 characters).
 - Descriptions drop `==highlight==` markers.
 
+### More blocks
+
+- **Before and after** (`beforeafter`): two photos, the "before" on top cut at a line the visitor
+  drags. The line is a real range input (keyboard and screen-reader friendly) moved by
+  `BLOCKS_SCRIPT`; without script it shows half and half. Needs both photos.
+- **Numbers** (`stats`): up to 6 big values with labels, counting up once as they scroll into view
+  (`count`; the value's prefix, commas, decimals and suffix are kept: "1,200+", "4.9★"; not for
+  reduced motion).
+- **Pricing** (`pricing`): up to 4 plans: name, price, period, features (one per line), a button,
+  "Most popular".
+- **Team** (`team`): up to 12 people: photo (initials without one), name, role, a line about them.
+- **Features** (`features`): up to 12 points, each with an icon from a fixed set
+  (`src/lib/site-feature-icons.ts`, Lucide, ISC), a title and a line.
+- **Logos** (`logos`): up to 12 logos in a centred strip, grey until hovered (optional).
+- **Map** (`map`): a Google map of any address or place (no API key; same embed as the contact
+  block), with a height.
+- **Space** (`spacer`): 8–240 px of room, optionally with a thin line.
+
+Numbers, pricing, team and features take 2–4 columns (Layout), stagger and tilt. List fields
+(values, labels, names, prices, titles) are editable on the page.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

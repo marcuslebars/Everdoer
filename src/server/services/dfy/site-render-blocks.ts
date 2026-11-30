@@ -3,6 +3,7 @@ import { ART_3D, BLOCK_ANIMATIONS, DIVIDER_PATHS, GL_PHOTO_FX, MARQUEE_SEPARATOR
 import type { BlockImage, BlockLayout, BlockLink, CustomSiteBlock, SocialNetwork } from "./site-blocks";
 import type { SiteFacts } from "./site-content";
 import { editAttr, esc, rich, safeHref } from "./site-render";
+import { featureIconSvg } from "@/lib/site-feature-icons";
 
 /**
  * Drawing the owner's own blocks (site-blocks.ts) as HTML. Same rules as site-render.ts:
@@ -197,6 +198,72 @@ function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): strin
         " has-art",
       );
     }
+    case "beforeafter": {
+      const before = img(block.before);
+      const after = img(block.after);
+      if (!before || !after) {
+        // Only one photo so far: show it (the builder flags the block until both are in).
+        const one = before || after;
+        return one ? wrap(block, `${head(id, block.heading, ctx, t("heading"))}<figure class="blk-figure ba-one">${one}</figure>`, ctx) : "";
+      }
+      // The "before" photo is on top, cut at --ba; the range input (keyboard and touch friendly) moves the cut.
+      return wrap(
+        block,
+        `${head(id, block.heading, ctx, t("heading"))}<figure class="ba-wrap"><div class="ba" style="--ba:50%">${after}<div class="ba-before">${before}</div><span class="ba-tag ba-tag-b" aria-hidden="true">Before</span><span class="ba-tag ba-tag-a" aria-hidden="true">After</span><span class="ba-handle" aria-hidden="true"></span><input class="ba-range" type="range" min="0" max="100" value="50" aria-label="Slide to compare before and after"></div>${block.caption || ctx.editor ? `<figcaption${editAttr(ctx, t("caption"))}>${esc(block.caption)}</figcaption>` : ""}</figure>`,
+        ctx,
+      );
+    }
+    case "stats":
+      return wrap(
+        block,
+        `${head(id, block.heading, ctx, t("heading"))}<ul class="stats">${block.items
+          .map((it, i) => `<li><strong class="stat-num"${block.count ? " data-count" : ""}${editAttr(ctx, t(`items.${i}.value`))}>${esc(it.value)}</strong>${it.label || ctx.editor ? `<span${editAttr(ctx, t(`items.${i}.label`))}>${esc(it.label)}</span>` : ""}</li>`)
+          .join("")}</ul>`,
+        ctx,
+      );
+    case "pricing":
+      return wrap(
+        block,
+        `${head(id, block.heading, ctx, t("heading"), block.text || ctx.editor ? `<p${editAttr(ctx, t("text"))}>${esc(block.text)}</p>` : "")}<ul class="plans">${block.items
+          .map(
+            (it, i) =>
+              `<li class="plan${it.featured ? " plan-featured" : ""}">${it.featured ? '<span class="plan-badge">Most popular</span>' : ""}<h3${editAttr(ctx, t(`items.${i}.name`))}>${esc(it.name)}</h3><p class="plan-price"><strong${editAttr(ctx, t(`items.${i}.price`))}>${esc(it.price)}</strong>${it.period || ctx.editor ? ` <span${editAttr(ctx, t(`items.${i}.period`))}>${esc(it.period)}</span>` : ""}</p>${it.features.length ? `<ul class="plan-list">${it.features.map((f) => `<li>${featureIconSvg("check")}<span>${esc(f)}</span></li>`).join("")}</ul>` : ""}${linkButton(it.button, it.featured ? "btn btn-accent" : "btn btn-ghost", ctx)}</li>`,
+          )
+          .join("")}</ul>`,
+        ctx,
+      );
+    case "team":
+      return wrap(
+        block,
+        `${head(id, block.heading, ctx, t("heading"))}<ul class="team">${block.items
+          .map((it, i) => {
+            const photo = img(it.photo);
+            const initials = it.name.split(/\s+/).map((w) => w[0] ?? "").join("").slice(0, 2).toUpperCase();
+            return `<li><div class="team-photo">${photo || `<span aria-hidden="true">${esc(initials)}</span>`}</div><h3${editAttr(ctx, t(`items.${i}.name`))}>${esc(it.name)}</h3>${it.role || ctx.editor ? `<p class="team-role"${editAttr(ctx, t(`items.${i}.role`))}>${esc(it.role)}</p>` : ""}${it.bio || ctx.editor ? `<p class="team-bio"${editAttr(ctx, t(`items.${i}.bio`), true)}>${esc(it.bio)}</p>` : ""}</li>`;
+          })
+          .join("")}</ul>`,
+        ctx,
+      );
+    case "features":
+      return wrap(
+        block,
+        `${head(id, block.heading, ctx, t("heading"))}<ul class="feats">${block.items
+          .map((it, i) => `<li><span class="feat-icon">${featureIconSvg(it.icon)}</span><h3${editAttr(ctx, t(`items.${i}.title`))}>${esc(it.title)}</h3>${it.text || ctx.editor ? `<p${editAttr(ctx, t(`items.${i}.text`))}>${esc(it.text)}</p>` : ""}</li>`)
+          .join("")}</ul>`,
+        ctx,
+      );
+    case "logos": {
+      const items = block.images.map((im) => img(im)).filter(Boolean);
+      return items.length ? wrap(block, `${head(id, block.heading, ctx, t("heading"))}<ul class="logos${block.grayscale ? " logos-grey" : ""}">${items.map((i) => `<li>${i}</li>`).join("")}</ul>`, ctx) : "";
+    }
+    case "map":
+      return wrap(
+        block,
+        `${head(id, block.heading, ctx, t("heading"))}<iframe class="blk-map-full" src="${esc(mapEmbedUrl(block.address))}" title="Map: ${esc(block.address)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" style="height:${block.height}px"></iframe>`,
+        ctx,
+      );
+    case "spacer":
+      return wrap(block, `<div class="spacer${block.line ? " spacer-line" : ""}" style="height:${block.height}px" aria-hidden="true"></div>`, ctx);
     case "accordion":
       return wrap(
         block,
@@ -469,8 +536,24 @@ export function usesArt(html: string): boolean {
   return /\b(has-art|pfx-tilt)\b/.test(html);
 }
 
+/** True when the page needs BLOCKS_SCRIPT (a before/after slider or counting numbers). */
+export function usesBlocksScript(html: string): boolean {
+  return /class="ba-range"|\sdata-count[\s>]/.test(html);
+}
+
+/**
+ * Small page script for blocks that need one: the before/after slider follows its range input,
+ * and numbers count up once as they scroll into view (not for visitors who ask for less motion).
+ */
+export const BLOCKS_SCRIPT = `(function(){Array.prototype.forEach.call(document.querySelectorAll(".ba"),function(b){var r=b.querySelector(".ba-range");if(!r)return;var set=function(){b.style.setProperty("--ba",r.value+"%")};r.addEventListener("input",set);set()});
+var ns=document.querySelectorAll(".stat-num[data-count]");if(!ns.length||!("IntersectionObserver" in window)||(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches))return;
+function run(el){var m=/^([^\\d]*)([\\d,]*\\.?\\d+)(.*)$/.exec(el.textContent||"");if(!m)return;var raw=m[2].replace(/,/g,""),end=parseFloat(raw),dec=(raw.split(".")[1]||"").length,comma=m[2].indexOf(",")>=0,t0=null,dur=1400;
+function fmt(v){var s=v.toFixed(dec);if(comma){var p=s.split(".");p[0]=p[0].replace(/\\B(?=(\\d{3})+(?!\\d))/g,",");s=p.join(".")}return m[1]+s+m[3]}
+function step(ts){if(t0===null)t0=ts;var k=Math.min(1,(ts-t0)/dur),e=1-Math.pow(1-k,3);el.textContent=fmt(end*e);if(k<1)requestAnimationFrame(step)}el.textContent=fmt(0);requestAnimationFrame(step)}
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){io.unobserve(e.target);run(e.target)}})},{threshold:.4});Array.prototype.forEach.call(ns,function(n){io.observe(n)})})();`;
+
 /** The cards and photos that tilt toward the pointer in a block with "tilt". */
-const TILT_TARGETS = ".gallery li,.blk-quotes li,.steps li,.blk-figure,.fact,.door,.rate,.acc-item,.blk-video,.sheet>li";
+const TILT_TARGETS = ".gallery li,.blk-quotes li,.steps li,.blk-figure,.fact,.door,.rate,.acc-item,.blk-video,.sheet>li,.plan,.team>li,.feats>li,.stats>li";
 
 export function usesTilt(html: string): boolean {
   return /\bfx-tilt\b/.test(html);
@@ -603,7 +686,7 @@ sec._artRun=function(){if(!running&&live()){running=true;requestAnimationFrame(t
 size();draw(false);sec._artRun();var t;window.addEventListener("resize",function(){clearTimeout(t);t=setTimeout(function(){size();draw(false)},150)})}})();`;
 
 /** The lists whose items come in one by one with "stagger". */
-const STAGGER_LISTS = ".gallery,.blk-quotes,.steps,.sheet,.facts,.blk-buttons,.highlights,.blk-contact,.blk-social,.acc";
+const STAGGER_LISTS = ".gallery,.blk-quotes,.steps,.sheet,.facts,.blk-buttons,.highlights,.blk-contact,.blk-social,.acc,.stats,.plans,.team,.feats,.logos";
 
 /** Block styles, shared by every look (looks restyle `.section`, `.btn` and headings around them). */
 export const BLOCK_CSS = `
@@ -771,4 +854,48 @@ footer.foot.foot.ink-dark,footer.foot.foot.ink-dark :is(a,.foot-name,p){color:#1
 .foot-social{margin-top:6px;gap:8px}
 .foot-social a{display:inline-block;padding:4px 12px;border:1px solid currentColor;border-radius:999px;text-decoration:none;font-size:14px}
 .foot-copy{grid-column:1/-1;opacity:.75}
+.ba-wrap{margin:0}
+.ba{position:relative;overflow:hidden;border-radius:var(--radius,10px);aspect-ratio:16/10;background:var(--card);user-select:none;touch-action:pan-y}
+.ba img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ba-before{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--ba,50%)) 0 0)}
+.ba-handle{position:absolute;top:0;bottom:0;left:var(--ba,50%);width:3px;margin-left:-1.5px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.15);pointer-events:none}
+.ba-handle::after{content:"\\2194";position:absolute;top:50%;left:50%;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;background:#fff;color:#15202a;display:grid;place-items:center;font-size:20px;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.ba-tag{position:absolute;top:12px;padding:4px 10px;border-radius:999px;background:rgba(0,0,0,.55);color:#fff;font-size:13px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;pointer-events:none}
+.ba-tag-b{left:12px}.ba-tag-a{right:12px}
+.ba-range{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;-webkit-appearance:none;appearance:none}
+.ba-range:focus-visible+*,.ba:focus-within .ba-handle::after{outline:3px solid var(--a);outline-offset:2px}
+.ba-wrap figcaption{margin-top:10px;color:var(--ink-2);font-size:15px}
+.stats{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:24px;text-align:center}
+.stat-num{display:block;font-size:clamp(2.2rem,6vw,3.4rem);font-weight:900;line-height:1.05;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--p-deep)}
+.tone-brand .stat-num,.ink-light .stat-num{color:inherit}
+.stats span{display:block;margin-top:6px;font-weight:600;opacity:.85}
+.plans{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px;align-items:stretch}
+.plan{position:relative;display:flex;flex-direction:column;gap:12px;background:var(--card);color:var(--ink);border:1px solid var(--rule);border-radius:var(--radius,14px);padding:26px 24px}
+.plan-featured{border:2px solid var(--a);box-shadow:0 18px 40px -18px rgba(15,23,42,.35)}
+.plan-badge{position:absolute;top:-13px;left:24px;background:var(--a);color:var(--on-a);font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;padding:4px 10px;border-radius:999px}
+.plan h3{margin:0;font-size:1.15rem}
+.plan-price{margin:0;color:var(--ink-2)}.plan-price strong{font-size:2.2rem;font-weight:900;color:var(--ink);letter-spacing:-.02em}
+.plan-list{list-style:none;margin:0;padding:0;display:grid;gap:8px;flex:1;align-content:start}
+.plan-list li{display:flex;gap:8px;align-items:flex-start}.plan-list svg{width:18px;height:18px;flex:none;margin-top:3px;color:var(--a)}
+.plan .btn{align-self:stretch;justify-content:center}
+.team{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:28px;text-align:center}
+.team-photo{width:132px;height:132px;margin:0 auto 14px;border-radius:50%;overflow:hidden;background:var(--p-soft);display:grid;place-items:center;font-size:2.2rem;font-weight:800;color:var(--p-deep)}
+.team-photo img{width:100%;height:100%;object-fit:cover}
+.team h3{margin:0;font-size:1.1rem}.team-role{margin:4px 0 0;font-weight:600;opacity:.75}.team-bio{margin:8px 0 0;font-size:15px;opacity:.85}
+.feats{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:26px}
+.feat-icon{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;background:color-mix(in srgb,var(--a) 16%,transparent);color:var(--p-deep);margin-bottom:12px}
+.tone-brand .feat-icon,.ink-light .feat-icon{color:inherit;background:rgba(255,255,255,.14)}
+.feat-icon svg{width:26px;height:26px}
+.feats h3{margin:0 0 6px;font-size:1.1rem}.feats p{margin:0;opacity:.85}
+.al-center .feats li{text-align:center}.al-center .feat-icon{margin-inline:auto}
+.logos{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:28px 44px}
+.logos img{max-height:56px;max-width:160px;width:auto;object-fit:contain;transition:filter .25s,opacity .25s}
+.logos-grey img{filter:grayscale(1);opacity:.7}.logos-grey li:hover img{filter:none;opacity:1}
+.blk-map-full{display:block;width:100%;border:0;border-radius:var(--radius,10px)}
+.blk--spacer{padding-top:0;padding-bottom:0}
+.spacer{position:relative}.spacer-line::after{content:"";position:absolute;left:0;right:0;top:50%;border-top:1px solid var(--rule)}
+:is(.cols-2) :is(.stats,.plans,.team,.feats){grid-template-columns:repeat(2,minmax(0,1fr))}
+:is(.cols-3) :is(.stats,.plans,.team,.feats){grid-template-columns:repeat(3,minmax(0,1fr))}
+:is(.cols-4) :is(.stats,.plans,.team,.feats){grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:720px){:is(.cols-3,.cols-4) :is(.stats,.team,.feats){grid-template-columns:repeat(2,minmax(0,1fr))}:is(.cols-2,.cols-3,.cols-4) .plans{grid-template-columns:1fr}}
 `;

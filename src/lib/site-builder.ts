@@ -85,6 +85,22 @@ export function blockProblem(block: SiteBlock): string | null {
       return block.items?.some((it) => it.text?.trim()) ? null : "Add some words to scroll.";
     case "accordion":
       return block.items?.some((it) => it.title?.trim()) ? null : "Add an item with a title.";
+    case "beforeafter":
+      return block.before && block.after ? null : "Add both photos.";
+    case "stats":
+      return block.items?.some((it) => it.value?.trim()) ? null : "Add a number.";
+    case "pricing":
+      return block.items?.some((it) => it.name?.trim()) ? null : "Add a plan with a name.";
+    case "team":
+      return block.items?.some((it) => it.name?.trim()) ? null : "Add a person.";
+    case "features":
+      return block.items?.some((it) => it.title?.trim()) ? null : "Add a point with a title.";
+    case "logos":
+      return block.images?.length ? null : "Add a logo.";
+    case "map":
+      return block.address?.trim() ? null : "Type an address or place.";
+    case "spacer":
+      return null;
   }
 }
 
@@ -215,6 +231,20 @@ export function removePage(draft: { customPages: SiteCustomPage[]; menu: SiteMen
 }
 
 // ── Editing text on the page ─────────────────────────────────────────────────
+
+/** Lengths for list-item fields of the newer blocks (what parseCustomBlock keeps). */
+const ITEM_MAX: Record<string, number> = {
+  "stats.value": 16,
+  "stats.label": 60,
+  "pricing.name": 40,
+  "pricing.price": 20,
+  "pricing.period": 30,
+  "team.name": 60,
+  "team.role": 60,
+  "team.bio": 300,
+  "features.title": 60,
+  "features.text": 240,
+};
 
 interface TextDraft {
   blocks: SiteBlock[];
@@ -349,10 +379,26 @@ export function applyTextEdit<D extends TextDraft>(
     } else if (path.length === 3 && path[0] === "items" && Array.isArray(block.items)) {
       const field = path[2];
       const allowed =
-        block.type === "testimonials" ? ["quote", "name", "detail"] : block.type === "buttons" ? ["label"] : block.type === "marquee" ? ["text"] : block.type === "accordion" ? ["title", "body"] : [];
+        block.type === "testimonials"
+          ? ["quote", "name", "detail"]
+          : block.type === "buttons"
+            ? ["label"]
+            : block.type === "marquee"
+              ? ["text"]
+              : block.type === "accordion"
+                ? ["title", "body"]
+                : block.type === "stats"
+                  ? ["value", "label"]
+                  : block.type === "pricing"
+                    ? ["name", "price", "period"]
+                    : block.type === "team"
+                      ? ["name", "role", "bio"]
+                      : block.type === "features"
+                        ? ["title", "text"]
+                        : [];
       if (!allowed.includes(field)) return null;
-      const max = block.type === "marquee" ? MAX.marqueeItem : block.type === "accordion" ? MAX[`accordion.${field}`] : MAX[field];
-      const v = clip(raw, max, field === "quote" || (block.type === "accordion" && field === "body"));
+      const max = block.type === "marquee" ? MAX.marqueeItem : block.type === "accordion" ? MAX[`accordion.${field}`] : (ITEM_MAX[`${block.type}.${field}`] ?? MAX[field]);
+      const v = clip(raw, max, field === "quote" || field === "bio" || (block.type === "accordion" && field === "body"));
       if (!v && field !== "detail") return null;
       const items = setIn(block.items as Array<Record<string, unknown>>, Number(path[1]), { [field]: v });
       if (!items) return null;
