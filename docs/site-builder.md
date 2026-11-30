@@ -353,6 +353,20 @@ the site view and the builder draft (`parts`).
   `fullScreen` makes it at least as tall as the screen.
 - Without hero settings the look's own hero renders exactly as before.
 
+### Header and footer
+
+Both are on every page and selectable in the builder ("Header" above and "Footer" below the
+block list, or click them in the preview: `@header`, `@footer`). Stored in `parts.header` and
+`parts.footer` (`SiteHeader`, `SiteFooter`, cleaned by `parseSiteParts`).
+
+- **Header:** the owner's logo (uploaded; missing = the company logo), show logo / name / both,
+  logo size (24–96 px), sticky, background colour (text turns light or dark), hide the phone, a
+  button, and an announcement strip above it (text editable on the page, optional link and colour).
+- **Footer:** a few lines about the business (editable on the page), up to 8 links and 8 social
+  pages (checked like the contact block's), hide the contact details or the areas we serve, a
+  "© year name" line, background colour.
+- Without settings both render exactly as before.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

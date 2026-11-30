@@ -757,4 +757,18 @@ header.hx.hx.has-div{overflow:visible}
 .blk--marquee.has-div{overflow:clip;overflow-clip-margin:border-box}
 .hx.ink-light .btn-ghost{color:#fff;border-color:rgba(255,255,255,.75);background:rgba(255,255,255,.06)}
 .hx.ink-dark .btn-ghost{color:inherit;border-color:currentColor;background:transparent}
+.top-sticky{position:sticky;top:0;z-index:40}
+div.top.top.ink-light,div.top.top.ink-light :is(.brand,.wordmark,.menu a,.top-links a:not(.btn)){color:#fff}
+div.top.top.ink-dark,div.top.top.ink-dark :is(.brand,.wordmark,.menu a,.top-links a:not(.btn)){color:#15202a}
+.top-btn{padding:8px 16px;font-size:15px;min-height:0}
+.announce{background:var(--p-deep);text-align:center;font-weight:600;font-size:14px;padding:9px 16px;line-height:1.35}
+.announce.ink-light,.announce.ink-light a{color:#fff}.announce.ink-dark,.announce.ink-dark a{color:#15202a}
+.announce a{text-decoration:underline;text-underline-offset:3px}
+footer.foot.foot.ink-light,footer.foot.foot.ink-light :is(a,.foot-name,p){color:#fff}
+footer.foot.foot.ink-dark,footer.foot.foot.ink-dark :is(a,.foot-name,p){color:#15202a}
+.foot-text p{margin:0 0 .6em;opacity:.9;max-width:52ch}
+.foot-links ul,.foot-social{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px}
+.foot-social{margin-top:6px;gap:8px}
+.foot-social a{display:inline-block;padding:4px 12px;border:1px solid currentColor;border-radius:999px;text-decoration:none;font-size:14px}
+.foot-copy{grid-column:1/-1;opacity:.75}
 `;

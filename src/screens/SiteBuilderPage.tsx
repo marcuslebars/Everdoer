@@ -20,6 +20,7 @@ import { BlockList } from "@/components/website/builder/BlockList";
 import { BuilderPreview, type PreviewDevice } from "@/components/website/builder/BuilderPreview";
 import { HeroPanel } from "@/components/website/builder/HeroPanel";
 import { MenuPanel, PageSettingsPanel } from "@/components/website/builder/PagePanels";
+import { FooterPanel, HeaderPanel } from "@/components/website/builder/PartsPanels";
 import { StylePanel } from "@/components/website/builder/StylePanel";
 import { useCompanies } from "@/lib/api-hooks";
 import { useOrg } from "@/lib/org-context";
@@ -52,7 +53,7 @@ const MIN_WIDTH = 900;
 const PREVIEW_DEBOUNCE_MS = 350;
 const SETTINGS_HREF = "/settings?section=website";
 
-type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | null;
+type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | { kind: "header" } | { kind: "footer" } | null;
 
 function useWide(): boolean {
   const [wide, setWide] = useState(() => typeof window === "undefined" || window.innerWidth >= MIN_WIDTH);
@@ -335,7 +336,11 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   };
 
   const uploadImage = useCallback((file: File) => uploadBlockImage(orgId, companyId, file), [orgId, companyId]);
-  const onSelect = useCallback((id: string | null) => setPanel(id === PART_IDS.hero ? { kind: "hero" } : id ? { kind: "block", id } : null), []);
+  const onSelect = useCallback(
+    (id: string | null) =>
+      setPanel(id === PART_IDS.hero ? { kind: "hero" } : id === PART_IDS.header ? { kind: "header" } : id === PART_IDS.footer ? { kind: "footer" } : id ? { kind: "block", id } : null),
+    [],
+  );
 
   if (isLoading || (site && !history)) {
     return (
@@ -413,6 +418,19 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         onChange={(hero, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), hero } }), typing ? "hero" : null)}
       />
     );
+  } else if (panel?.kind === "header") {
+    inspector = (
+      <HeaderPanel
+        header={draft.parts?.header ?? {}}
+        companyLogo={data.logoUrl ?? null}
+        photos={data.photos}
+        uploadImage={uploadImage}
+        onClose={() => setPanel(null)}
+        onChange={(header, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), header } }), typing ? "header" : null)}
+      />
+    );
+  } else if (panel?.kind === "footer") {
+    inspector = <FooterPanel footer={draft.parts?.footer ?? {}} onClose={() => setPanel(null)} onChange={(footer, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), footer } }), typing ? "footer" : null)} />;
   } else if (panel?.kind === "page" && page) {
     inspector = (
       <PageSettingsPanel
@@ -496,6 +514,17 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   );
 
   const fixedRow = (text: string) => <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">{text}</p>;
+  /** The header and footer (every page): rows like a block's, which open their panels. */
+  const partRow = (kind: "header" | "footer", label: string, hint: string) => (
+    <button
+      type="button"
+      onClick={() => setPanel({ kind })}
+      className={cn("flex w-full items-center justify-between rounded-md border border-dashed px-2.5 py-2 text-left text-xs font-medium hover:bg-secondary", panel?.kind === kind ? "border-primary bg-primary/5" : "border-border")}
+    >
+      <span>{label}</span>
+      <span className="text-muted-foreground">{hint}</span>
+    </button>
+  );
   /** The home page's top: a row like a block's, which opens its panel. */
   const heroRow = (
     <button
@@ -580,6 +609,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           {phoneView === "blocks" ? (
             <div className="space-y-1.5 p-3 pb-28">
               <p className="text-xs text-muted-foreground">Tap a block to change it. Hold the handle to drag, or use the arrows.</p>
+              {partRow("header", "Header", "Logo, button, strip")}
               {page ? fixedRow("Page title") : heroRow}
               {blocks.length === 0 ? <p className="rounded-md border border-dashed border-border px-2.5 py-3 text-center text-xs text-muted-foreground">No blocks yet. Use Add block below.</p> : null}
               <BlockList
@@ -591,9 +621,10 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
                 onToggleHidden={(id) => changeBlocks(blocks.map((b) => (b.id === id ? ({ ...b, hidden: !b.hidden } as SiteBlock) : b)))}
               />
               {!page || page.showQuote ? fixedRow("Quote form (always last)") : null}
+              {partRow("footer", "Footer", "Text, links, socials")}
             </div>
           ) : (
-            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={panel?.kind === "hero" ? PART_IDS.hero : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
+            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={panel?.kind === "hero" || panel?.kind === "header" || panel?.kind === "footer" ? PART_IDS[panel.kind] : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
           )}
         </main>
 
@@ -606,7 +637,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         <Sheet open={Boolean(inspector)} onOpenChange={(open) => !open && setPanel(null)}>
           {/* Inputs at 16px so phones don't zoom in on focus; the panel brings its own close button. */}
           <SheetContent hideClose side="bottom" className="flex h-[92dvh] flex-col rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] [&_input]:text-base [&_select]:text-base [&_textarea]:text-base">
-            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : "Edit block"}</SheetTitle>
+            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : panel?.kind === "header" ? "Header" : panel?.kind === "footer" ? "Footer" : "Edit block"}</SheetTitle>
             <div className="min-h-0 flex-1">{inspector}</div>
           </SheetContent>
         </Sheet>
@@ -706,6 +737,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
                 ) : null}
               </div>
               <p className="text-xs text-muted-foreground">Drag blocks to move them. Click one to change it, or click any text on the page and type.</p>
+              {partRow("header", "Header", "Logo, button, strip")}
               {page ? <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">Page title</p> : heroRow}
               {blocks.length === 0 ? <p className="rounded-md border border-dashed border-border px-2.5 py-3 text-center text-xs text-muted-foreground">No blocks yet. Use Add block below.</p> : null}
               <BlockList
@@ -716,6 +748,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
                 onToggleHidden={(id) => changeBlocks(blocks.map((b) => (b.id === id ? ({ ...b, hidden: !b.hidden } as SiteBlock) : b)))}
               />
               {!page || page.showQuote ? <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">Quote form (always last)</p> : null}
+              {partRow("footer", "Footer", "Text, links, socials")}
             </div>
           </div>
           <div className="border-t border-border p-3">
@@ -725,7 +758,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
         {/* Preview */}
         <main className="min-w-0 flex-1">
-          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={panel?.kind === "hero" ? PART_IDS.hero : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
+          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={panel?.kind === "hero" || panel?.kind === "header" || panel?.kind === "footer" ? PART_IDS[panel.kind] : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
         </main>
 
         {/* Inspector */}

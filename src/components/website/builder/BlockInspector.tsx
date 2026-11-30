@@ -8,6 +8,7 @@ import {
   parseVideoUrl,
   SITE_BLOCK_LIMITS,
   MARQUEE_SEPARATORS,
+  SOCIAL_NETWORK_LABELS,
   SOCIAL_NETWORKS,
   type MarqueeSeparator,
   type BlockImage,
@@ -31,16 +32,7 @@ const hintCls = "text-xs text-muted-foreground mt-1";
 const smallBtn = "inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-secondary disabled:opacity-50";
 
 const TONE_LABEL: Record<BlockTone, string> = { plain: "Plain", tinted: "Soft colour", brand: "Main colour" };
-const SOCIAL_LABEL: Record<SocialNetwork, string> = {
-  facebook: "Facebook",
-  instagram: "Instagram",
-  tiktok: "TikTok",
-  youtube: "YouTube",
-  linkedin: "LinkedIn",
-  x: "X",
-  google: "Google",
-  nextdoor: "Nextdoor",
-};
+const SOCIAL_LABEL = SOCIAL_NETWORK_LABELS;
 
 export interface InspectorProps {
   /** The site's default scroll-in animation (Style), and playing this block's animation in the preview. */
