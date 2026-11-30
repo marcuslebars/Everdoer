@@ -700,6 +700,18 @@ interface PageMeta {
   url: string;
   /** JSON-LD blocks for this page. */
   jsonLd: unknown[];
+  /** This page's own share picture (else the site's). */
+  image?: string | null;
+  /** Keep out of search engines. */
+  noindex?: boolean;
+}
+
+/** The home page's title and description as we'd write them (the builder shows them as the defaults). */
+export function homeSeoDefaults(content: SiteContent): { title: string; description: string } {
+  const parts = content.settings.parts;
+  const bare: SiteContent = { ...content, settings: { ...content.settings, parts: parts ? { ...parts, seo: undefined } : parts } };
+  const m = homeMeta(bare, { url: "" } as SiteRenderOptions);
+  return { title: m.title, description: m.description };
 }
 
 function homeMeta(content: SiteContent, opts: SiteRenderOptions): PageMeta {
@@ -707,9 +719,10 @@ function homeMeta(content: SiteContent, opts: SiteRenderOptions): PageMeta {
   const copy = effectiveCopy(content);
   const trade = f.tradeId ? tradeProfile(f.tradeId).noun : null;
   const titleBits = [f.name, content.mode === "price_page" ? "Services and prices" : trade && f.serviceArea ? `${trade} in ${f.serviceArea}` : trade ?? f.serviceArea];
+  const seo = content.settings.parts?.seo;
   return {
-    title: titleBits.filter(Boolean).join(" | ").slice(0, 120),
-    description: (copy.subhead.length >= 60 ? copy.subhead : `${copy.subhead} ${copy.about}`).slice(0, 300),
+    title: seo?.title ?? titleBits.filter(Boolean).join(" | ").slice(0, 120),
+    description: seo?.description ?? plainText(copy.subhead.length >= 60 ? copy.subhead : `${copy.subhead} ${copy.about}`).slice(0, 300),
     url: opts.url,
     jsonLd: [buildJsonLd(content, opts)],
   };
@@ -721,13 +734,14 @@ function head(content: SiteContent, opts: SiteRenderOptions, theme: SiteTheme, l
   const pair = fontPair(content.settings.design?.fonts);
   const designFonts = pair ? fontsHref([pair]) : null;
   const { title, description } = meta;
-  const image = safeHref(f.photos[0]) ?? safeHref(f.logoUrl);
+  const seo = content.settings.parts?.seo;
+  const image = safeHref(meta.image ?? null) ?? safeHref(seo?.image?.url ?? null) ?? safeHref(f.photos[0]) ?? safeHref(f.logoUrl);
   const canonical = safeHref(meta.url);
-  const icon = safeHref(opts.faviconUrl) ?? safeHref(f.logoUrl);
+  const icon = safeHref(seo?.favicon?.url ?? null) ?? safeHref(opts.faviconUrl) ?? safeHref(f.logoUrl);
   return `<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(title)}</title>
-<meta name="description" content="${esc(description)}">
+<meta name="description" content="${esc(description)}">${meta.noindex ? '\n<meta name="robots" content="noindex">' : ""}
 ${canonical ? `<link rel="canonical" href="${canonical}">` : ""}
 ${opts.preview ? '<meta name="robots" content="noindex,nofollow">' : ""}
 <meta name="theme-color" content="${esc(theme.primary)}">
@@ -1143,10 +1157,12 @@ function subpageMeta(content: SiteContent, opts: SiteRenderOptions, page: SitePa
   if (page.kind === "custom") {
     const firstText = page.page.blocks.flatMap((b) => ("body" in b && b.body ? [b.body] : "text" in b && b.text ? [b.text] : [])).find(Boolean) ?? "";
     return {
-      title: `${page.label} | ${f.name}`.slice(0, 120),
-      description: (page.page.description || firstText.replace(/\s+/g, " ") || `${page.label} from ${f.name}. ${reach}`).slice(0, 300),
+      title: page.page.seoTitle ?? `${page.label} | ${f.name}`.slice(0, 120),
+      description: plainText(page.page.description || firstText.replace(/\s+/g, " ") || `${page.label} from ${f.name}. ${reach}`).slice(0, 300),
       url,
       jsonLd: [breadcrumbLd(opts, f.name, page)],
+      image: page.page.image?.url ?? null,
+      noindex: page.page.noindex === true,
     };
   }
   const services = f.services.slice(0, 4).map((s) => s.label.toLowerCase());

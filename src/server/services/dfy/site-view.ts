@@ -10,6 +10,7 @@ import { parseAppliedIndustryPack } from "@/server/services/packs/types";
 import { loadOrganizationBrand } from "@/server/services/platform-brand";
 import type { TenantServiceContext } from "@/server/services/shared";
 
+import { homeSeoDefaults } from "./site-render";
 import type { SiteBlock, SiteCustomPage, SiteMenuItem } from "./site-blocks";
 import { defaultSiteSteps, effectiveCopy, effectiveSteps, parseSiteContent, siteBlocks, SITE_SECTION_LABELS, type SiteContent, type SiteEdits } from "./site-content";
 import { cloudflareConfig, type DomainDns, type DomainStatus } from "./site-domain";
@@ -124,6 +125,8 @@ const EMPTY_EDITING = {
   /** The look "auto" picks for this trade, and the photo the top shows without a chosen one. */
   autoLook: "bold" as SiteThemeId,
   defaultHeroPhoto: null as string | null,
+  /** The home page's title and description in Google without the owner's own. */
+  seoDefaults: { title: "", description: "" },
 };
 
 /** The owner-editable parts: sections, service lines, questions, steps and the writer note. */
@@ -169,6 +172,7 @@ function contentEditing(content: SiteContent): typeof EMPTY_EDITING {
     design: content.settings.design ?? null,
     parts: content.settings.parts ?? null,
     autoLook: resolveSiteTheme("auto", content.facts.tradeId),
+    seoDefaults: homeSeoDefaults(content),
     defaultHeroPhoto: content.facts.photos[0] ?? (content.settings.stockPhoto !== false ? (content.stockPhoto?.url ?? null) : null),
   };
 }

@@ -275,6 +275,12 @@ export interface SiteCustomPage {
   /** Hidden pages aren't served, listed in the sitemap or linked from the menu. */
   hidden: boolean;
   blocks: CustomSiteBlock[];
+  /** The title in Google and link previews; missing = "Title | Business". */
+  seoTitle?: string;
+  /** The picture when the page is shared; missing = the site's. */
+  image?: BlockImage;
+  /** Kept out of Google (and the sitemap), still visible to anyone with the link. */
+  noindex?: boolean;
 }
 
 /**

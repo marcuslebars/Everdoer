@@ -67,6 +67,7 @@ function view(over: Partial<SiteView> = {}, site: Partial<NonNullable<SiteView["
       parts: null,
       autoLook: "bold",
       defaultHeroPhoto: null,
+      seoDefaults: { title: "", description: "" },
     pages: null,
     stock: null,
       theme: "auto",

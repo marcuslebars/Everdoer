@@ -480,9 +480,17 @@ export function parseCustomPages(raw: unknown): SiteCustomPage[] {
       showQuote: r.showQuote !== false,
       hidden: r.hidden === true,
       blocks: parsePageBlocks(r.blocks),
+      ...pageSeo(r),
     });
   }
   return out;
+}
+
+/** A page's own search title, share picture and "keep out of Google" (only what's set). */
+function pageSeo(r: Record<string, unknown>): Pick<SiteCustomPage, "seoTitle" | "image" | "noindex"> {
+  const seoTitle = cleanLine(r.seoTitle, 70);
+  const image = cleanImage(r.image);
+  return { ...(seoTitle ? { seoTitle } : {}), ...(image ? { image } : {}), ...(r.noindex === true ? { noindex: true } : {}) };
 }
 
 /**

@@ -60,6 +60,7 @@ function site(patch: Partial<Site> = {}): Site {
     parts: null,
     autoLook: "bold",
     defaultHeroPhoto: null,
+    seoDefaults: { title: "", description: "" },
     pages: null,
     stock: null,
     theme: "auto",
