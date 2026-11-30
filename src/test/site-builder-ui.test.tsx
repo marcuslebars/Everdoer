@@ -4,6 +4,10 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// Whole-screen flows (render the builder, click through panels, save) take ~3 s each here and
+// about twice that on a busy CI runner; the 5 s default timed them out there.
+vi.setConfig({ testTimeout: 20_000 });
+
 import type { SiteView } from "@/lib/site-api";
 import type { SiteBlock, SiteEditsDraft } from "@/lib/site-blocks";
 import {
