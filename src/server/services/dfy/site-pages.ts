@@ -165,7 +165,8 @@ export function sitePageUrl(homeUrl: string, path: string | null): string {
 export function siteSitemapXml(content: SiteContent, homeUrl: string, lastmod: string | null): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const day = lastmod && /^\d{4}-\d{2}-\d{2}/.test(lastmod) ? lastmod.slice(0, 10) : null;
-  const urls = [homeUrl, ...sitePages(content).map((p) => sitePageUrl(homeUrl, p.path))];
+  // Pages the owner keeps out of Google aren't listed either.
+  const urls = [homeUrl, ...sitePages(content).filter((p) => !(p.kind === "custom" && p.page.noindex)).map((p) => sitePageUrl(homeUrl, p.path))];
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 ${urls.map((u) => `  <url><loc>${esc(u)}</loc>${day ? `<lastmod>${day}</lastmod>` : ""}</url>`).join("\n")}

@@ -4,6 +4,8 @@ import { Switch } from "@/components/ui/switch";
 import { createMenuItem, defaultMenu } from "@/lib/site-builder";
 import { pageSlug, SITE_BLOCK_LIMITS, type SiteCustomPage, type SiteMenuItem } from "@/lib/site-blocks";
 
+import { ImageField, SearchPreview } from "./SeoPanels";
+
 const inputCls =
   "w-full bg-background border border-border rounded-md px-2.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/50";
 const labelCls = "block text-xs font-medium text-foreground mb-1";
@@ -32,9 +34,15 @@ export function PageSettingsPanel({
   onChange,
   onRemove,
   onClose,
+  siteName,
+  photos,
+  uploadImage,
 }: {
   page: SiteCustomPage;
   siteUrl: string;
+  siteName: string;
+  photos: string[];
+  uploadImage: (file: File) => Promise<string>;
   /** The address it got last time it was saved (null if new or hidden). */
   livePath: string | null;
   onChange: (patch: Partial<SiteCustomPage>, typing?: boolean) => void;
@@ -58,6 +66,11 @@ export function PageSettingsPanel({
             {livePath && livePath !== page.path ? ` (now at /${livePath}: a page we made already uses that address)` : ""}
           </span>
         </label>
+        <SearchPreview title={page.seoTitle || `${page.title || "Untitled page"} | ${siteName}`} url={address} description={page.description || "From the first text on the page."} />
+        <label className="block">
+          <span className={labelCls}>Title in Google (optional)</span>
+          <input className={inputCls} value={page.seoTitle ?? ""} maxLength={70} placeholder={`${page.title || "Untitled page"} | ${siteName}`} onChange={(e) => onChange({ seoTitle: e.target.value || undefined }, true)} />
+        </label>
         <label className="block">
           <span className={labelCls}>Description for Google (optional)</span>
           <textarea className={`${inputCls} resize-y`} rows={3} value={page.description} maxLength={SITE_BLOCK_LIMITS.pageDescription} onChange={(e) => onChange({ description: e.target.value }, true)} />
@@ -72,6 +85,12 @@ export function PageSettingsPanel({
           <Switch checked={!page.hidden} onCheckedChange={(on) => onChange({ hidden: !on })} aria-label="Page is live" />
         </div>
         {page.hidden ? <p className={hintCls}>Hidden pages aren't on your site or in its menu. You can still edit them here.</p> : null}
+        <div className="flex items-center justify-between text-sm">
+          <span>Show in Google</span>
+          <Switch checked={!page.noindex} onCheckedChange={(on) => onChange({ noindex: on ? undefined : true })} aria-label="Show in Google" />
+        </div>
+        {page.noindex ? <p className={hintCls}>Kept out of Google and the sitemap. Anyone with the link can still open it (handy for thank-you or private pages).</p> : null}
+        <ImageField label="Picture when shared (optional)" hint="Empty uses the site's picture." value={page.image} fallback={null} photos={photos} uploadImage={uploadImage} onChange={(img) => onChange({ image: img })} />
       </div>
       <div className="border-t border-border px-4 py-3">
         <button type="button" className={`${smallBtn} text-destructive`} onClick={onRemove}>

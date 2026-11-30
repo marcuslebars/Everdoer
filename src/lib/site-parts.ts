@@ -58,13 +58,26 @@ export interface SiteFooter {
   bgColor?: string;
 }
 
+/** Search and sharing for the home page, plus the site-wide share picture and tab icon. */
+export interface SiteSeo {
+  /** The home page's title in Google; missing = ours (name, trade and area). */
+  title?: string;
+  /** The home page's description in Google; missing = from the line under the headline. */
+  description?: string;
+  /** The picture when any page is shared (Facebook, texts); missing = the first photo, else the logo. */
+  image?: BlockImage;
+  /** The little icon in the browser tab; missing = the logo. */
+  favicon?: BlockImage;
+}
+
 export interface SiteParts {
   hero?: SiteHero;
+  seo?: SiteSeo;
   header?: SiteHeader;
   footer?: SiteFooter;
 }
 
-export const SITE_PART_LIMITS = { kicker: 80, announcement: 120, footerText: 400, footerLinks: 8, socials: 8, logoHeight: [24, 96] } as const;
+export const SITE_PART_LIMITS = { seoTitle: 70, seoDescription: 160, kicker: 80, announcement: 120, footerText: 400, footerLinks: 8, socials: 8, logoHeight: [24, 96] } as const;
 
 /** The builder addresses parts as these ids in the preview (data-block) and its panel. */
 export const PART_IDS = { hero: "@hero", header: "@header", footer: "@footer" } as const;

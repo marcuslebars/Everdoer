@@ -1,4 +1,4 @@
-import { HERO_PHOTO_PLACES, SITE_PART_LIMITS, type HeroPhotoPlace, type SiteFooter, type SiteHeader, type SiteHero, type SiteParts } from "@/lib/site-parts";
+import { HERO_PHOTO_PLACES, SITE_PART_LIMITS, type HeroPhotoPlace, type SiteFooter, type SiteHeader, type SiteHero, type SiteParts, type SiteSeo } from "@/lib/site-parts";
 
 import { cleanLine, PHOTO_FX, type BlockLayout } from "@/lib/site-blocks";
 
@@ -18,6 +18,23 @@ export function parseSiteParts(raw: unknown): SiteParts | undefined {
   if (header) out.header = header;
   const footer = parseFooter(r.footer);
   if (footer) out.footer = footer;
+  const seo = parseSeo(r.seo);
+  if (seo) out.seo = seo;
+  return Object.keys(out).length ? out : undefined;
+}
+
+function parseSeo(raw: unknown): SiteSeo | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: SiteSeo = {};
+  const title = cleanLine(r.title, SITE_PART_LIMITS.seoTitle);
+  if (title) out.title = title;
+  const description = cleanLine(r.description, SITE_PART_LIMITS.seoDescription);
+  if (description) out.description = description;
+  const image = cleanImage(r.image);
+  if (image) out.image = image;
+  const favicon = cleanImage(r.favicon);
+  if (favicon) out.favicon = favicon;
   return Object.keys(out).length ? out : undefined;
 }
 

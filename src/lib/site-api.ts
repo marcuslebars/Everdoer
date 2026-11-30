@@ -69,6 +69,8 @@ export interface SiteView {
     autoLook: SiteThemeId;
     /** The photo at the top when the owner hasn't chosen one (their first, else stock). */
     defaultHeroPhoto: string | null;
+    /** The home page's title and description in Google as we'd write them. */
+    seoDefaults: { title: string; description: string };
     /** The stock photo for the top while the owner has no photos (Unsplash). */
     stock: null | {
       available: boolean;

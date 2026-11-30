@@ -367,6 +367,18 @@ block list, or click them in the preview: `@header`, `@footer`). Stored in `part
   "© year name" line, background colour.
 - Without settings both render exactly as before.
 
+### Search and sharing
+
+- **Home page** ("Search and sharing" next to the home page's name): its title and description in
+  Google (missing = ours, shown as the placeholder from `homeSeoDefaults`), the picture when any
+  page is shared (`og:image`; missing = the first photo, else the logo) and the tab icon (missing
+  = the org favicon, else the logo). Stored in `parts.seo`.
+- **The owner's pages** (Page settings): a title in Google (missing = "Title | Business"), a
+  share picture, and "Show in Google" off (`noindex`: a robots noindex tag and left out of the
+  sitemap; the page still opens for anyone with the link, e.g. a thank-you page).
+- Both panels show a Google-style preview, cut where Google cuts (about 60 / 155 characters).
+- Descriptions drop `==highlight==` markers.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

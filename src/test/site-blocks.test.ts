@@ -981,3 +981,47 @@ describe("header and footer", () => {
     expect(ed).toContain('data-edit="footer.text"');
   });
 });
+
+describe("search and sharing", () => {
+  it("parses the home page's search settings and a page's own", async () => {
+    expect(parseSiteParts({ seo: { title: " Snow removal in Barrie ", description: "We plow.", image: { url: "https://img.example/share.jpg", alt: "" }, favicon: { url: "ftp://x" } } })).toEqual({
+      seo: { title: "Snow removal in Barrie", description: "We plow.", image: { url: "https://img.example/share.jpg", alt: "" } },
+    });
+    const { parseCustomPages } = await import("@/server/services/dfy/site-blocks");
+    const [page] = parseCustomPages([{ id: "p-thanks", title: "Thanks", seoTitle: "Thank you", image: { url: "https://img.example/t.jpg", alt: "" }, noindex: true, blocks: [] }]);
+    expect(page).toMatchObject({ seoTitle: "Thank you", image: { url: "https://img.example/t.jpg", alt: "" }, noindex: true });
+  });
+
+  it("uses them in the page's title, description, share picture, tab icon and robots", async () => {
+    const c = content([]);
+    const withSeo = { ...c, settings: { ...c.settings, parts: parseSiteParts({ seo: { title: "Snow <removal> in Barrie", description: "We plow by 6 am.", image: { url: "https://img.example/share.jpg", alt: "" }, favicon: { url: "https://img.example/icon.png", alt: "" } } }) } } as typeof c;
+    const html = renderSitePage(withSeo, opts);
+    expect(html).toContain("<title>Snow &lt;removal&gt; in Barrie</title>");
+    expect(html).toContain('<meta name="description" content="We plow by 6 am.">');
+    expect(html).toContain('<meta property="og:image" content="https://img.example/share.jpg">');
+    expect(html).toContain('<link rel="icon" href="https://img.example/icon.png">');
+    expect(html).not.toContain('name="robots"');
+
+    const { renderSiteSubpage } = await import("@/server/services/dfy/site-render");
+    const { sitePages, siteSitemapXml } = await import("@/server/services/dfy/site-pages");
+    const pages = parseCustomPages([{ id: "p-thanks", path: "thanks", title: "Thanks", seoTitle: "Thank you!", image: { url: "https://img.example/t.jpg", alt: "" }, noindex: true, blocks: [] }, { id: "p-about", path: "about", title: "About", blocks: [] }]);
+    const site = { ...withSeo, settings: { ...withSeo.settings, customPages: pages } } as typeof c;
+    const entry = sitePages(site).find((p) => p.kind === "custom" && p.page.id === "p-thanks")!;
+    const sub = renderSiteSubpage(site, opts, entry);
+    expect(sub).toContain("<title>Thank you!</title>");
+    expect(sub).toContain('<meta name="robots" content="noindex">');
+    expect(sub).toContain('<meta property="og:image" content="https://img.example/t.jpg">');
+    const xml = siteSitemapXml(site, "https://pages.example/northshore", null);
+    expect(xml).toContain("https://pages.example/northshore/about");
+    expect(xml).not.toContain("/thanks");
+  });
+
+  it("gives the builder our home title and description without the owner's", async () => {
+    const { homeSeoDefaults } = await import("@/server/services/dfy/site-render");
+    const c = content([]);
+    const d = homeSeoDefaults({ ...c, settings: { ...c.settings, parts: { seo: { title: "Mine" } } } } as typeof c);
+    expect(d.title).not.toBe("Mine");
+    expect(d.title).toContain("Northshore");
+    expect(d.description.length).toBeGreaterThan(20);
+  });
+});
