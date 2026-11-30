@@ -8,7 +8,7 @@ import type { FeatureIcon } from "./site-feature-icons";
 
 export type SiteBlockSectionId = "services" | "steps" | "photos" | "about" | "reviews" | "faqs";
 
-export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion", "beforeafter", "stats", "pricing", "team", "features", "logos", "map", "spacer"] as const;
+export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion", "beforeafter", "stats", "pricing", "team", "features", "logos", "map", "spacer", "form"] as const;
 export type CustomBlockType = (typeof CUSTOM_BLOCK_TYPES)[number];
 export type SiteBlockType = "section" | CustomBlockType;
 
@@ -58,6 +58,10 @@ export const SITE_BLOCK_LIMITS = {
   featureItems: 12,
   logoImages: 12,
   spacerMax: 240,
+  formFields: 20,
+  formOptions: 12,
+  formLabel: 80,
+  formOption: 60,
 } as const;
 
 export interface BlockLink {
@@ -271,7 +275,44 @@ export type SiteBlock =
   | (CustomBase & { type: "features"; heading: string; items: Array<{ icon: FeatureIcon; title: string; text: string }> })
   | (CustomBase & { type: "logos"; heading: string; images: BlockImage[]; /** Grey until hovered. */ grayscale: boolean })
   | (CustomBase & { type: "map"; heading: string; /** What to show on the map: an address or place. */ address: string; height: number })
-  | (CustomBase & { type: "spacer"; height: number; /** A thin line across the middle. */ line: boolean });
+  | (CustomBase & { type: "spacer"; height: number; /** A thin line across the middle. */ line: boolean })
+  | (CustomBase & {
+      type: "form";
+      heading: string;
+      text: string;
+      fields: FormField[];
+      submitLabel: string;
+      /** Shown after it's sent. */
+      successMessage: string;
+      /** What the lead is about in Everdoer ("Job application"); empty = the heading. */
+      leadLabel: string;
+    });
+
+/** Kinds of question a form block can ask; name, email and phone fill the lead's own fields. */
+export const FORM_FIELD_TYPES = ["name", "email", "phone", "text", "textarea", "number", "date", "select", "radio", "checkboxes"] as const;
+export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
+export const FORM_FIELD_LABELS: Record<FormFieldType, string> = {
+  name: "Name",
+  email: "Email",
+  phone: "Phone",
+  text: "Short answer",
+  textarea: "Long answer",
+  number: "Number",
+  date: "Date",
+  select: "Dropdown",
+  radio: "One choice",
+  checkboxes: "Tick boxes",
+};
+export interface FormField {
+  /** Stable within the form (f1, f2…): names the input. */
+  id: string;
+  type: FormFieldType;
+  label: string;
+  required: boolean;
+  placeholder?: string;
+  /** For dropdowns, one choice and tick boxes. */
+  options?: string[];
+}
 
 export interface PricingPlan {
   name: string;
@@ -354,6 +395,7 @@ export const BLOCK_TYPE_LABELS: Record<SiteBlockType, string> = {
   logos: "Logos",
   map: "Map",
   spacer: "Space",
+  form: "Form",
 };
 
 /** One line of text: whitespace collapsed, control characters dropped, trimmed, capped. */
@@ -461,5 +503,20 @@ export function blockTemplate(type: CustomBlockType, id: string): Record<string,
       return { ...base, heading: "Where we are", address: "", height: 380 };
     case "spacer":
       return { ...base, height: 48, line: false };
+    case "form":
+      return {
+        ...base,
+        heading: "Send us a message",
+        text: "",
+        fields: [
+          { id: "f1", type: "name", label: "Your name", required: true },
+          { id: "f2", type: "phone", label: "Phone", required: false },
+          { id: "f3", type: "email", label: "Email", required: false },
+          { id: "f4", type: "textarea", label: "How can we help?", required: false },
+        ],
+        submitLabel: "Send",
+        successMessage: "Thanks, we got it. We'll be in touch soon.",
+        leadLabel: "",
+      };
   }
 }

@@ -1110,3 +1110,178 @@ describe("versions and device visibility", () => {
     expect(html).toContain("@media (max-width:720px){.hide-phone{display:none!important}}");
   });
 });
+
+describe("forms", () => {
+  const formBlock = (extra: Record<string, unknown> = {}) => ({
+    id: "signup",
+    type: "form",
+    heading: "Spring clean-up sign-up",
+    text: "Pick your week.",
+    fields: [
+      { id: "f1", type: "name", label: "Your name", required: true },
+      { id: "f2", type: "phone", label: "Phone" },
+      { id: "f3", type: "email", label: "Email" },
+      { id: "f4", type: "select", label: "Week", options: ["April 6", "April 13", ""], required: true },
+      { id: "f5", type: "checkboxes", label: "Extras", options: ["Aeration", "Edging"] },
+      { id: "f6", type: "textarea", label: "Anything else? <b>", placeholder: "Gate code…" },
+    ],
+    submitLabel: "Sign me up",
+    successMessage: "You're on the list.",
+    leadLabel: "Spring clean-up",
+    ...extra,
+  });
+
+  it("parses questions, drops ones that can't show, and needs a way to reply", () => {
+    const [b] = parseSiteBlocks([
+      formBlock({
+        fields: [
+          { id: "f1", type: "name", label: "Name" },
+          { id: "f1", type: "email", label: "Email", required: true },
+          { id: "x!", type: "radio", label: "Size", options: [] },
+          { id: "f9", type: "password", label: "Secret" },
+          { id: "f4", type: "text", label: "" },
+          { id: "f5", type: "radio", label: "When", options: ["AM", "PM"] },
+        ],
+      }),
+    ])!;
+    expect(b).toMatchObject({ type: "form", submitLabel: "Sign me up", leadLabel: "Spring clean-up" });
+    const fields = b.type === "form" ? b.fields : [];
+    expect(fields.map((f) => [f.id, f.type])).toEqual([
+      ["f1", "name"],
+      ["f2", "email"],
+      ["f5", "radio"],
+    ]);
+    expect(fields[1].required).toBe(true);
+    // No email or phone question: nothing to reply to, so the block is dropped.
+    expect(parseSiteBlocks([formBlock({ fields: [{ id: "f1", type: "name", label: "Name" }] })])!.filter((x) => x.type === "form")).toHaveLength(0);
+    const many = parseSiteBlocks([formBlock({ fields: Array.from({ length: 40 }, (_, i) => ({ id: `f${i}`, type: "email", label: `E${i}` })) })])!;
+    expect(many[0].type === "form" && many[0].fields).toHaveLength(SITE_BLOCK_LIMITS.formFields);
+  });
+
+  it("draws the form on the page, escaped, with the bot check and its script", () => {
+    const html = renderSitePage(content([formBlock()]), { ...opts, turnstileSiteKey: "0xSITEKEY" });
+    expect(html).toContain('<form class="form bform" data-endpoint="/api/public/forms/evpk_0123456789abcdef0123456789abcdef" data-title="Spring clean-up sign-up" data-lead="Spring clean-up" novalidate>');
+    expect(html).toContain('<div class="field bf" data-type="name" data-label="Your name" data-req="1"><label for="bf-signup-f1"><span>Your name</span> <span class="req" aria-hidden="true">*</span></label>');
+    expect(html).toContain('<option value="April 13">April 13</option>');
+    expect(html).toContain('<fieldset class="field bf bf-choices" data-type="checkboxes" data-label="Extras">');
+    expect(html).toContain('data-label="Anything else? &lt;b&gt;"');
+    expect(html).toContain('placeholder="Gate code…"');
+    expect(html).toContain('<label class="consent"><input type="checkbox" name="smsConsent"');
+    expect(html).toContain('<div class="cf-turnstile" data-sitekey="0xSITEKEY"></div>');
+    expect(html).toContain('<div class="form-done" hidden role="status" tabindex="-1"><p>You&#39;re on the list.</p></div>');
+    expect(html).toContain('querySelectorAll("form.bform")');
+    expect(html.match(/turnstile\/v0\/api\.js/g)).toHaveLength(1);
+    // No phone question → no text message consent line.
+    const noPhone = renderSitePage(content([formBlock({ fields: [{ id: "f1", type: "email", label: "Email" }] })]), opts);
+    expect(noPhone).toContain('class="form bform"');
+    expect(noPhone.match(/<label class="consent">/g)).toHaveLength(1); // the quote form's own
+    // Without a form key it can't send: nothing on the live page.
+    const none = renderSitePage(content([formBlock()]), { ...opts, formKey: null });
+    expect(none).not.toContain('class="form bform"');
+    expect(none).not.toContain('id="b-signup"');
+  });
+
+  it("is a non-sending preview in the builder", () => {
+    const html = renderSitePage(content([formBlock()]), { ...opts, preview: true, editor: true });
+    expect(html).toMatch(/<form class="form bform"[^>]*data-preview="1"/);
+    expect(html).toContain('data-edit="block.signup.fields.0.label"');
+    expect(html).not.toContain(`class="cf-turnstile"`);
+  });
+
+  it("loads in a frame from the app on the business's own domain, and the frame is the form alone", async () => {
+    const { renderFormFrame } = await import("@/server/services/dfy/site-render");
+    const c = content([formBlock()]);
+    const page = renderSitePage(c, { ...opts, formFrameBase: "https://app.everdoer.com/s/northshore/form-frame", embedFormOrigin: "https://app.everdoer.com" });
+    expect(page).toContain('<iframe data-bform="https://app.everdoer.com/s/northshore/form-frame/signup" title="Spring clean-up sign-up" loading="lazy"></iframe>');
+    expect(page).not.toContain('class="form bform"');
+    expect(page).toContain('querySelectorAll("iframe[data-bform]")');
+    const block = siteBlocks(c).find((b) => b.id === "signup")!;
+    const frame = renderFormFrame(c, { ...opts, turnstileSiteKey: "0xSITEKEY" }, block as never)!;
+    expect(frame).toContain('<body class="look-');
+    expect(frame).toContain("bform-body");
+    expect(frame).toContain('<meta name="robots" content="noindex">');
+    expect(frame).toContain('class="form bform"');
+    expect(frame).toContain("turnstile/v0/api.js");
+    expect(frame).toContain("parent.postMessage({evdForm:1");
+    expect(frame).not.toContain('<div class="top');
+    expect(renderFormFrame(c, { ...opts, formKey: null }, block as never)).toBeNull();
+  });
+
+  it("serves the frame only for a visible form block on a published site", async () => {
+    await generateSite(db.client, "c1");
+    await updateSiteEdits(db.client, "c1", { blocks: [formBlock(), { id: "note", type: "text", body: "Hi" }, { ...formBlock(), id: "hidden-form", hidden: true }] });
+    db.tables.public_form_keys = [{ organization_id: ORG, company_id: "c1", public_key: "evpk_x", form_type: "quote", active: true, created_at: "2026-01-01" }];
+    const slug = String(db.tables.company_sites[0].slug);
+    expect(await loadPublishedSitePage(slug, db.client, { kind: "form", blockId: "signup" })).toBeNull(); // still a draft
+    await setSiteStatus(db.client, "c1", "published");
+    expect((await loadPublishedSitePage(slug, db.client, { kind: "form", blockId: "signup" }))?.html).toContain('data-title="Spring clean-up sign-up"');
+    expect(await loadPublishedSitePage(slug, db.client, { kind: "form", blockId: "note" })).toBeNull();
+    expect(await loadPublishedSitePage(slug, db.client, { kind: "form", blockId: "hidden-form" })).toBeNull();
+    expect(await loadPublishedSitePage(slug, db.client, { kind: "form", blockId: "nope" })).toBeNull();
+  });
+
+  it("the page script checks answers and sends them as a lead", async () => {
+    const { BLOCK_FORM_SCRIPT } = await import("@/server/services/dfy/site-render-blocks");
+    const html = renderSitePage(content([formBlock()]), opts);
+    const start = html.indexOf('<div class="bform-box">');
+    const end = html.indexOf("</div></div>", start) + "</div></div>".length;
+    document.body.innerHTML = html.slice(start, end);
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      new Function(BLOCK_FORM_SCRIPT)();
+      const form = document.querySelector("form.bform") as HTMLFormElement;
+      const err = form.querySelector(".form-error") as HTMLElement;
+      const submit = () => form.dispatchEvent(new Event("submit", { cancelable: true }));
+      submit();
+      expect(err.hidden).toBe(false);
+      expect(err.textContent).toBe("Please fill in: Your name");
+      (form.querySelector("#bf-signup-f1") as HTMLInputElement).value = "Pat";
+      (form.querySelector("#bf-signup-f4") as HTMLSelectElement).value = "April 13";
+      submit();
+      expect(err.textContent).toBe("Please enter a phone number or an email so we can reach you.");
+      (form.querySelector("#bf-signup-f3") as HTMLInputElement).value = "nope";
+      submit();
+      expect(err.textContent).toBe("Please check the email address.");
+      (form.querySelector("#bf-signup-f3") as HTMLInputElement).value = "pat@example.com";
+      (form.querySelector("#bf-signup-f5-1") as HTMLInputElement).checked = true;
+      (form.querySelector("#bf-signup-f6") as HTMLTextAreaElement).value = "Side gate";
+      submit();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+      expect(url).toBe("/api/public/forms/evpk_0123456789abcdef0123456789abcdef");
+      const body = JSON.parse(String(init.body));
+      expect(body).toMatchObject({ name: "Pat", email: "pat@example.com", service: "Spring clean-up", message: "Form: Spring clean-up sign-up\nWeek: April 13\nExtras: Edging\nAnything else? <b>: Side gate" });
+      expect(body.phone).toBeUndefined();
+      expect(body.smsConsent).toBeUndefined();
+      expect(typeof body.formStartedAt).toBe("number");
+      await new Promise((r) => setTimeout(r, 0));
+      await new Promise((r) => setTimeout(r, 0));
+      expect(form.hidden).toBe(true);
+      expect((document.querySelector(".form-done") as HTMLElement).hidden).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      document.body.innerHTML = "";
+    }
+  });
+
+  it("the public lead schema takes what the script sends", async () => {
+    const { publicFormSubmissionSchema } = await import("@/server/services/lead-intake/public-form-envelope");
+    const ok = publicFormSubmissionSchema.safeParse({ name: "Pat", email: "pat@example.com", service: "Spring clean-up", message: "Form: x\nWeek: 1", page: "https://x.example/", formStartedAt: Date.now(), framed: true, embedOrigin: "https://x.example" });
+    expect(ok.success).toBe(true);
+  });
+
+  it("the builder can edit questions on the page and says what's missing", async () => {
+    const { applyTextEdit, blockProblem } = await import("@/lib/site-builder");
+    const blocks = parseSiteBlocks([formBlock()])! as never[];
+    const draft = { blocks, customPages: [], edits: {} };
+    const where = { pageId: null, faqs: [], steps: [] };
+    const next = applyTextEdit(draft as never, "block.signup.fields.0.label", "Full name", where) as unknown as { blocks: Array<{ fields: Array<{ label: string }>; submitLabel: string }> };
+    expect(next.blocks[0].fields[0].label).toBe("Full name");
+    const next2 = applyTextEdit(draft as never, "block.signup.submitLabel", "Count me in", where) as unknown as { blocks: Array<{ submitLabel: string }> };
+    expect(next2.blocks[0].submitLabel).toBe("Count me in");
+    expect(applyTextEdit(draft as never, "block.signup.fields.0.label", "", where)).toBeNull();
+    expect(blockProblem(blocks[0] as never)).toBeNull();
+    expect(blockProblem({ ...(blocks[0] as object), fields: [{ id: "f1", type: "name", label: "Name", required: false }] } as never)).toMatch(/Email or a Phone/);
+  });
+});

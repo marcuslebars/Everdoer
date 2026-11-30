@@ -19,7 +19,7 @@ export { MAX_AREA_PAGES };
 export const MAX_SERVICE_PAGES = 20;
 
 /** Paths a page may never take (they're other routes on the same host). */
-const RESERVED = new Set(["jobs", "plans", "sitemap-xml", "sitemap", "robots", "robots-txt", "s", "api", "embed", "_next", "_domain", "favicon-ico"]);
+const RESERVED = new Set(["jobs", "plans", "sitemap-xml", "sitemap", "robots", "robots-txt", "s", "api", "embed", "_next", "_domain", "favicon-ico", "form-frame"]);
 
 /** Words that mean "a region", not a town we can name a page after. */
 const NOT_A_TOWN = /\b(area|areas|region|regions|surrounding|surroundings|nearby|county|counties|district|km|kms|kilometres?|miles?|within|all|ontario|canada|province|gta|and more|etc)\b/i;

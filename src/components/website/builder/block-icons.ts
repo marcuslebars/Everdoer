@@ -9,6 +9,7 @@ import {
   Users,
   AlignLeft,
   ChevronsUpDown,
+  ClipboardList,
   Code2,
   Contact,
   GalleryHorizontalEnd,
@@ -45,4 +46,5 @@ export const BLOCK_ICONS: Record<SiteBlockType, LucideIcon> = {
   logos: Award,
   map: MapPin,
   spacer: SeparatorHorizontal,
+  form: ClipboardList,
 };

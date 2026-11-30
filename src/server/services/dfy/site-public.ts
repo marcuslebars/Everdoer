@@ -15,9 +15,10 @@ import { bookingPageUrl } from "@/server/services/scheduling/urls";
 import { parseOnlineBookingSettings } from "@/server/services/scheduling/rules";
 import { createSupabaseAdminClient } from "@/server/supabase/admin";
 
-import { isValidSlug, parseSiteContent, type SiteContent } from "./site-content";
-import { findSitePage, siteSitemapXml } from "./site-pages";
-import { renderSitePage, renderSiteSubpage, type SiteRenderOptions } from "./site-render";
+import type { CustomSiteBlock } from "./site-blocks";
+import { isValidSlug, parseSiteContent, siteBlocks, type SiteContent } from "./site-content";
+import { findSitePage, sitePages, siteSitemapXml } from "./site-pages";
+import { renderFormFrame, renderSitePage, renderSiteSubpage, type SiteRenderOptions } from "./site-render";
 import { siteUrl } from "./site-url";
 import { isPlacesConfigured } from "./places";
 import { appBaseUrlFor } from "@/server/services/platform-brand";
@@ -82,6 +83,7 @@ export async function siteRuntime(
     creditUrl: isDoneForYou(content.facts.brand) ? siteCreditUrl() : null,
     faviconUrl: site.favicon_url ?? null,
     embedFormOrigin: options.onCustomDomain ? appBaseUrlFor(content.facts.brand ?? "empirevu") : null,
+    formFrameBase: options.onCustomDomain ? `${appBaseUrlFor(content.facts.brand ?? "empirevu")}/s/${site.slug}/form-frame` : null,
     fxScriptUrl: `${appBaseUrlFor(content.facts.brand ?? "empirevu")}/site-fx/${SITE_FX_FILE}`,
     // Counted on the app (works from our pages host and the business's own domain alike).
     stats: { endpoint: `${appBaseUrlFor(content.facts.brand ?? "empirevu")}/api/public/sites/hit`, slug: site.slug },
@@ -95,8 +97,16 @@ export async function siteRuntime(
 
 const SITE_COLUMNS = "id, organization_id, company_id, slug, status, content, updated_at, favicon_url, custom_domain, custom_domain_status";
 
-/** What to render for a site: the home page, one of its extra pages, or its sitemap. */
-export type SiteRequest = { kind: "home" } | { kind: "page"; path: string } | { kind: "sitemap" };
+/** What to render for a site: the home page, one of its extra pages, its sitemap, or one form block's frame. */
+export type SiteRequest = { kind: "home" } | { kind: "page"; path: string } | { kind: "sitemap" } | { kind: "form"; blockId: string };
+
+/** A visible form block on the live site (the home page or a shown page of the owner's), else null. */
+export function findFormBlock(content: SiteContent, blockId: string): CustomSiteBlock | null {
+  const pageBlocks = sitePages(content).flatMap((p) => (p.kind === "custom" ? p.page.blocks : []));
+  const all = [...siteBlocks(content), ...pageBlocks];
+  const hit = all.find((b) => b.type === "form" && b.id === blockId && !b.hidden);
+  return hit && hit.type === "form" ? hit : null;
+}
 const HOME: SiteRequest = { kind: "home" };
 type PublicSiteRow = Pick<
   Tables<"company_sites">,
@@ -118,6 +128,13 @@ async function renderSite(
   if (request.kind === "sitemap") {
     const xml = siteSitemapXml(content, sitePublicUrl(site, content.facts.brand), site.updated_at);
     return { html: xml, etag: etagOf(xml) };
+  }
+  if (request.kind === "form") {
+    const block = findFormBlock(content, request.blockId);
+    if (!block) return null;
+    const runtime = await siteRuntime(admin, site, content, {});
+    const html = renderFormFrame(content, runtime, block);
+    return html ? { html, etag: etagOf(html) } : null;
   }
   const runtime = await siteRuntime(admin, site, content, options);
   const html = page ? renderSiteSubpage(content, runtime, page) : renderSitePage(content, runtime);
