@@ -730,3 +730,17 @@ describe("redirects", () => {
     expect(body.notFound).toEqual({ heading: "We can't find that page", text: "It may have moved or never existed. Here's where to go instead." });
   });
 });
+
+describe("checkup", () => {
+  it("lists what to fix and takes you there", async () => {
+    const empty = { id: "b-empty1", type: "text", hidden: false, tone: "plain", heading: "", body: "" } as unknown as SiteBlock;
+    siteView = view([...sections, empty]);
+    renderPage();
+    const button = screen.getByRole("button", { name: /^Checkup: 1 to fix/ });
+    fireEvent.click(button);
+    expect(await screen.findByText(/Nothing shows yet: add a heading or some text/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: /Go there/ })[0]);
+    // The block's own panel is open.
+    expect(await screen.findByText(/Add a heading or some text. It won.t show until then/)).toBeInTheDocument();
+  });
+});
