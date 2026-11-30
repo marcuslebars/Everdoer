@@ -325,6 +325,9 @@ describe("helpers", () => {
     ]);
     expect(pagesRewritePath("app.empirevu.com", "/acme", undefined, "app.empirevu.com")).toBeNull();
     expect(pagesRewritePath("pages.crankleads.com", "/acme", undefined, "pages.crankleads.com")).toBe("/s/acme");
+    expect(pagesRewritePath("pages.crankleads.com", "/acme/posts/spring-tips", undefined, "pages.crankleads.com")).toBe("/s/acme/posts/spring-tips");
+    expect(pagesRewritePath("pages.crankleads.com", "/acme/posts/feed.xml", undefined, "pages.crankleads.com")).toBe("/s/acme/posts/feed.xml");
+    expect(pagesRewritePath("pages.crankleads.com", "/acme/posts", undefined, "pages.crankleads.com")).toBe("/s/acme/posts");
     expect(pagesRewritePath("pages.crankleads.com", "/api/public/forms/x", undefined, "pages.crankleads.com")).toBeNull();
     expect(isLegacyPagesHost("pages.everdoer.com", "https://pages.everdoer.com", "pages.everdoer.com")).toBe(false);
     expect(pagesRewritePath("pages.everdoer.com", "/acme", "https://pages.everdoer.com")).toBe("/s/acme");

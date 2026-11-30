@@ -27,11 +27,12 @@ import { MenuPanel, PageSettingsPanel } from "@/components/website/builder/PageP
 import { FloatPanel, FooterPanel, HeaderPanel, PopupPanel } from "@/components/website/builder/PartsPanels";
 import { HomeSettingsPanel } from "@/components/website/builder/SeoPanels";
 import { TrackingPanel } from "@/components/website/builder/TrackingPanel";
+import { PostEditor, PostsPanel } from "@/components/website/builder/PostsPanel";
 import { StylePanel } from "@/components/website/builder/StylePanel";
 import { useCompanies } from "@/lib/api-hooks";
 import { useOrg } from "@/lib/org-context";
 import { useSettingsCompany } from "@/lib/settings-company";
-import { aiWriteBlock, aiWriteText, fetchBuilderPreview, uploadBlockImage, useSaveSiteEdits, useSite, type BuilderDraft, type SiteView } from "@/lib/site-api";
+import { aiWriteBlock, aiWritePost, aiWriteText, fetchBuilderPreview, uploadBlockImage, useSaveSiteEdits, useSite, type BuilderDraft, type SiteView } from "@/lib/site-api";
 import { SITE_BLOCK_LIMITS, type BlockLayout, type CustomBlockType, type CustomSiteBlock, type SiteBlock, type SiteCustomPage } from "@/lib/site-blocks";
 import {
   applyTextEdit,
@@ -55,6 +56,7 @@ import {
   pasteBlock,
 } from "@/lib/site-builder";
 import { FLOAT_KIND_LABELS, PART_IDS, POPUP_PREVIEW_ID, type SiteTracking } from "@/lib/site-parts";
+import { newPost } from "@/lib/site-posts";
 import { blockFromDraft, pageFromTemplate, type PageTemplate, type SectionPreset, type TemplateContext } from "@/lib/site-templates";
 import { cn } from "@/lib/utils";
 
@@ -63,7 +65,7 @@ const MIN_WIDTH = 900;
 const PREVIEW_DEBOUNCE_MS = 350;
 const SETTINGS_HREF = "/settings?section=website";
 
-type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | { kind: "header" } | { kind: "footer" } | { kind: "home" } | { kind: "popup" } | { kind: "float" } | { kind: "tracking" } | null;
+type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | { kind: "header" } | { kind: "footer" } | { kind: "home" } | { kind: "popup" } | { kind: "float" } | { kind: "tracking" } | { kind: "posts" } | { kind: "post"; id: string } | null;
 
 /** The Tracking row's hint: what's connected. */
 function trackingHint(t: SiteTracking | undefined): string {
@@ -102,6 +104,8 @@ function draftOf(site: NonNullable<SiteView["site"]>): BuilderDraft {
     color: site.color ?? null,
     design: site.design ?? null,
     parts: site.parts ?? null,
+    posts: site.posts ?? [],
+    blog: site.blog ?? null,
   };
 }
 
@@ -208,6 +212,10 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   const selectedId = panel?.kind === "block" ? panel.id : null;
   const selected = blocks.find((b) => b.id === selectedId) ?? null;
 
+  // While the posts are open, the preview shows the list or the post being written.
+  const previewPostsKey = panel?.kind === "post" ? panel.id : panel?.kind === "posts" && draft?.posts.length ? "@list" : null;
+  const previewPosts = useMemo(() => (previewPostsKey === "@list" ? { list: true } : previewPostsKey ? { post: previewPostsKey } : {}), [previewPostsKey]);
+
   // Redraw the preview shortly after each change; a slow, older response never wins.
   const requestNo = useRef(0);
   useEffect(() => {
@@ -223,7 +231,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
     const n = (requestNo.current += 1);
     setPreviewLoading(true);
     const t = setTimeout(() => {
-      fetchBuilderPreview(orgId, companyId, draft, pageId)
+      fetchBuilderPreview(orgId, companyId, draft, pageId, previewPosts)
         .then((next) => {
           if (n === requestNo.current) setHtml(next);
         })
@@ -235,7 +243,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         });
     }, PREVIEW_DEBOUNCE_MS);
     return () => clearTimeout(t);
-  }, [draft, pageId, orgId, companyId, redrawTick]);
+  }, [draft, pageId, orgId, companyId, redrawTick, previewPosts]);
 
   const changeDraft = useCallback((update: (d: BuilderDraft) => BuilderDraft, typingKey: string | null = null) => {
     setHistory((h) => {
@@ -467,6 +475,8 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         color: draft.color,
         design: draft.design,
         parts: draft.parts,
+        posts: draft.posts,
+        blog: draft.blog,
       });
       // The server cleans what it stores: show exactly that, as a fresh undo point.
       const fresh = view.site ? draftOf(view.site) : draft;
@@ -613,6 +623,40 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         onChange={(popup, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), popup } }), typing ? "popup" : null)}
       />
     );
+  } else if (panel?.kind === "posts") {
+    inspector = (
+      <PostsPanel
+        posts={draft.posts}
+        blog={draft.blog}
+        onClose={() => setPanel(null)}
+        onOpen={(id) => setPanel({ kind: "post", id })}
+        onNew={() => {
+          const post = newPost(draft.posts);
+          changeDraft((d) => ({ ...d, posts: [post, ...d.posts] }));
+          setPanel({ kind: "post", id: post.id });
+        }}
+        onBlog={(blog, typing) => changeDraft((d) => ({ ...d, blog }), typing ? "blog" : null)}
+      />
+    );
+  } else if (panel?.kind === "post") {
+    const post = draft.posts.find((p) => p.id === panel.id);
+    inspector = post ? (
+      <PostEditor
+        key={post.id}
+        post={post}
+        others={draft.posts.filter((p) => p.id !== post.id)}
+        photos={data.photos}
+        uploadImage={uploadImage}
+        writePost={(topic) => aiWritePost(orgId, companyId, topic)}
+        onBack={() => setPanel({ kind: "posts" })}
+        onClose={() => setPanel(null)}
+        onDelete={() => {
+          changeDraft((d) => ({ ...d, posts: d.posts.filter((p) => p.id !== post.id) }));
+          setPanel({ kind: "posts" });
+        }}
+        onChange={(next, typing) => changeDraft((d) => ({ ...d, posts: d.posts.map((p) => (p.id === next.id ? next : p)) }), typing ? `post:${next.id}` : null)}
+      />
+    ) : null;
   } else if (panel?.kind === "tracking") {
     inspector = <TrackingPanel tracking={draft.parts?.tracking ?? {}} onClose={() => setPanel(null)} onChange={(tracking) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), tracking } }))} />;
   } else if (panel?.kind === "float") {
@@ -765,7 +809,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
   const fixedRow = (text: string) => <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">{text}</p>;
   /** The header and footer (every page): rows like a block's, which open their panels. */
-  const partRow = (kind: "header" | "footer" | "popup" | "float" | "tracking", label: string, hint: string) => (
+  const partRow = (kind: "header" | "footer" | "popup" | "float" | "tracking" | "posts", label: string, hint: string) => (
     <button
       type="button"
       onClick={() => setPanel({ kind })}
@@ -877,6 +921,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {partRow("popup", "Pop-up", draft.parts?.popup ? (draft.parts.popup.off ? "Off" : "On") : "Add one")}
               {partRow("float", "Floating button", draft.parts?.float ? (draft.parts.float.off ? "Off" : FLOAT_KIND_LABELS[draft.parts.float.kind]) : "Add one")}
               {partRow("tracking", "Tracking", trackingHint(draft.parts?.tracking))}
+              {partRow("posts", "Posts", draft.posts.length ? `${draft.posts.filter((p) => !p.draft).length} live${draft.posts.some((p) => p.draft) ? `, ${draft.posts.filter((p) => p.draft).length} draft` : ""}` : "Write one")}
             </div>
           ) : (
             <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={panel?.kind === "hero" || panel?.kind === "header" || panel?.kind === "footer" ? PART_IDS[panel.kind] : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} onKey={onPreviewKey} playId={play.id} playTick={play.tick} />
@@ -893,7 +938,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         <Sheet open={Boolean(inspector)} onOpenChange={(open) => !open && setPanel(null)}>
           {/* Inputs at 16px so phones don't zoom in on focus; the panel brings its own close button. */}
           <SheetContent hideClose side="bottom" className="flex h-[92dvh] flex-col rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] [&_input]:text-base [&_select]:text-base [&_textarea]:text-base">
-            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : panel?.kind === "header" ? "Header" : panel?.kind === "footer" ? "Footer" : panel?.kind === "home" ? "Search and sharing" : panel?.kind === "popup" ? "Pop-up" : panel?.kind === "float" ? "Floating button" : panel?.kind === "tracking" ? "Tracking" : "Edit block"}</SheetTitle>
+            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : panel?.kind === "header" ? "Header" : panel?.kind === "footer" ? "Footer" : panel?.kind === "home" ? "Search and sharing" : panel?.kind === "popup" ? "Pop-up" : panel?.kind === "float" ? "Floating button" : panel?.kind === "tracking" ? "Tracking" : panel?.kind === "posts" ? "Posts" : panel?.kind === "post" ? "Post" : "Edit block"}</SheetTitle>
             <div className="min-h-0 flex-1">{inspector}</div>
           </SheetContent>
         </Sheet>
@@ -1013,6 +1058,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {partRow("popup", "Pop-up", draft.parts?.popup ? (draft.parts.popup.off ? "Off" : "On") : "Add one")}
               {partRow("float", "Floating button", draft.parts?.float ? (draft.parts.float.off ? "Off" : FLOAT_KIND_LABELS[draft.parts.float.kind]) : "Add one")}
               {partRow("tracking", "Tracking", trackingHint(draft.parts?.tracking))}
+              {partRow("posts", "Posts", draft.posts.length ? `${draft.posts.filter((p) => !p.draft).length} live${draft.posts.some((p) => p.draft) ? `, ${draft.posts.filter((p) => p.draft).length} draft` : ""}` : "Write one")}
             </div>
           </div>
           <div className="border-t border-border p-3">

@@ -18,6 +18,8 @@ import { createSupabaseAdminClient } from "@/server/supabase/admin";
 import type { CustomSiteBlock } from "./site-blocks";
 import { isValidSlug, parseSiteContent, siteBlocks, type SiteContent } from "./site-content";
 import { findSitePage, sitePages, siteSitemapXml } from "./site-pages";
+import { postsFeedXml } from "./site-posts";
+import { livePosts } from "@/lib/site-posts";
 import { renderFormFrame, renderSitePage, renderSiteSubpage, type SiteRenderOptions } from "./site-render";
 import { siteUrl } from "./site-url";
 import { isPlacesConfigured } from "./places";
@@ -97,8 +99,8 @@ export async function siteRuntime(
 
 const SITE_COLUMNS = "id, organization_id, company_id, slug, status, content, updated_at, favicon_url, custom_domain, custom_domain_status";
 
-/** What to render for a site: the home page, one of its extra pages, its sitemap, or one form block's frame. */
-export type SiteRequest = { kind: "home" } | { kind: "page"; path: string } | { kind: "sitemap" } | { kind: "form"; blockId: string };
+/** What to render for a site: the home page, one of its extra pages (posts too), its sitemap, its posts' RSS feed, or one form block's frame. */
+export type SiteRequest = { kind: "home" } | { kind: "page"; path: string } | { kind: "sitemap" } | { kind: "feed" } | { kind: "form"; blockId: string };
 
 /** A visible form block on the live site (the home page or a shown page of the owner's), else null. */
 export function findFormBlock(content: SiteContent, blockId: string): CustomSiteBlock | null {
@@ -127,6 +129,11 @@ async function renderSite(
   if (request.kind === "page" && !page) return null;
   if (request.kind === "sitemap") {
     const xml = siteSitemapXml(content, sitePublicUrl(site, content.facts.brand), site.updated_at);
+    return { html: xml, etag: etagOf(xml) };
+  }
+  if (request.kind === "feed") {
+    if (!livePosts(content.settings.posts).length) return null;
+    const xml = postsFeedXml(content.settings.posts, { name: content.facts.name, homeUrl: sitePublicUrl(site, content.facts.brand), blog: content.settings.blog });
     return { html: xml, etag: etagOf(xml) };
   }
   if (request.kind === "form") {

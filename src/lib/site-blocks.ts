@@ -8,7 +8,7 @@ import type { FeatureIcon } from "./site-feature-icons";
 
 export type SiteBlockSectionId = "services" | "steps" | "photos" | "about" | "reviews" | "faqs";
 
-export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion", "beforeafter", "stats", "pricing", "team", "features", "logos", "map", "spacer", "form"] as const;
+export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion", "beforeafter", "stats", "pricing", "team", "features", "logos", "map", "spacer", "form", "posts"] as const;
 export type CustomBlockType = (typeof CUSTOM_BLOCK_TYPES)[number];
 export type SiteBlockType = "section" | CustomBlockType;
 
@@ -304,6 +304,7 @@ export type SiteBlock =
   | (CustomBase & { type: "logos"; heading: string; images: BlockImage[]; /** Grey until hovered. */ grayscale: boolean })
   | (CustomBase & { type: "map"; heading: string; /** What to show on the map: an address or place. */ address: string; height: number })
   | (CustomBase & { type: "spacer"; height: number; /** A thin line across the middle. */ line: boolean })
+  | (CustomBase & { type: "posts"; heading: string; /** How many of the newest posts (1–12). */ count: number; showDates: boolean; /** A button to the whole list. */ showAll: boolean })
   | (CustomBase & {
       type: "form";
       heading: string;
@@ -400,7 +401,9 @@ export interface SiteEditsDraft {
 export type SiteMenuItem =
   | { id: string; label: string; kind: "home" }
   | { id: string; label: string; kind: "page"; pageId: string }
-  | { id: string; label: string; kind: "link"; href: string };
+  | { id: string; label: string; kind: "link"; href: string }
+  /** The posts list (/posts); left out of the menu until a post is published. */
+  | { id: string; label: string; kind: "posts" };
 
 export const BLOCK_TYPE_LABELS: Record<SiteBlockType, string> = {
   section: "Built-in section",
@@ -424,6 +427,7 @@ export const BLOCK_TYPE_LABELS: Record<SiteBlockType, string> = {
   map: "Map",
   spacer: "Space",
   form: "Form",
+  posts: "Latest posts",
 };
 
 /** One line of text: whitespace collapsed, control characters dropped, trimmed, capped. */
@@ -531,6 +535,8 @@ export function blockTemplate(type: CustomBlockType, id: string): Record<string,
       return { ...base, heading: "Where we are", address: "", height: 380 };
     case "spacer":
       return { ...base, height: 48, line: false };
+    case "posts":
+      return { ...base, heading: "Latest posts", count: 3, showDates: true, showAll: true };
     case "form":
       return {
         ...base,

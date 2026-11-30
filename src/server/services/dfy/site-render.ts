@@ -34,6 +34,8 @@ import {
   POPUP_SCRIPT,
   popupKey,
   TRACKING_SCRIPT,
+  postCardsHtml,
+  type BlockPostCard,
   fxLoaderScript,
   BLOCKS_SCRIPT,
   usesBlocksScript,
@@ -51,7 +53,9 @@ import {
   type BlockRenderContext,
 } from "./site-render-blocks";
 import type { CustomSiteBlock } from "./site-blocks";
-import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
+import { DEFAULT_BLOG, formatPostDate } from "@/lib/site-posts";
+import { postPlainText, readingMinutes, renderPostBody } from "./site-posts";
+import { customPagePaths, postPages, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SitePostPage, type SitePostsPage, type SiteServicePage } from "./site-pages";
 
 /**
  * Generated sites — the HTML renderer (docs/done-for-you.md → "Generated sites").
@@ -743,6 +747,8 @@ interface PageMeta {
   image?: string | null;
   /** Keep out of search engines. */
   noindex?: boolean;
+  /** The posts' RSS feed, advertised to feed readers. */
+  feed?: string;
 }
 
 /** The home page's title and description as we'd write them (the builder shows them as the defaults). */
@@ -792,7 +798,7 @@ ${canonical ? `<meta property="og:url" content="${canonical}">` : ""}
 <meta property="og:locale" content="en_CA">
 ${image ? `<meta property="og:image" content="${image}">` : ""}
 <meta name="twitter:card" content="${image ? "summary_large_image" : "summary"}">
-${icon ? `<link rel="icon" href="${icon}">\n<link rel="apple-touch-icon" href="${icon}">` : ""}
+${icon ? `<link rel="icon" href="${icon}">\n<link rel="apple-touch-icon" href="${icon}">` : ""}${meta.feed ? `\n<link rel="alternate" type="application/rss+xml" title="${esc(plainText(meta.title))}" href="${esc(meta.feed)}">` : ""}
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${designFonts ?? LOOK_FONTS[look]}">
@@ -954,7 +960,7 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
   // between follow the owner's order, minus the ones they hid. A price page has no steps.
   // The middle is the builder's block list (else the built-in sections in the owner's order).
   const byId: Record<SiteSectionId, string> = { services, steps: isPricePage ? "" : steps, photos: gallery, about, reviews, faqs };
-  const blockCtx: BlockRenderContext = { facts: f, tel, hasQuote: hasForm || Boolean(tel), editor: opts.editor, icons: ICON, animate: content.settings.design?.animate ?? null, form: blockFormContext(content, opts) };
+  const blockCtx: BlockRenderContext = { facts: f, tel, hasQuote: hasForm || Boolean(tel), editor: opts.editor, icons: ICON, animate: content.settings.design?.animate ?? null, form: blockFormContext(content, opts), posts: postsBlockContext(content, opts) };
   const middle = siteBlocks(content).map((block) => {
     if (block.type !== "section") return renderCustomBlock(block, blockCtx);
     if (block.hidden) return "";
@@ -1001,6 +1007,12 @@ function menuHtml(content: SiteContent, opts: SiteRenderOptions, currentPath: st
       if (item.kind === "home") {
         attr = esc(home);
         current = currentPath === null;
+      } else if (item.kind === "posts") {
+        // Only once there's something to read (drafts count in the owner's previews).
+        if (postPages(content, Boolean(opts.preview)).length) {
+          attr = esc(pageHref(opts, "posts"));
+          current = currentPath === "posts" || Boolean(currentPath?.startsWith("posts/"));
+        }
       } else if (item.kind === "page") {
         const path = paths.get(item.pageId) ?? null;
         if (path) {
@@ -1173,7 +1185,7 @@ function towns(content: SiteContent): string[] {
   return content.mode === "full" ? siteTowns(content) : [];
 }
 
-function subpageMeta(content: SiteContent, opts: SiteRenderOptions, page: SitePage): PageMeta {
+function subpageMeta(content: SiteContent, opts: SiteRenderOptions, page: Exclude<SitePage, SitePostsPage | SitePostPage>): PageMeta {
   const f = content.facts;
   const copy = effectiveCopy(content);
   const url = sitePageUrl(opts.url, page.path);
@@ -1243,6 +1255,8 @@ function linkList(id: string, title: string, items: Array<{ href: string; label:
  */
 export function renderSiteSubpage(content: SiteContent, opts: SiteRenderOptions, page: SitePage): string {
   if (page.kind === "custom") return renderCustomPage(content, opts, page);
+  if (page.kind === "posts") return renderPostsList(content, opts, page);
+  if (page.kind === "post") return renderPost(content, opts, page);
   const f = content.facts;
   const copy = effectiveCopy(content);
   const theme = siteTheme(f, content.settings.color, content.settings.design?.accent ?? null);
@@ -1362,9 +1376,126 @@ export function renderCustomPage(content: SiteContent, opts: SiteRenderOptions, 
   </div>
 </header>`;
   // "#quote" on a page without the form goes to the home page's form.
-  const ctx: BlockRenderContext = { facts: f, tel, hasQuote: Boolean(quote), editor: opts.editor, icons: ICON, homeHref: pageHref(opts, null), animate: content.settings.design?.animate ?? null, form: blockFormContext(content, opts) };
+  const ctx: BlockRenderContext = { facts: f, tel, hasQuote: Boolean(quote), editor: opts.editor, icons: ICON, homeHref: pageHref(opts, null), animate: content.settings.design?.animate ?? null, form: blockFormContext(content, opts), posts: postsBlockContext(content, opts) };
   const blocks = page.blocks.map((b) => renderCustomBlock(b, ctx));
   return documentHtml(content, opts, theme, look, subpageMeta(content, opts, entry), [hero, ...blocks, quote], { home: false, path: entry.path });
+}
+
+// ── Posts ───────────────────────────────────────────────────────────────────
+
+/** The posts this render shows (drafts too in previews, marked), newest first, with their links. */
+function postCards(content: SiteContent, opts: SiteRenderOptions): BlockPostCard[] {
+  return postPages(content, Boolean(opts.preview)).flatMap((p) =>
+    p.kind === "post" ? [{ title: p.post.title, date: p.post.date, dateLabel: formatPostDate(p.post.date), excerpt: p.post.excerpt || postPlainText(p.post.body).slice(0, 200), cover: p.post.cover ?? null, href: pageHref(opts, p.path), draft: Boolean(p.post.draft) }] : [],
+  );
+}
+
+/** What the "Latest posts" block needs. */
+function postsBlockContext(content: SiteContent, opts: SiteRenderOptions): BlockRenderContext["posts"] {
+  return { items: postCards(content, opts), allHref: pageHref(opts, "posts"), allLabel: (content.settings.blog ?? DEFAULT_BLOG).title };
+}
+
+function postHero(content: SiteContent, opts: SiteRenderOptions, look: SiteThemeId, theme: SiteTheme, crumbs: Array<{ label: string; href: string | null }>, title: string, sub: string, edit: { title?: string; sub?: string } = {}): string {
+  const heroClass = look === "classic" ? "classic" : look === "clean" ? "clean" : theme.variant;
+  const trail = crumbs.map((c) => (c.href ? `<a href="${esc(c.href)}">${esc(c.label)}</a>` : `<span aria-current="page">${esc(c.label)}</span>`)).join('<span aria-hidden="true"> / </span>');
+  return `<header class="hero ${heroClass} page-hero">
+  <div class="wrap">
+    <div class="hero-text">
+      <nav class="crumbs" aria-label="Breadcrumb">${trail}</nav>
+      <h1${look === "bold" && title.length <= BOLD_CAPS_MAX ? ' class="caps"' : ""}${edit.title ? editAttr(opts, edit.title) : ""}>${rich(title)}</h1>
+      ${sub || (opts.editor && edit.sub) ? `<p class="sub"${edit.sub ? editAttr(opts, edit.sub) : ""}>${sub}</p>` : ""}
+    </div>
+  </div>
+</header>`;
+}
+
+/**
+ * /posts: the owner's posts as cards, newest first (docs/site-builder.md → "Posts"), with the
+ * quote form below. Its RSS feed is advertised in the head.
+ */
+function renderPostsList(content: SiteContent, opts: SiteRenderOptions, entry: SitePostsPage): string {
+  const f = content.facts;
+  const theme = siteTheme(f, content.settings.color, content.settings.design?.accent ?? null);
+  const look = resolveSiteTheme(content.settings.theme, f.tradeId);
+  const blog = content.settings.blog ?? DEFAULT_BLOG;
+  const cards = postCards(content, opts);
+  const hero = postHero(content, opts, look, theme, [{ label: f.name, href: pageHref(opts, null) }, { label: plainText(blog.title), href: null }], blog.title, esc(blog.intro));
+  const list = `<section class="section flow" aria-label="${esc(plainText(blog.title))}">
+  <div class="wrap">${postCardsHtml(cards, "h2")}</div>
+</section>`;
+  const url = sitePageUrl(opts.url, entry.path);
+  const meta: PageMeta = {
+    title: `${plainText(blog.title)} | ${f.name}`.slice(0, 120),
+    description: (blog.intro || `${plainText(blog.title)} from ${f.name}.`).slice(0, 300),
+    url,
+    jsonLd: [
+      {
+        "@context": "https://schema.org",
+        "@type": "Blog",
+        name: plainText(blog.title),
+        url,
+        publisher: { "@type": "Organization", name: f.name, url: opts.url },
+        blogPost: cards.filter((c) => !c.draft).slice(0, 20).map((c) => ({ "@type": "BlogPosting", headline: plainText(c.title), datePublished: c.date, url: c.href })),
+      },
+      breadcrumbLd(opts, f.name, entry),
+    ],
+    feed: sitePageUrl(opts.url, "posts/feed.xml"),
+  };
+  return documentHtml(content, opts, theme, look, meta, [hero, list, quoteForm(content, opts)], { home: false, path: entry.path });
+}
+
+/**
+ * One post: its title, date and reading time, cover photo, text, a way back to the list, two
+ * more posts, and the quote form. BlogPosting markup for Google.
+ */
+function renderPost(content: SiteContent, opts: SiteRenderOptions, entry: SitePostPage): string {
+  const f = content.facts;
+  const theme = siteTheme(f, content.settings.color, content.settings.design?.accent ?? null);
+  const look = resolveSiteTheme(content.settings.theme, f.tradeId);
+  const blog = content.settings.blog ?? DEFAULT_BLOG;
+  const post = entry.post;
+  const listHref = pageHref(opts, "posts");
+  const sub = `<span class="post-meta"><time datetime="${esc(post.date)}">${esc(formatPostDate(post.date))}</time> · ${readingMinutes(post.body)} min read${post.draft ? ' · <span class="post-draft">Draft</span>' : ""}</span>`;
+  const hero = postHero(content, opts, look, theme, [{ label: f.name, href: pageHref(opts, null) }, { label: plainText(blog.title), href: listHref }, { label: plainText(post.title), href: null }], post.title, sub);
+  const cover = post.cover ? safeHref(post.cover.url) : null;
+  const more = postCards(content, opts).filter((c) => c.href !== pageHref(opts, entry.path) && !c.draft).slice(0, 2);
+  const article = `<section class="section flow post-section">
+  <div class="wrap">
+    <article class="post">
+      ${cover ? `<figure class="post-cover"><img src="${cover}" alt="${esc(post.cover?.alt ?? "")}" loading="eager" decoding="async"${focusStyle(post.cover?.focus)}></figure>` : ""}
+      <div class="post-body">${renderPostBody(post.body) || (opts.editor ? '<p class="post-empty">Write your post in the panel on the left.</p>' : "")}</div>
+      <p class="post-back"><a href="${esc(listHref)}">&larr; ${esc(plainText(blog.title))}</a></p>
+    </article>
+  </div>
+</section>`;
+  const moreHtml = more.length
+    ? `<section class="section flow tone-tinted post-more-section" aria-labelledby="post-more"><div class="wrap"><div class="section-head"><h2 id="post-more">More posts</h2></div>${postCardsHtml(more, "h3")}</div></section>`
+    : "";
+  const url = sitePageUrl(opts.url, entry.path);
+  const description = (post.description || post.excerpt || postPlainText(post.body)).slice(0, 300);
+  const ld: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: plainText(post.title).slice(0, 110),
+    datePublished: post.date,
+    dateModified: post.date,
+    url,
+    mainEntityOfPage: url,
+    author: { "@type": "Organization", name: f.name, url: opts.url },
+    publisher: { "@type": "Organization", name: f.name, url: opts.url, ...(f.logoUrl && safeHref(f.logoUrl) ? { logo: { "@type": "ImageObject", url: f.logoUrl } } : {}) },
+  };
+  if (description) ld.description = description;
+  if (cover && post.cover) ld.image = post.cover.url;
+  const meta: PageMeta = {
+    title: `${plainText(post.title)} | ${f.name}`.slice(0, 120),
+    description,
+    url,
+    jsonLd: [ld, breadcrumbLd(opts, f.name, entry)],
+    image: post.cover?.url ?? null,
+    noindex: Boolean(post.draft),
+    feed: sitePageUrl(opts.url, "posts/feed.xml"),
+  };
+  return documentHtml(content, opts, theme, look, meta, [hero, article, moreHtml, quoteForm(content, opts)], { home: false, path: entry.path });
 }
 
 /**

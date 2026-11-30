@@ -35,6 +35,7 @@ Settings survive a regenerate, so blocks do too.
 | `buttons` | A row of buttons | up to 6, primary or secondary |
 | `contact` | Phone, area/address and hours from the facts, social links, a map | which facts to show, a map place/address (Google Maps keyless embed), social links |
 | `embed` | The owner's HTML/widget code | code (≤ 20 KB), height 80–2000 px |
+| `posts` | The newest posts as cards ("Latest posts") | heading, how many (1–12), dates on/off, "All posts" button on/off (see "Posts") |
 | `form` | The owner's own form, sent to Everdoer as a lead | heading, text, up to 20 questions, button, thank-you message, lead name (see "Forms") |
 
 Each custom block also has `hidden` and a `tone` (`plain`, `tinted` = the soft brand colour,
@@ -563,6 +564,51 @@ out of it (`extractTrackingId`).
     come from the app's origin.
 - **Ask first** (`consent`, only with a tag set): a small notice with OK / No thanks. The answer
   is kept in localStorage (`evd-consent`), and nothing loads until OK.
+
+### Posts
+
+A small blog, written in the builder (`settings.posts`, `SitePost`, `src/lib/site-posts.ts`;
+cleaned by `parsePosts`). The posts list page's title and intro are in `settings.blog`.
+
+- **A post** has:
+  - a title and an address under `/posts/` (unique; a clash gets "-2");
+  - a date (newest first on the site) and a summary;
+  - an optional cover photo, with a crop point;
+  - its text, an optional description in Google, and Draft / Published.
+
+  Up to 40 posts of up to 12,000 characters each. They're saved with the rest of the builder,
+  but not kept in versions, so versions stay small and loading a version never undoes a post.
+- **Text formatting** (`renderPostBody`, everything escaped first):
+  - `## ` and `### ` headings;
+  - `- ` and `1. ` lists and `> ` quotes;
+  - `**bold**`, `*italic*` and `==highlight==`;
+  - `[links](…)`: https, `#section`, `tel:` and `mailto:` only;
+  - a photo on its own line as `![description](https://…)`.
+
+  The editor has a toolbar for these (`applyPostFormat`) and an "Add a photo to the text"
+  button.
+- **Pages** (`postPages`). These exist once a post is published; drafts only show in the
+  owner's previews, marked and noindex.
+  - `/posts`: cards and the quote form. Blog JSON-LD, and the RSS feed advertised.
+  - `/posts/<post>`: date, reading time, cover, text, a link back to the list, "More posts"
+    and the quote form. BlogPosting JSON-LD, with the cover as the share picture.
+  - `/posts/feed.xml`: RSS 2.0 of the 20 newest (`postsFeedXml`).
+  - `posts` is a reserved page address. The sitemap lists the list page and each post with its
+    own date.
+- **Getting people there**: the **Latest posts** block (`posts`), which is drawn only once
+  there's a live post (a note in the builder until then), and a **Posts** menu link
+  (`kind: "posts"`), left out until a post is live.
+- **Write a draft for me** (`/site/ai`, `mode: "post"`, `writeSitePost`): a title, summary and
+  350–700 words in the posts' formatting, from the owner's topic and the business facts, under
+  the same no-inventing rules. It's cleaned like a saved post.
+- **Serving**:
+  - The app's routes are `/s/<slug>/posts` and `/s/<slug>/posts/<post|feed.xml>`.
+  - On the pages host, `pagesRewritePath` passes `/<slug>/posts/…`.
+  - On a business's own domain, the sites-edge Worker forwards `/posts/<post>` and
+    `/posts/feed.xml`. **The Worker must be redeployed** (`npm run job:cloudflare-sites-setup`)
+    before post pages work on own domains; until then those links go to the home page.
+- **In the builder**: the **Posts** row opens the list of posts, and the preview shows the list
+  page or the post being written.
 
 ### Editing comfort
 

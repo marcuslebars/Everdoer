@@ -3,6 +3,7 @@
  * the caller's RLS client (members can read company_sites and companies).
  */
 import type { SiteDesign } from "@/lib/site-design";
+import type { SiteBlog, SitePost } from "@/lib/site-posts";
 import type { SiteParts } from "@/lib/site-parts";
 import { autoThemeForTrade, parseSiteStyle, resolveSiteTheme, type SiteThemeId } from "@/lib/site-style";
 import type { Tables } from "@/server/db/database.types";
@@ -127,6 +128,9 @@ const EMPTY_EDITING = {
   defaultHeroPhoto: null as string | null,
   /** The business has a phone number (the floating Call and Text buttons need one). */
   hasPhone: false,
+  /** The owner's posts and the list page's title (docs/site-builder.md → "Posts"). */
+  posts: [] as SitePost[],
+  blog: null as SiteBlog | null,
   /** The home page's title and description in Google without the owner's own. */
   seoDefaults: { title: "", description: "" },
   /** When the builder's earlier saves were made, newest first (the drafts load from /site/versions). */
@@ -180,6 +184,8 @@ function contentEditing(content: SiteContent): typeof EMPTY_EDITING {
     versions: (content.versions ?? []).map((v) => v.savedAt),
     defaultHeroPhoto: content.facts.photos[0] ?? (content.settings.stockPhoto !== false ? (content.stockPhoto?.url ?? null) : null),
     hasPhone: Boolean(content.facts.phoneE164),
+    posts: content.settings.posts ?? [],
+    blog: content.settings.blog ?? null,
   };
 }
 

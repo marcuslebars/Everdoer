@@ -107,6 +107,8 @@ export function pagesRewritePath(
   if (plans) return `/s/${plans[1]}/plans${plans[2] ?? ""}`;
   const jobs = pathname.match(/^\/([a-z0-9-]{1,62})\/jobs(\/[0-9a-f-]{36})?\/?$/);
   if (jobs) return `/s/${jobs[1]}/jobs${jobs[2] ?? ""}`;
+  const posts = pathname.match(/^\/([a-z0-9-]{1,62})\/posts\/([a-z0-9-]{1,64}|feed\.xml)\/?$/);
+  if (posts) return `/s/${posts[1]}/posts/${posts[2]}`;
   const page = pathname.match(/^\/([a-z0-9-]{1,62})\/([a-z0-9-]{1,64}|sitemap\.xml)\/?$/);
   return page ? `/s/${page[1]}/${page[2]}` : "/s/_";
 }

@@ -4,9 +4,10 @@ import { z } from "zod";
 import { AI_BLOCK_TYPES, AI_FIELD_KINDS, AI_LIMITS, AI_TEXT_ACTIONS } from "@/lib/site-ai";
 import { blockTemplate } from "@/lib/site-blocks";
 import { isAIConfigured } from "@/server/ai/claude";
-import { rewriteSiteText, writeSiteBlock } from "@/server/ai/site-writer";
+import { rewriteSiteText, writeSiteBlock, writeSitePost } from "@/server/ai/site-writer";
 import { siteRoute } from "@/server/api/site-route";
 import { parseSiteBlocks } from "@/server/services/dfy/site-blocks";
+import { parsePosts } from "@/server/services/dfy/site-posts";
 import { copywriterFacts, parseSiteContent } from "@/server/services/dfy/site-content";
 import { enforceRateLimit } from "@/server/services/rate-limit";
 import { recordAiUsageSafe } from "@/server/services/usage";
@@ -26,11 +27,12 @@ const bodySchema = z.discriminatedUnion("mode", [
     prompt: z.string().max(AI_LIMITS.prompt).default(""),
   }),
   z.object({ mode: z.literal("block"), type: z.enum(AI_BLOCK_TYPES), prompt: z.string().max(AI_LIMITS.prompt).default("") }),
+  z.object({ mode: z.literal("post"), prompt: z.string().max(AI_LIMITS.prompt).default("") }),
 ]);
 
 /**
  * The builder's AI writing help (docs/site-builder.md → "AI writing help"): rewrite a piece of
- * text, or draft a block from a sentence. Nothing is saved: the builder puts the answer in the
+ * text, draft a block from a sentence, or draft a post from a topic. Nothing is saved: the builder puts the answer in the
  * draft, and saving re-checks it like anything the owner typed. Owners/admins only, rate-limited
  * per company, metered like every AI call.
  */
@@ -59,6 +61,14 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
           const result = await rewriteSiteText({ action: body.action, kind: body.kind, text: body.text, prompt: body.prompt, facts });
           await recordAiUsageSafe({ organizationId, companyId, model: result.usage.model, responseId: result.usage.responseId, usage: result.usage.usage });
           return NextResponse.json({ data: { text: result.value.slice(0, AI_LIMITS.text) } });
+        }
+        if (body.mode === "post") {
+          const post = await writeSitePost({ prompt: body.prompt, facts });
+          await recordAiUsageSafe({ organizationId, companyId, model: post.usage.model, responseId: post.usage.responseId, usage: post.usage.usage });
+          // Cleaned like a saved post (limits, control characters).
+          const [clean] = parsePosts([{ title: post.value.title, excerpt: post.value.excerpt, body: post.value.body }]);
+          if (!clean) return NextResponse.json({ error: "The writer's draft didn't come out right. Try again with a few more words." }, { status: 422 });
+          return NextResponse.json({ data: { title: clean.title, excerpt: clean.excerpt, body: clean.body } });
         }
         const result = await writeSiteBlock({ type: body.type, prompt: body.prompt, facts });
         await recordAiUsageSafe({ organizationId, companyId, model: result.usage.model, responseId: result.usage.responseId, usage: result.usage.usage });

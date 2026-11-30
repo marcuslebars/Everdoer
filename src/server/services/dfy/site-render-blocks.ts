@@ -30,6 +30,30 @@ export interface BlockRenderContext {
   icons: { phone: string; pin: string; clock: string };
   /** Where the owner's own forms send (the "form" block). Without it a form only shows in the builder. */
   form?: BlockFormContext;
+  /** The owner's posts, newest first, for the "Latest posts" block. */
+  posts?: { items: BlockPostCard[]; allHref: string; allLabel: string };
+}
+
+/** A post as a card (the list page, "More posts" and the "Latest posts" block). */
+export interface BlockPostCard {
+  title: string;
+  date: string;
+  dateLabel: string;
+  excerpt: string;
+  cover: BlockImage | null;
+  href: string;
+  draft: boolean;
+}
+
+/** Posts as a grid of cards (photo, date, title, a line, "Read more"). */
+export function postCardsHtml(cards: BlockPostCard[], heading: "h2" | "h3", showDates = true): string {
+  if (!cards.length) return "";
+  return `<ul class="post-cards">${cards
+    .map((c) => {
+      const pic = c.cover ? img(c.cover) : "";
+      return `<li class="post-card"><a href="${esc(c.href)}">${pic ? `<span class="post-card-img">${pic}</span>` : ""}<span class="post-card-body">${showDates ? `<span class="post-date"><time datetime="${esc(c.date)}">${esc(c.dateLabel)}</time>${c.draft ? ' · <span class="post-draft">Draft</span>' : ""}</span>` : ""}<${heading} class="post-card-title">${rich(c.title)}</${heading}>${c.excerpt ? `<span class="post-excerpt">${esc(c.excerpt)}</span>` : ""}<span class="post-read">Read more <span aria-hidden="true">&rarr;</span></span></span></a></li>`;
+    })
+    .join("")}</ul>`;
 }
 
 export interface BlockFormContext {
@@ -551,6 +575,15 @@ function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): strin
       );
     case "spacer":
       return wrap(block, `<div class="spacer${block.line ? " spacer-line" : ""}" style="height:${block.height}px" aria-hidden="true"></div>`, ctx);
+    case "posts": {
+      const cards = (ctx.posts?.items ?? []).slice(0, block.count);
+      if (!cards.length) {
+        // Nothing published yet: a note in the builder, nothing on the site.
+        return ctx.editor ? wrap(block, `${head(id, block.heading, ctx, t("heading"))}<p class="blk-note">Your latest posts will show here once you publish one (Posts, under Tracking).</p>`, ctx) : "";
+      }
+      const all = ctx.posts && block.showAll ? `<p class="post-all"><a class="btn btn-ghost" href="${esc(ctx.posts.allHref)}">All ${esc(ctx.posts.allLabel.replace(/==/g, "").toLowerCase())} <span aria-hidden="true">&rarr;</span></a></p>` : "";
+      return wrap(block, `${head(id, block.heading, ctx, t("heading"))}${postCardsHtml(cards, "h3", block.showDates)}${all}`, ctx);
+    }
     case "form": {
       const textP = block.text || ctx.editor ? `<p${editAttr(ctx, t("text"))}>${esc(block.text)}</p>` : "";
       const intro = block.heading || textP ? `<div class="section-head bform-head">${h2(block.heading)}${textP}</div>` : "";
@@ -1243,6 +1276,26 @@ footer.foot.foot.ink-dark,footer.foot.foot.ink-dark :is(a,.foot-name,p){color:#1
 .cnote p{margin:0 0 10px}.cnote div{display:flex;gap:8px}.cnote .btn{min-height:38px;padding:0 16px;font-size:14px}
 .cnote-no{background:transparent;color:var(--ink);border:1px solid var(--rule)}
 @media (max-width:899px){.cnote{left:10px;right:10px;max-width:none;bottom:calc(80px + env(safe-area-inset-bottom))}}
+/* posts: cards, the list page, one post */
+.post-cards{list-style:none;margin:0;padding:0;display:grid;gap:22px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
+.post-card a{display:flex;flex-direction:column;height:100%;background:var(--card);color:var(--ink);text-decoration:none;border:1px solid var(--rule);border-radius:14px;overflow:hidden;transition:transform .15s,box-shadow .15s}
+.post-card a:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(16,24,32,.1)}
+.post-card-img{display:block;aspect-ratio:16/10;overflow:hidden;background:var(--rule)}.post-card-img img{width:100%;height:100%;object-fit:cover;display:block}
+.post-card-body{display:flex;flex-direction:column;gap:8px;padding:18px 20px 20px;flex:1}
+.post-date{font-size:13px;color:var(--ink-2)}.post-draft{display:inline-block;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:12px;font-weight:600}
+.post-card-title{margin:0;font-size:1.2rem;line-height:1.3}.post-excerpt{color:var(--ink-2);font-size:15px}
+.post-read{margin-top:auto;font-weight:600;color:var(--p)}.ink-light .post-read{color:inherit}
+.post-all{margin:22px 0 0}
+.post{max-width:720px}.post-cover{margin:0 0 28px}.post-cover img{display:block;width:100%;max-height:460px;object-fit:cover;border-radius:14px}
+.post-body{font-size:1.08rem;line-height:1.7}.post-body>*{margin:0 0 1.1em}.post-body h2{font-size:1.6rem;margin-top:1.6em;line-height:1.25}.post-body h3{font-size:1.25rem;margin-top:1.4em}
+.post-body ul,.post-body ol{padding-left:1.3em}.post-body li{margin:.3em 0}
+.post-body blockquote{margin-left:0;padding:4px 0 4px 18px;border-left:4px solid var(--a);color:var(--ink-2);font-style:italic}
+.post-body a{color:var(--p);text-decoration:underline}
+.post-img img{display:block;max-width:100%;max-height:560px;width:auto;height:auto;margin:0 auto;border-radius:10px}.post-img figcaption{text-align:center}.post-img figcaption{font-size:14px;color:var(--ink-2);margin-top:6px}
+.post-back{margin:36px 0 0}.post-back a{font-weight:600;color:var(--p)}
+.post-empty{color:var(--ink-2);font-style:italic}
+.post-meta{font-size:15px}
+.look-classic .post-card a,.look-classic .post-cover img,.look-classic .post-img img{border-radius:2px}
 /* form block */
 .bform-box{max-width:620px}.bform-box .form-done{background:var(--card);color:var(--ink);border:1px solid var(--rule);border-left:4px solid var(--p);font-weight:600}.bform-box .form-done p{margin:0}.blk--form .section-head{margin-bottom:22px}
 .bform fieldset{border:0;margin:0;padding:0;min-width:0}

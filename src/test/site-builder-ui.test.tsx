@@ -28,6 +28,7 @@ const preview = vi.fn();
 const upload = vi.fn();
 const aiText = vi.fn();
 const aiBlock = vi.fn();
+const aiPost = vi.fn();
 let siteView: SiteView;
 
 vi.mock("@/components/ui/sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
@@ -40,6 +41,7 @@ vi.mock("@/lib/site-api", () => ({
   uploadBlockImage: (...args: unknown[]) => upload(...args),
   aiWriteText: (...args: unknown[]) => aiText(...args),
   aiWriteBlock: (...args: unknown[]) => aiBlock(...args),
+  aiWritePost: (...args: unknown[]) => aiPost(...args),
 }));
 
 import SiteBuilderPage from "@/screens/SiteBuilderPage";
@@ -143,7 +145,7 @@ describe("the screen", () => {
     renderPage();
     expect(screen.getByText("Services and prices")).toBeInTheDocument();
     expect(screen.getByText(/Quote form \(always last\)/)).toBeInTheDocument();
-    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null, edits: {}, theme: "auto", color: null, design: null, parts: null }, null));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null, edits: {}, theme: "auto", color: null, design: null, parts: null, posts: [], blog: null }, null, {}));
     const frame = await screen.findByTitle("Page preview");
     expect(frame).toHaveAttribute("sandbox", "allow-scripts");
   });
@@ -674,5 +676,33 @@ describe("tracking", () => {
     fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0][0].parts.tracking).toEqual({ ga4: "G-AB12CD34EF", metaPixel: "1234567890123456", consent: true });
+  });
+});
+
+describe("posts", () => {
+  it("writes a post with the AI's draft, formats it, publishes it and saves it; the preview follows the post", async () => {
+    aiPost.mockResolvedValueOnce({ title: "Getting your lawn ready for spring", excerpt: "What to do first.", body: "## Rake\n\nRake early." });
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /^Posts/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /New post/ }));
+    const topic = await screen.findByPlaceholderText(/lawn ready for spring/);
+    fireEvent.change(topic, { target: { value: "spring lawn prep" } });
+    fireEvent.click(screen.getByRole("button", { name: /Write it/ }));
+    await waitFor(() => expect(aiPost).toHaveBeenCalledWith("org-1", "co-1", "spring lawn prep"));
+    expect(await screen.findByDisplayValue("Getting your lawn ready for spring")).toBeInTheDocument();
+    expect(screen.getByLabelText("Address")).toHaveValue("getting-your-lawn-ready-for-spring");
+    // Bold from the toolbar, on the end of the text.
+    const text = screen.getByLabelText("Text") as HTMLTextAreaElement;
+    text.setSelectionRange(text.value.length - 6, text.value.length - 1);
+    fireEvent.click(screen.getByRole("button", { name: "Bold" }));
+    expect(text.value).toBe("## Rake\n\nRake **early**.");
+    fireEvent.click(screen.getByRole("switch", { name: "Published" }));
+    // The preview is drawing this post.
+    await waitFor(() => expect(preview.mock.calls.at(-1)?.[4]).toEqual({ post: expect.stringMatching(/^p-/) }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const [saved] = save.mock.calls[0][0].posts;
+    expect(saved).toMatchObject({ title: "Getting your lawn ready for spring", slug: "getting-your-lawn-ready-for-spring", excerpt: "What to do first.", body: "## Rake\n\nRake **early**." });
+    expect(saved.draft).toBeUndefined();
   });
 });

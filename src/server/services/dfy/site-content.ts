@@ -6,6 +6,8 @@ import { z } from "zod";
 import { toE164 } from "@/server/services/retell/payload";
 
 import { parseSiteParts } from "./site-parts";
+import { parseBlog, parsePosts } from "./site-posts";
+import type { SiteBlog, SitePost } from "@/lib/site-posts";
 import { parseCustomPages, parseSiteBlocks, parseSiteMenu, sectionsToBlocks, type SiteBlock, type SiteCustomPage, type SiteMenuItem } from "./site-blocks";
 
 /**
@@ -258,6 +260,10 @@ export interface SiteSettings {
   design?: SiteDesign;
   /** The hero (and later header and footer) as the builder edits them (src/lib/site-parts.ts). */
   parts?: SiteParts;
+  /** The owner's posts (src/lib/site-posts.ts); missing = none. */
+  posts?: SitePost[];
+  /** The posts list page's title and intro; missing = ours. */
+  blog?: SiteBlog;
 }
 
 /** Settings for a new page: prices shown, and the look the owner picked before it existed. */
@@ -1149,7 +1155,7 @@ export function parseSiteContent(raw: unknown): SiteContent | null {
     copySource: c.copySource ?? "template",
     copyNotes: Array.isArray(c.copyNotes) ? c.copyNotes : [],
     edits: parseEdits(c.edits),
-    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks), ...pagesAndMenu(c.settings), ...designOf(c.settings), ...partsOf(c.settings) },
+    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks), ...pagesAndMenu(c.settings), ...designOf(c.settings), ...partsOf(c.settings), ...postsOf(c.settings) },
     stockPhoto: parseStockPhoto(c.stockPhoto),
     copyNote: typeof c.copyNote === "string" && c.copyNote.trim() ? c.copyNote.trim().slice(0, SITE_COPY_NOTE_MAX) : null,
     generatedAt: typeof c.generatedAt === "string" ? c.generatedAt : "",
@@ -1163,6 +1169,13 @@ function versionsOf(raw: unknown): Pick<SiteContent, "versions"> {
     .filter((v): v is SiteVersion => Boolean(v) && typeof v === "object" && typeof (v as SiteVersion).savedAt === "string" && Boolean((v as SiteVersion).draft) && typeof (v as SiteVersion).draft === "object")
     .slice(0, SITE_VERSIONS_MAX);
   return versions.length ? { versions } : {};
+}
+
+function postsOf(settings: unknown): Pick<SiteSettings, "posts" | "blog"> {
+  const r = (settings ?? {}) as { posts?: unknown; blog?: unknown };
+  const posts = parsePosts(r.posts);
+  const blog = parseBlog(r.blog);
+  return { ...(posts.length ? { posts } : {}), ...(blog ? { blog } : {}) };
 }
 
 function partsOf(settings: unknown): Pick<SiteSettings, "parts"> {
