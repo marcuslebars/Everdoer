@@ -9,10 +9,12 @@ import {
   BLOCK_LAYOUT_LIMITS,
   BLOCK_WIDTHS,
   ART_KINDS,
+  MARQUEE_SEPARATORS,
   PHOTO_FX,
   DIVIDER_HEIGHT,
   DIVIDER_SHAPES,
   type BlockArt,
+  type MarqueeSeparator,
   type BlockDivider,
   type BlockImage,
   type BlockLayout,
@@ -225,6 +227,7 @@ export function parseBlockLayout(raw: unknown, type: string): BlockLayout | unde
   if (bottom) out.dividerBottom = bottom;
   const art = parseArt(r.art);
   if (art) out.art = art;
+  if (r.tilt === true) out.tilt = true;
   if (out.bgImage && !out.art && (PHOTO_FX as readonly string[]).includes(r.photoFx as string)) out.photoFx = r.photoFx as BlockLayout["photoFx"];
   return Object.keys(out).length ? out : undefined;
 }
@@ -316,6 +319,32 @@ export function parseCustomBlock(raw: unknown, id: string): CustomSiteBlock | nu
     case "embed": {
       const html = typeof r.html === "string" ? r.html.replace(/\r\n?/g, "\n").trim().slice(0, L.embedHtml) : "";
       return html ? { ...base, type: "embed", heading, html, height: clampInt(r.height, L.embedHeightMin, L.embedHeightMax, 400) } : null;
+    }
+    case "marquee": {
+      const items = list(r.items, L.marqueeItems, (it) => {
+        const text = cleanLine(typeof it === "string" ? it : (it as { text?: unknown } | null)?.text, L.marqueeItem);
+        return text ? { text } : null;
+      });
+      if (!items.length) return null;
+      const separator = (Object.keys(MARQUEE_SEPARATORS) as MarqueeSeparator[]).includes(r.separator as MarqueeSeparator) ? (r.separator as MarqueeSeparator) : "dot";
+      return {
+        ...base,
+        type: "marquee",
+        heading,
+        items,
+        speed: r.speed === "slow" || r.speed === "fast" ? r.speed : "normal",
+        reverse: r.reverse === true,
+        size: r.size === "small" ? "small" : "large",
+        separator,
+      };
+    }
+    case "accordion": {
+      const items = list(r.items, L.accordionItems, (it) => {
+        const o = (it ?? {}) as Record<string, unknown>;
+        const title = cleanLine(o.title, L.accordionTitle);
+        return title ? { title, body: cleanText(o.body, L.accordionBody) } : null;
+      });
+      return items.length ? { ...base, type: "accordion", heading, items, openFirst: r.openFirst === true } : null;
     }
     default:
       return null;

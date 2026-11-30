@@ -308,6 +308,28 @@ name; commit both. A test checks that the file and the name match.
 **In the builder:** the 3D scenes are a "3D" row in "Background art"; photo effects are under
 Effects → "Background photo effect" when the block has a background photo.
 
+### Scrolling text, accordion, highlights, tilt and button styles
+
+- **Scrolling text** (`marquee` block): up to 12 short phrases that scroll across the full width,
+  with a separator (dot, star, slash, nothing), speed, size and direction. Two identical halves
+  move by half their width so the loop is seamless; each half repeats the words until it's long
+  enough for a wide screen. Only the first run is read out (the rest is `aria-hidden`). It pauses
+  under the pointer, has the pause button (and off-screen pausing) like art, and stays still and
+  wraps for visitors who ask for less motion. Words are editable on the page.
+- **Accordion** (`accordion` block): up to 20 titles that open to show text, as native
+  `<details>` (no script, keyboard-friendly); optionally the first starts open. Open in the
+  builder preview so every item can be edited on the page.
+- **Highlights:** `==words==` in the headline, section titles, block headings, page titles and
+  block text become `<mark class="hl">` (`rich()` in site-render.ts escapes the text first, then
+  only adds the mark). `design.highlight`: marker (default), underline, box, colour. In a block
+  that animates, the highlight draws in after the block appears. Meta titles, breadcrumbs and menu
+  labels drop the markers. Editing on the page turns marks back into `==…==` while typing.
+- **Tilt** (`layout.tilt`): cards and photos in the block tilt toward the pointer with a soft
+  glare (`TILT_SCRIPT`, only on pages with tilt; hover devices without reduced motion only).
+- **Button styles** (`design.buttonStyle`: outline, soft, shadow, gradient; missing = solid) and
+  hover (`design.buttonHover`: lift, grow, glow, shine; missing = the look's brighten). Styles work
+  from each button's own colours, so they suit every look and dark blocks.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

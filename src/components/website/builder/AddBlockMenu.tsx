@@ -17,6 +17,8 @@ const DESCRIPTIONS: Record<CustomBlockType, string> = {
   buttons: "Links to anywhere",
   contact: "Phone, hours, map, socials",
   embed: "A widget or code from another site",
+  marquee: "Words that scroll across, like a ticker",
+  accordion: "Titles that open to show more",
 };
 
 function TypeGrid({ onPick }: { onPick: (type: CustomBlockType) => void }) {

@@ -771,3 +771,63 @@ describe("3D and WebGL effects", () => {
     expect(SITE_FX_FILE).toBe(`fx.${createHash("sha256").update(code).digest("hex").slice(0, 12)}.js`);
   });
 });
+
+describe("scrolling text, accordion, highlights, tilt and button styles", () => {
+  it("parses tickers and accordions, dropping empty items", async () => {
+    const blocks = parseSiteBlocks([
+      { id: "tick", type: "marquee", items: ["Free estimates", { text: " Insured " }, { text: "" }, 5], separator: "<b>", speed: "warp", size: "small", reverse: true },
+      { id: "faqx", type: "accordion", heading: "FAQ", items: [{ title: "Q1", body: "A1" }, { body: "no title" }], openFirst: true },
+      { id: "nope", type: "marquee", items: [] },
+    ]).filter((b) => b.type !== "section");
+    expect(blocks).toEqual([
+      { id: "tick", hidden: false, tone: "plain", type: "marquee", heading: "", items: [{ text: "Free estimates" }, { text: "Insured" }], speed: "normal", reverse: true, size: "small", separator: "dot" },
+      { id: "faqx", hidden: false, tone: "plain", type: "accordion", heading: "FAQ", items: [{ title: "Q1", body: "A1" }], openFirst: true },
+    ]);
+  });
+
+  it("draws a seamless, pausable ticker (read out once) and a native accordion", () => {
+    const html = renderSitePage(
+      content([
+        { id: "tick", type: "marquee", items: [{ text: "Free <b>estimates</b>" }, { text: "Insured" }], separator: "star" },
+        { id: "faqx", type: "accordion", heading: "FAQ", items: [{ title: "Q1", body: "A1" }, { title: "Q2", body: "" }], openFirst: true },
+      ]),
+      opts,
+    );
+    const tick = /<section[^>]*id="b-tick"[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+    expect(tick).toContain("has-art");
+    expect(tick).toContain("Free &lt;b&gt;estimates&lt;/b&gt;");
+    expect(tick).not.toContain("<b>");
+    expect(tick.match(/<div class="mq-half"(?! aria-hidden)/g)).toHaveLength(1);
+    expect(tick).toContain('<div class="mq-half" aria-hidden="true">');
+    expect(tick).toMatch(/--mq-dur:\d+s/);
+    expect(tick).toContain('class="art-pause"');
+    expect(html).toContain('<details class="acc-item" open><summary><span>Q1</span></summary><div class="acc-body"><p>A1</p></div></details><details class="acc-item"><summary><span>Q2</span></summary></details>');
+    expect(html).toContain(".mq-track{display:flex");
+    expect(html).toContain("prefers-reduced-motion:reduce){.mq-track{animation:none");
+  });
+
+  it("highlights ==words== in headings and text, escaping everything first", () => {
+    const html = renderSitePage(
+      content([{ id: "hl1", type: "text", heading: "We clear it ==before you wake up==", body: "Plowed ==by 6 am==. ==<img src=x onerror=alert(1)>==" }], { design: { highlight: "box" } }),
+      opts,
+    );
+    expect(html).toContain('We clear it <mark class="hl">before you wake up</mark>');
+    expect(html).toContain('Plowed <mark class="hl">by 6 am</mark>.');
+    expect(html).toContain('<mark class="hl">&lt;img src=x onerror=alert(1)&gt;</mark>');
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain("body[class] .hl{background-image:linear-gradient(var(--a),var(--a))");
+  });
+
+  it("adds the tilt script only with tilt, and button styles to the design CSS", async () => {
+    const tilted = renderSitePage(content([{ id: "gal", type: "gallery", images: [{ url: "https://img.example/1.jpg" }], layout: { tilt: true } }]), opts);
+    expect(tilted).toContain("lay fx-tilt");
+    expect(tilted).toContain('querySelectorAll(".fx-tilt")');
+    expect(renderSitePage(content([{ id: "gal", type: "gallery", images: [{ url: "https://img.example/1.jpg" }] }]), opts)).not.toContain('querySelectorAll(".fx-tilt")');
+    const { parseSiteDesign, designCss } = await import("@/lib/site-design");
+    expect(parseSiteDesign({ buttonStyle: "gradient", buttonHover: "shine", highlight: "marker" })).toEqual({ buttonStyle: "gradient", buttonHover: "shine" });
+    expect(parseSiteDesign({ buttonStyle: "neon", buttonHover: "spin", highlight: "glitter" })).toBeUndefined();
+    const css = designCss({ buttonStyle: "outline", buttonHover: "lift" });
+    expect(css).toContain("body[class][class] .btn-accent{background:transparent;color:inherit;border-color:currentColor}");
+    expect(css).toContain("body[class] .btn:hover{transform:translateY(-3px)");
+  });
+});

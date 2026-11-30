@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { X } from "lucide-react";
 
 import { BLOCK_ANIMATION_LABELS, BLOCK_ANIMATIONS } from "@/lib/site-blocks";
-import { FONT_PAIRS, fontsHref, SITE_DESIGN_LIMITS, type ButtonShape, type SiteDesign } from "@/lib/site-design";
+import { FONT_PAIRS, fontsHref, SITE_DESIGN_LIMITS, type ButtonHover, type ButtonShape, type ButtonStyle, type HighlightStyle, type SiteDesign } from "@/lib/site-design";
 import { SITE_COLOR_SWATCHES, SITE_THEME_OPTIONS, type SiteThemeChoice, type SiteThemeId } from "@/lib/site-style";
 import { cn } from "@/lib/utils";
 
@@ -180,6 +180,58 @@ export function StylePanel({
               </button>
             ))}
           </div>
+          <div className="mt-2 flex flex-wrap gap-1">
+            {(
+              [
+                [undefined, "Solid"],
+                ["outline", "Outline"],
+                ["soft", "Soft"],
+                ["shadow", "Shadow"],
+                ["gradient", "Gradient"],
+              ] as Array<[ButtonStyle | undefined, string]>
+            ).map(([v, label]) => (
+              <button key={label} type="button" className={cn(smallBtn, d.buttonStyle === v && on)} aria-pressed={d.buttonStyle === v} onClick={() => setDesign({ buttonStyle: v })}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1">
+            <span className="mr-1 text-xs text-muted-foreground">Under the pointer</span>
+            {(
+              [
+                [undefined, "Brighten"],
+                ["lift", "Lift"],
+                ["grow", "Grow"],
+                ["glow", "Glow"],
+                ["shine", "Shine"],
+              ] as Array<[ButtonHover | undefined, string]>
+            ).map(([v, label]) => (
+              <button key={label} type="button" className={cn(smallBtn, d.buttonHover === v && on)} aria-pressed={d.buttonHover === v} onClick={() => setDesign({ buttonHover: v })}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <span className={labelCls}>Highlighted words</span>
+          <div className="flex flex-wrap gap-1">
+            {(
+              [
+                [undefined, "Marker"],
+                ["underline", "Underline"],
+                ["box", "Box"],
+                ["color", "Colour"],
+              ] as Array<[HighlightStyle | undefined, string]>
+            ).map(([v, label]) => (
+              <button key={label} type="button" className={cn(smallBtn, d.highlight === v && on)} aria-pressed={d.highlight === v} onClick={() => setDesign({ highlight: v })}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Put two equals signs on each side of words in a headline, heading or paragraph to highlight them: <code className="rounded bg-secondary px-1">==Free estimates==</code>. They draw in as the block scrolls into view when it animates.
+          </p>
         </div>
         <Range label="Corners on cards and photos" value={d.radius} fallback={10} min={SITE_DESIGN_LIMITS.radius[0]} max={SITE_DESIGN_LIMITS.radius[1]} unit="px" onChange={(v) => setDesign({ radius: v }, true)} onReset={() => setDesign({ radius: undefined })} />
 

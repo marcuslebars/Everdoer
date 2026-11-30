@@ -80,6 +80,10 @@ export function blockProblem(block: SiteBlock): string | null {
       return null;
     case "embed":
       return block.html?.trim() ? null : "Paste the code to embed.";
+    case "marquee":
+      return block.items?.some((it) => it.text?.trim()) ? null : "Add some words to scroll.";
+    case "accordion":
+      return block.items?.some((it) => it.title?.trim()) ? null : "Add an item with a title.";
   }
 }
 
@@ -230,6 +234,9 @@ const MAX: Record<string, number> = {
   "step.text": 200,
   heading: 120,
   body: 4000,
+  marqueeItem: 80,
+  "accordion.title": 140,
+  "accordion.body": 2000,
   text: 600,
   caption: 300,
   quote: 800,
@@ -318,9 +325,11 @@ export function applyTextEdit<D extends TextDraft>(
       patch = { button: { ...(block.button as object), label: v } };
     } else if (path.length === 3 && path[0] === "items" && Array.isArray(block.items)) {
       const field = path[2];
-      const allowed = block.type === "testimonials" ? ["quote", "name", "detail"] : block.type === "buttons" ? ["label"] : [];
+      const allowed =
+        block.type === "testimonials" ? ["quote", "name", "detail"] : block.type === "buttons" ? ["label"] : block.type === "marquee" ? ["text"] : block.type === "accordion" ? ["title", "body"] : [];
       if (!allowed.includes(field)) return null;
-      const v = clip(raw, MAX[field], field === "quote");
+      const max = block.type === "marquee" ? MAX.marqueeItem : block.type === "accordion" ? MAX[`accordion.${field}`] : MAX[field];
+      const v = clip(raw, max, field === "quote" || (block.type === "accordion" && field === "body"));
       if (!v && field !== "detail") return null;
       const items = setIn(block.items as Array<Record<string, unknown>>, Number(path[1]), { [field]: v });
       if (!items) return null;
@@ -352,7 +361,7 @@ function blockOf(el){var b=el&&el.closest?el.closest("[data-block]"):null;return
 function text(el){return el.innerText.replace(/\\u00a0/g," ")}
 function push(el){send({type:"text",target:el.getAttribute("data-edit"),value:text(el)})}
 function stop(){if(!editing)return;var el=editing;editing=null;clearTimeout(tm2);push(el);el.removeAttribute("contenteditable");send({type:"textdone"})}
-function start(el){if(editing===el)return;stop();editing=el;try{el.contentEditable="plaintext-only"}catch(e){}if(el.contentEditable!=="plaintext-only")el.contentEditable="true";el.focus();send({type:"textstart"})}
+function start(el){if(editing===el)return;stop();editing=el;var ms=el.querySelectorAll("mark.hl");for(var i=0;i<ms.length;i++)ms[i].replaceWith("=="+ms[i].textContent+"==");try{el.contentEditable="plaintext-only"}catch(e){}if(el.contentEditable!=="plaintext-only")el.contentEditable="true";el.focus();send({type:"textstart"})}
 document.addEventListener("mousedown",function(e){var t=e.target;var el=t&&t.closest?t.closest("[data-edit]"):null;if(el){start(el);send({type:"select",id:blockOf(el)})}else if(editing&&!(t&&t.closest&&t.closest("[contenteditable]")))stop()},true);
 document.addEventListener("input",function(e){var el=e.target&&e.target.closest?e.target.closest("[data-edit]"):null;if(!el||el!==editing)return;clearTimeout(tm2);tm2=setTimeout(function(){push(el)},200)},true);
 document.addEventListener("keydown",function(e){if(!editing)return;if(e.key==="Escape"||(e.key==="Enter"&&!editing.hasAttribute("data-multi"))){e.preventDefault();var el=editing;stop();el.blur()}},true);

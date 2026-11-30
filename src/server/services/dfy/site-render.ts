@@ -15,7 +15,7 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
-import { applyLayout, ART_CSS, ART_SCRIPT, BLOCK_CSS, blockHref, fxLoaderScript, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, usesArt, usesFx, usesReveal, type BlockRenderContext } from "./site-render-blocks";
+import { applyLayout, ART_CSS, ART_SCRIPT, BLOCK_CSS, blockHref, fxLoaderScript, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, TILT_SCRIPT, usesArt, usesFx, usesReveal, usesTilt, type BlockRenderContext } from "./site-render-blocks";
 import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
@@ -90,6 +90,19 @@ export function esc(value: unknown): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/**
+ * Text for the page with ==highlighted words== (docs/site-builder.md → "Highlights"): escaped
+ * first, then each ==…== pair becomes <mark class="hl">. Nothing else is ever markup.
+ */
+export function rich(value: unknown): string {
+  return esc(value).replace(/==([^=\n][^\n]*?)==/g, '<mark class="hl">$1</mark>');
+}
+
+/** The same text without the == markers (titles, descriptions, anywhere markup can't go). */
+export function plainText(value: string): string {
+  return value.replace(/==([^=\n][^\n]*?)==/g, "$1");
 }
 
 /** http(s) URLs only (escaped for an attribute); anything else → null. */
@@ -279,7 +292,7 @@ function stepsSection(content: SiteContent, opts: SiteRenderOptions): string {
   const stepList = effectiveSteps(content, { phone: Boolean(tel), form: Boolean(opts.formKey), booking: Boolean(safeHref(opts.bookingUrl)) });
   return `<section class="section flow" aria-labelledby="how-title">
   <div class="wrap">
-    <div class="section-head"><h2 id="how-title"${editAttr(opts, "titles.steps")}>${esc(sectionTitle(content, "steps", "How it works"))}</h2></div>
+    <div class="section-head"><h2 id="how-title"${editAttr(opts, "titles.steps")}>${rich(sectionTitle(content, "steps", "How it works"))}</h2></div>
     <ol class="steps">
       ${stepList.map((st, i) => `<li><h3${editAttr(opts, `steps.${i}.title`)}>${esc(st.title)}</h3><p${editAttr(opts, `steps.${i}.text`)}>${esc(st.text)}</p></li>`).join("\n      ")}
     </ol>
@@ -778,7 +791,7 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
 
   const heroText = `<div class="hero-text">
       ${look === "classic" && f.serviceArea ? `<p class="kicker">${esc(f.serviceArea)}</p>` : ""}
-      <h1${look === "bold" && copy.headline.length <= BOLD_CAPS_MAX ? ' class="caps"' : ""}${editAttr(opts, "headline")}>${esc(copy.headline)}</h1>
+      <h1${look === "bold" && copy.headline.length <= BOLD_CAPS_MAX ? ' class="caps"' : ""}${editAttr(opts, "headline")}>${rich(copy.headline)}</h1>
       <p class="sub"${editAttr(opts, "subhead")}>${esc(copy.subhead)}</p>
       ${ctas ? `<div class="ctas">${ctas}</div>` : ""}
       ${ratingBadge(f, "rating")}
@@ -804,7 +817,7 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
   const services = f.services.length
     ? `<section class="section flow" id="services" aria-labelledby="services-title">
   <div class="wrap">
-    <div class="section-head"><h2 id="services-title"${editAttr(opts, "titles.services")}>${esc(sectionTitle(content, "services", anyPrice ? "Services and prices" : "Services"))}</h2>${anyPrice && hasForm ? `<p>Don't see your job? <a href="#quote">Ask for a quote</a>.</p>` : ""}</div>
+    <div class="section-head"><h2 id="services-title"${editAttr(opts, "titles.services")}>${rich(sectionTitle(content, "services", anyPrice ? "Services and prices" : "Services"))}</h2>${anyPrice && hasForm ? `<p>Don't see your job? <a href="#quote">Ask for a quote</a>.</p>` : ""}</div>
     <ul class="sheet">${f.services.map((s) => serviceRow(s, copy.serviceBlurbs[s.key], showPrices, hasForm, servicePaths.has(s.key) ? pageHref(opts, servicePaths.get(s.key)!) : null, editAttr(opts, `serviceBlurbs.${s.key}`))).join("")}</ul>
   </div>
 </section>`
@@ -817,7 +830,7 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
   const gallery = more.length
     ? `<section class="section flow" id="photos" aria-labelledby="photos-title">
   <div class="wrap">
-    <div class="section-head"><h2 id="photos-title"${editAttr(opts, "titles.photos")}>${esc(sectionTitle(content, "photos", "Our work"))}</h2></div>
+    <div class="section-head"><h2 id="photos-title"${editAttr(opts, "titles.photos")}>${rich(sectionTitle(content, "photos", "Our work"))}</h2></div>
     <ul class="gallery">${more.map((src) => `<li><img src="${src}" alt="" loading="lazy" decoding="async"></li>`).join("")}</ul>
   </div>
 </section>`
@@ -827,7 +840,7 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
   const about = !isPricePage || facts
     ? `<section class="section flow" id="about" aria-labelledby="about-title"${f.services.length ? '' : ""}>
   <div class="wrap about${isPricePage ? " about-facts" : ""}">
-    ${!isPricePage ? `<div class="about-copy"><h2 id="about-title"${editAttr(opts, "titles.about")}>${esc(sectionTitle(content, "about", `About ${f.name}`))}</h2><p${editAttr(opts, "about")}>${esc(copy.about)}</p>${f.highlights.length ? `<ul class="highlights">${f.highlights.map((h) => `<li>${esc(h)}</li>`).join("")}</ul>` : ""}</div>` : `<h2 id="about-title" class="about-copy">Where and when we work</h2>`}
+    ${!isPricePage ? `<div class="about-copy"><h2 id="about-title"${editAttr(opts, "titles.about")}>${rich(sectionTitle(content, "about", `About ${f.name}`))}</h2><p${editAttr(opts, "about")}>${esc(copy.about)}</p>${f.highlights.length ? `<ul class="highlights">${f.highlights.map((h) => `<li>${esc(h)}</li>`).join("")}</ul>` : ""}</div>` : `<h2 id="about-title" class="about-copy">Where and when we work</h2>`}
     ${facts ? `<div class="facts">${facts}</div>` : ""}
   </div>
 </section>`
@@ -838,7 +851,7 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
   const faqs = copy.faqs.length
     ? `<section class="section flow" aria-labelledby="faq-title"${reviews ? "" : ''}>
   <div class="wrap faq">
-    <div class="section-head"><h2 id="faq-title"${editAttr(opts, "titles.faqs")}>${esc(sectionTitle(content, "faqs", "Questions"))}</h2></div>
+    <div class="section-head"><h2 id="faq-title"${editAttr(opts, "titles.faqs")}>${rich(sectionTitle(content, "faqs", "Questions"))}</h2></div>
     ${copy.faqs.map((q, i) => `<details${opts.editor ? " open" : ""}><summary${editAttr(opts, `faqs.${i}.question`)}>${esc(q.question)}</summary><p${editAttr(opts, `faqs.${i}.answer`)}>${esc(q.answer)}</p></details>`).join("")}
   </div>
 </section>`
@@ -999,6 +1012,7 @@ ${hasForm && !embedForm ? `<script>${FORM_JS}</script>` : ""}
 ${!opts.editor && usesReveal(main) ? `<script>${REVEAL_SCRIPT}</script>` : ""}
 ${art ? `<script>${ART_SCRIPT}</script>` : ""}
 ${usesFx(main) ? `<script>${fxLoaderScript(opts.fxScriptUrl ?? null)}</script>` : ""}
+${usesTilt(main) ? `<script>${TILT_SCRIPT}</script>` : ""}
 ${statsScript(opts, extra.path ?? "")}
 </body>
 </html>`;
@@ -1201,8 +1215,8 @@ export function renderCustomPage(content: SiteContent, opts: SiteRenderOptions, 
   const hero = `<header class="hero ${heroClass} page-hero">
   <div class="wrap">
     <div class="hero-text">
-      <nav class="crumbs" aria-label="Breadcrumb"><a href="${esc(pageHref(opts, null))}">${esc(f.name)}</a><span aria-hidden="true"> / </span><span aria-current="page">${esc(page.title)}</span></nav>
-      <h1${look === "bold" && page.title.length <= BOLD_CAPS_MAX ? ' class="caps"' : ""}${editAttr(opts, "page.title")}>${esc(page.title)}</h1>
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="${esc(pageHref(opts, null))}">${esc(f.name)}</a><span aria-hidden="true"> / </span><span aria-current="page">${esc(plainText(page.title))}</span></nav>
+      <h1${look === "bold" && page.title.length <= BOLD_CAPS_MAX ? ' class="caps"' : ""}${editAttr(opts, "page.title")}>${rich(page.title)}</h1>
       ${page.description || opts.editor ? `<p class="sub"${editAttr(opts, "page.description")}>${esc(page.description)}</p>` : ""}
     </div>
   </div>
