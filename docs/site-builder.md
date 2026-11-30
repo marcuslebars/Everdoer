@@ -439,6 +439,39 @@ renders a visible form block on a published site with a form key; anything else 
 In the builder the form is a non-sending preview (`data-preview`); question labels and the
 button are editable on the page.
 
+### Templates
+
+Ready-made pages, blocks and styles (`src/lib/site-templates.ts`). Pages and blocks are filled in
+from what the site already has: the business name, the about text, the services with their
+one-liners, the questions, the steps and the owner's photos (`TemplateContext`, built from the
+builder's view). They never invent claims. When the site lacks something, that part is left out,
+or the block waits for it the usual way (a gallery with no photos says "Add at least one photo").
+
+- **Add page** opens a picker (`AddPageDialog`). The choices:
+  - **Blank page**
+  - **About us**: story, a photo with the service list, how we work, a button band.
+  - **Services**: a card per service, steps, questions, a button band.
+  - **Contact**: the contact block and a message form; no quote form at the bottom.
+  - **Landing page**: for ads and flyers. The first service beside a photo, with a button to the
+    page's own form, then services, questions and the form.
+  - **Questions**: every question, the first one open.
+  - **Our work**: a gallery of up to 24 photos.
+
+  Each page gets fresh block ids and its own address (`pageFromTemplate`).
+- **Add block → Ready-made** (`SECTION_PRESETS`): ten blocks that come styled and filled in.
+  - Your services, How it works, Questions.
+  - Photo banner: the first photo behind a dimmed heading and a quote button.
+  - Recent work (six photos), About us beside a photo, Scrolling services.
+  - Call to action with a wave, Message form, Find us.
+
+  A ready-made block whose content the site doesn't have yet is greyed out, with the reason shown.
+- **Style → Ready-made styles** (`STYLE_PRESETS`): six one-click combinations of look, main
+  colour, button colour, fonts, button shape, corners and motion (Truck door, Fresh and friendly,
+  Upscale, Modern, Warm and local, Bold signage). Each one replaces the site's style; Undo puts
+  the previous style back.
+
+Everything a template makes is ordinary blocks and settings. Nothing stays linked to the template.
+
 ### Editing comfort
 
 - **Keyboard shortcuts** (the keyboard button lists them, or press ?): ⌘/Ctrl+S save, ⌘Z / ⇧⌘Z
