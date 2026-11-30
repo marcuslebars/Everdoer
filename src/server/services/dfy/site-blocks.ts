@@ -11,12 +11,15 @@ import {
   BLOCK_WIDTHS,
   ART_KINDS,
   FORM_FIELD_TYPES,
+  GALLERY_STYLES,
   MARQUEE_SEPARATORS,
   PHOTO_FX,
   DIVIDER_HEIGHT,
   DIVIDER_SHAPES,
   type BlockArt,
   type FormFieldType,
+  type GalleryStyle,
+  type ImageFocus,
   type MarqueeSeparator,
   type BlockDivider,
   type BlockImage,
@@ -141,7 +144,24 @@ export function cleanImage(raw: unknown): BlockImage | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const url = cleanHttpsUrl(r.url);
-  return url ? { url, alt: cleanLine(r.alt, SITE_BLOCK_LIMITS.short) } : null;
+  if (!url) return null;
+  const out: BlockImage = { url, alt: cleanLine(r.alt, SITE_BLOCK_LIMITS.short) };
+  const caption = cleanLine(r.caption, SITE_BLOCK_LIMITS.imageCaption);
+  if (caption) out.caption = caption;
+  const focus = cleanFocus(r.focus);
+  if (focus) out.focus = focus;
+  return out;
+}
+
+/** A focal point (whole % 0–100 each way); the middle (50, 50) or anything malformed is dropped. */
+export function cleanFocus(raw: unknown): ImageFocus | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as Record<string, unknown>;
+  const pct = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(100, Math.max(0, Math.round(v))) : null);
+  const x = pct(r.x);
+  const y = pct(r.y);
+  if (x === null || y === null || (x === 50 && y === 50)) return undefined;
+  return { x, y };
 }
 
 const NETWORK_HOSTS: Record<SocialNetwork, RegExp> = {
@@ -212,6 +232,8 @@ export function parseBlockLayout(raw: unknown, type: string): BlockLayout | unde
   if (bgImage) {
     out.bgImage = bgImage;
     out.bgDim = int(r.bgDim, BLOCK_LAYOUT_LIMITS.bgDim) ?? 40;
+    const bgFocus = cleanFocus(r.bgFocus);
+    if (bgFocus) out.bgFocus = bgFocus;
   }
   if (r.ink === "light" || r.ink === "dark") out.ink = r.ink;
   if (type === "gallery" || type === "testimonials") {
@@ -283,7 +305,8 @@ export function parseCustomBlock(raw: unknown, id: string): CustomSiteBlock | nu
     }
     case "gallery": {
       const images = list(r.images, L.galleryImages, cleanImage);
-      return images.length ? { ...base, type: "gallery", heading, images } : null;
+      const style = (GALLERY_STYLES as readonly string[]).includes(r.style as string) ? (r.style as GalleryStyle) : "grid";
+      return images.length ? { ...base, type: "gallery", heading, images, style, lightbox: r.lightbox !== false, autoplay: style === "slideshow" && r.autoplay === true } : null;
     }
     case "video": {
       const parsed =

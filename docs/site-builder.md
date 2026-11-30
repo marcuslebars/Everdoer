@@ -28,7 +28,7 @@ Settings survive a regenerate, so blocks do too.
 | `section` | One of the six built-in sections (`services`, `steps`, `photos`, `about`, `reviews`, `faqs`) | Nothing here: move or hide it. Its words come from the facts and the wording edits |
 | `text` | Heading + paragraphs | heading, body |
 | `image_text` | Image beside text, optional button | heading, body, image (https), left/right, button |
-| `gallery` | Photo grid | up to 24 images with alt text |
+| `gallery` | Photos as a grid, masonry or a slideshow, with a viewer | up to 24 images with alt text, captions and crop points; style, viewer, autoplay (see "Galleries and photos") |
 | `video` | YouTube (privacy-enhanced `youtube-nocookie.com`) or Vimeo (`dnt=1`) player | a link; stored as provider + id |
 | `cta` | Centred heading, text, one big button | heading, text, button |
 | `testimonials` | Quote cards | up to 12 quotes with name and detail (the owner's own; no review markup) |
@@ -471,6 +471,35 @@ or the block waits for it the usual way (a gallery with no photos says "Add at l
   the previous style back.
 
 Everything a template makes is ordinary blocks and settings. Nothing stays linked to the template.
+
+### Galleries and photos
+
+- **Styles** (`gallery.style`):
+  - `grid`: the look's grid of photos cropped to the same shape. Captions sit over the bottom of
+    each photo.
+  - `masonry`: whole photos in 2–6 columns (two on phones). Captions go under each photo.
+  - `slideshow`: one photo at a time in a scroll-snapping strip. Swiping works without script.
+    It has arrows, dots and the arrow keys, and is marked up as a carousel for screen readers.
+    `autoplay` moves it on every 5 s. Autoplay pauses under the pointer, while focused and on
+    hidden tabs, and never runs for reduced motion or in the builder.
+- **Viewer** (`lightbox`, on by default): each photo is a link to itself, so without script it
+  just opens the photo. `GALLERY_SCRIPT` opens it full screen instead, with:
+  - its caption and "n / total";
+  - previous and next by button, arrow key or swipe;
+  - Escape, the close button or a click outside to close.
+
+  Focus stays inside the viewer and returns to the photo when it closes. The page doesn't scroll
+  behind it. In the builder photos aren't links, so a click selects the block.
+- **Captions** (`BlockImage.caption`, ≤ 140): set per photo in the gallery panel.
+- **Crop points** (`BlockImage.focus` and the layout's `bgFocus`, `{ x, y }` in % from the left
+  and top): the part of a photo to keep in view when the page crops it.
+  - Rendered as `object-position` on cropped photos and `background-position` on background
+    photos.
+  - Set by clicking (or using the arrow keys) on the whole photo in `FocusPicker`: a gallery
+    photo's "Crop", a block's background photo, and the top-of-page photo the owner chose.
+  - The middle (50, 50) isn't stored.
+
+The script is only added to pages with a viewer or a slideshow (`usesGallery`).
 
 ### Editing comfort
 

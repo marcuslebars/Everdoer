@@ -10,6 +10,7 @@ import { ArtEditor } from "./ArtEditor";
 import { DividerEditor } from "./DividerEditor";
 import { EffectsEditor } from "./EffectsEditor";
 import { ImagePicker } from "./ImagePicker";
+import { FocusPicker } from "./FocusPicker";
 import { LayoutEditor } from "./LayoutEditor";
 
 const inputCls =
@@ -90,7 +91,8 @@ export function HeroPanel({
           </div>
           {place !== "none" ? (
             <>
-              {currentPhoto ? <img src={currentPhoto} alt="" className="h-28 w-full rounded-md border border-border object-cover" /> : <p className={hintCls}>No photo yet. Add one below.</p>}
+              {currentPhoto && !hero.photo ? <img src={currentPhoto} alt="" className="h-28 w-full rounded-md border border-border object-cover" /> : null}
+              {!currentPhoto ? <p className={hintCls}>No photo yet. Add one below.</p> : null}
               <div className="flex flex-wrap items-center gap-2">
                 <ImagePicker label={currentPhoto ? "Change photo" : "Add a photo"} photos={photos} uploadImage={uploadImage} onPick={(img) => set({ photo: img })} />
                 {hero.photo ? (
@@ -99,6 +101,7 @@ export function HeroPanel({
                   </button>
                 ) : null}
               </div>
+              {hero.photo ? <FocusPicker url={hero.photo.url} focus={hero.photo.focus} onChange={(f, typing) => set({ photo: { ...hero.photo!, focus: f } }, typing)} /> : null}
               {hero.photo ? (
                 <label className="block">
                   <span className={labelCls}>Describe the photo (for screen readers and Google)</span>

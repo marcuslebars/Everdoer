@@ -4,6 +4,7 @@ import { BLOCK_LAYOUT_LIMITS, type BlockLayout, type SiteBlockType } from "@/lib
 import { cn } from "@/lib/utils";
 
 import { ImagePicker } from "./ImagePicker";
+import { FocusPicker } from "./FocusPicker";
 
 const labelCls = "block text-xs font-medium text-foreground mb-1";
 const smallBtn = "inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-secondary disabled:opacity-50";
@@ -176,12 +177,10 @@ export function LayoutEditor({
         <span className={labelCls}>Background photo</span>
         {l.bgImage ? (
           <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <img src={l.bgImage} alt="" className="h-12 w-20 rounded object-cover" />
-              <button type="button" className={smallBtn} onClick={() => onChange({ bgImage: undefined, bgDim: undefined })}>
-                <X className="h-3 w-3" /> Remove
-              </button>
-            </div>
+            <FocusPicker url={l.bgImage} focus={l.bgFocus} onChange={(f, typing) => onChange({ bgFocus: f }, typing)} />
+            <button type="button" className={smallBtn} onClick={() => onChange({ bgImage: undefined, bgDim: undefined, bgFocus: undefined })}>
+              <X className="h-3 w-3" /> Remove
+            </button>
             <Range label="Darken the photo" value={l.bgDim ?? 40} min={BLOCK_LAYOUT_LIMITS.bgDim[0]} max={BLOCK_LAYOUT_LIMITS.bgDim[1]} unit="%" onChange={(v) => onChange({ bgDim: v }, true)} />
           </div>
         ) : (

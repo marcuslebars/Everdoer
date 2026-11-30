@@ -62,6 +62,7 @@ export const SITE_BLOCK_LIMITS = {
   formOptions: 12,
   formLabel: 80,
   formOption: 60,
+  imageCaption: 140,
 } as const;
 
 export interface BlockLink {
@@ -73,7 +74,22 @@ export interface BlockLink {
 export interface BlockImage {
   url: string;
   alt: string;
+  /** Shown with the photo in a gallery and its viewer (≤ 140). */
+  caption?: string;
+  /** The part of the photo to keep in view when it's cropped (0–100 % across and down; missing = the middle). */
+  focus?: ImageFocus;
 }
+
+/** A point on a photo, in % from the left and from the top. */
+export interface ImageFocus {
+  x: number;
+  y: number;
+}
+
+/** How a gallery lays out its photos. */
+export const GALLERY_STYLES = ["grid", "masonry", "slideshow"] as const;
+export type GalleryStyle = (typeof GALLERY_STYLES)[number];
+export const GALLERY_STYLE_LABELS: Record<GalleryStyle, string> = { grid: "Grid", masonry: "Masonry", slideshow: "Slideshow" };
 
 /**
  * How a block sits on the page (docs/site-builder.md → "Sizing and layout"). Every field is
@@ -92,6 +108,8 @@ export interface BlockLayout {
   /** Background photo (https), with how dark a layer goes over it (0–85 %). */
   bgImage?: string;
   bgDim?: number;
+  /** The part of the background photo to keep in view (missing = the middle). */
+  bgFocus?: ImageFocus;
   /** Text colour on the background: auto picks light on a photo or dark colour. */
   ink?: "auto" | "light" | "dark";
   /** Columns for a gallery (2–6) or testimonials (1–3). */
@@ -241,7 +259,17 @@ export type SiteBlock =
   | (BlockBase & { type: "section"; section: SiteBlockSectionId })
   | (CustomBase & { type: "text"; heading: string; body: string })
   | (CustomBase & { type: "image_text"; heading: string; body: string; image: BlockImage | null; imageSide: "left" | "right"; button: BlockLink | null })
-  | (CustomBase & { type: "gallery"; heading: string; images: BlockImage[] })
+  | (CustomBase & {
+      type: "gallery";
+      heading: string;
+      images: BlockImage[];
+      /** Grid (cropped to the same shape), masonry (whole photos in columns) or a slideshow. */
+      style: GalleryStyle;
+      /** Clicking a photo opens it big, with arrows, swiping and its caption. */
+      lightbox: boolean;
+      /** Slideshow only: moves on by itself every few seconds (never for visitors who ask for less motion). */
+      autoplay: boolean;
+    })
   | (CustomBase & { type: "video"; heading: string; provider: "youtube" | "vimeo"; videoId: string; caption: string })
   | (CustomBase & { type: "cta"; heading: string; text: string; button: BlockLink | null })
   | (CustomBase & { type: "testimonials"; heading: string; items: Array<{ quote: string; name: string; detail: string }> })
@@ -454,7 +482,7 @@ export function blockTemplate(type: CustomBlockType, id: string): Record<string,
     case "image_text":
       return { ...base, heading: "A heading", body: "Tell visitors about this.", image: null, imageSide: "left", button: null };
     case "gallery":
-      return { ...base, heading: "Gallery", images: [] };
+      return { ...base, heading: "Gallery", images: [], style: "grid", lightbox: true, autoplay: false };
     case "video":
       return { ...base, heading: "", url: "", caption: "" };
     case "cta":

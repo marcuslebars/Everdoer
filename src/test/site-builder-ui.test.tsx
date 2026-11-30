@@ -611,3 +611,24 @@ describe("templates", () => {
     expect(save.mock.calls[0][0]).toMatchObject({ theme: "classic", color: "#1f3a2e", design: { fonts: "fraunces", buttons: "square" } });
   });
 });
+
+describe("galleries and photos", () => {
+  it("sets a gallery's style, a caption and a crop point, and saves them", async () => {
+    const gallery = { id: "b-gal001", type: "gallery", hidden: false, tone: "plain", heading: "Our work", images: [{ url: "https://cdn.example/p1.jpg", alt: "Driveway" }], style: "grid", lightbox: true, autoplay: false } as unknown as SiteBlock;
+    siteView = view([...sections, gallery]);
+    renderPage();
+    fireEvent.click(screen.getByText("Our work"));
+    fireEvent.change(await screen.findByLabelText("Caption"), { target: { value: "After the storm" } });
+    fireEvent.click(screen.getByRole("button", { name: /Crop/ }));
+    const picker = screen.getByRole("slider", { name: "Part of the photo to keep in view" });
+    fireEvent.keyDown(picker, { key: "ArrowLeft" });
+    fireEvent.keyDown(picker, { key: "ArrowDown", shiftKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Slideshow" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Move on by itself" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Open photos big when clicked" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const saved = (save.mock.calls[0][0].blocks as SiteBlock[]).find((b) => b.id === "b-gal001");
+    expect(saved).toMatchObject({ style: "slideshow", autoplay: true, lightbox: false, images: [{ url: "https://cdn.example/p1.jpg", alt: "Driveway", caption: "After the storm", focus: { x: 45, y: 60 } }] });
+  });
+});
