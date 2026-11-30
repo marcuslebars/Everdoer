@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Plus, Sparkles } from "lucide-react";
 import { useState } from "react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -29,9 +29,18 @@ const DESCRIPTIONS: Record<CustomBlockType, string> = {
   spacer: "Room between blocks",
 };
 
-function TypeGrid({ onPick }: { onPick: (type: CustomBlockType) => void }) {
+function TypeGrid({ onPick, onWrite }: { onPick: (type: CustomBlockType) => void; onWrite?: () => void }) {
   return (
     <div className="grid grid-cols-2 gap-1.5">
+      {onWrite ? (
+        <button type="button" className="col-span-2 flex items-center gap-2 rounded-md border border-primary/50 bg-primary/5 p-2.5 text-left hover:bg-primary/10" onClick={onWrite}>
+          <Sparkles className="h-4 w-4 flex-none text-primary" />
+          <span>
+            <span className="block text-sm font-medium text-foreground">Write a block with AI</span>
+            <span className="block text-[11px] leading-tight text-muted-foreground">Say what it's about; it drafts the words from your site.</span>
+          </span>
+        </button>
+      ) : null}
       {CUSTOM_BLOCK_TYPES.map((type) => {
         const Icon = BLOCK_ICONS[type];
         return (
@@ -47,12 +56,31 @@ function TypeGrid({ onPick }: { onPick: (type: CustomBlockType) => void }) {
 }
 
 /** "Add block": a popover beside the list, or (phone layout, `sheet`) a sheet from the bottom. */
-export function AddBlockMenu({ onAdd, disabled, label = "Add block", sheet = false }: { onAdd: (type: CustomBlockType) => void; disabled?: boolean; label?: string; sheet?: boolean }) {
+export function AddBlockMenu({
+  onAdd,
+  onWrite,
+  disabled,
+  label = "Add block",
+  sheet = false,
+}: {
+  onAdd: (type: CustomBlockType) => void;
+  /** Open the "write a block with AI" dialog (absent = no AI entry). */
+  onWrite?: () => void;
+  disabled?: boolean;
+  label?: string;
+  sheet?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const pick = (type: CustomBlockType) => {
     onAdd(type);
     setOpen(false);
   };
+  const write = onWrite
+    ? () => {
+        setOpen(false);
+        onWrite();
+      }
+    : undefined;
   const trigger = (
     <button type="button" disabled={disabled} className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-primary/60 px-3 text-sm font-medium text-primary hover:bg-primary/5 disabled:opacity-50 ${sheet ? "py-3" : "py-2"}`}>
       <Plus className="h-4 w-4" /> {label}
@@ -64,7 +92,7 @@ export function AddBlockMenu({ onAdd, disabled, label = "Add block", sheet = fal
         <SheetTrigger asChild>{trigger}</SheetTrigger>
         <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-2xl px-3 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-5">
           <SheetTitle className="mb-3 text-base">Add a block</SheetTitle>
-          <TypeGrid onPick={pick} />
+          <TypeGrid onPick={pick} onWrite={write} />
         </SheetContent>
       </Sheet>
     );
@@ -73,7 +101,7 @@ export function AddBlockMenu({ onAdd, disabled, label = "Add block", sheet = fal
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent align="start" side="right" className="w-[340px] p-2">
-        <TypeGrid onPick={pick} />
+        <TypeGrid onPick={pick} onWrite={write} />
       </PopoverContent>
     </Popover>
   );

@@ -418,6 +418,21 @@ Numbers, pricing, team and features take 2–4 columns (Layout), stagger and til
   button lists them; `GET …/site/versions` returns the drafts and loading one is an ordinary undo
   step: nothing changes on the live site until the owner saves.
 
+### AI writing help
+
+- **On text fields** (block headings, text, answers, feature lines): an "AI" button rewrites
+  what's there (better, shorter, longer, friendlier, more professional, fix spelling) or, for an
+  empty field, writes it from a sentence. The answer replaces the text as an undo step.
+- **Write a block with AI** (top of Add block): text, features, questions, call to action or
+  scrolling text, drafted from one sentence. Never reviews, numbers or pricing (it would have to
+  invent them).
+- **Server:** `POST …/site/ai` (owners/admins, `site_ai_write` rate limit: 40 an hour per
+  company, metered with `recordAiUsageSafe`, 503 without `ANTHROPIC_API_KEY`). `site-writer.ts`
+  gives the model the site's `copywriterFacts` (no prices) and the same no-inventing rules as the
+  site copywriter: no years, licences, insurance, guarantees, prices, reviews or numbers unless
+  the facts or the owner's own words say so. Answers are schema-checked; drafted blocks go through
+  `parseSiteBlocks` before the builder sees them, and saving re-checks everything as usual.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:
