@@ -831,3 +831,25 @@ describe("scrolling text, accordion, highlights, tilt and button styles", () => 
     expect(css).toContain("body[class] .btn:hover{transform:translateY(-3px)");
   });
 });
+
+describe("dividers on blocks without a background", () => {
+  it("tints a plain divided block, or keeps the page colour when the block under its shape is tinted, so the shape always shows", () => {
+    const html = renderSitePage(
+      content([
+        { id: "one", type: "text", body: "One", layout: { dividerBottom: { shape: "wave", height: 60 } } },
+        { id: "two", type: "text", body: "Two", layout: { dividerBottom: { shape: "zigzag", height: 40 } } },
+        { id: "three", type: "text", body: "Three" },
+        { id: "four", type: "text", body: "Four", tone: "brand", layout: { dividerTop: { shape: "slant", height: 40 } } },
+        { id: "five", type: "text", body: "Five", layout: { bgColor: "#112233", dividerTop: { shape: "curve", height: 40 } } },
+      ]),
+      opts,
+    );
+    const cls = (id: string) => new RegExp(`<section class="([^"]*)" id="b-${id}"`).exec(html)?.[1] ?? "";
+    expect(cls("one")).toMatch(/has-div div-auto div-alt/); // "two" under its wave is tinted
+    expect(cls("two")).toMatch(/has-div div-auto(?! div-alt)/); // "three" under its zigzag is plain
+    expect(cls("four")).not.toContain("div-auto"); // has its own tone
+    expect(cls("five")).not.toContain("div-auto"); // has its own colour
+    expect(html).toContain(":where(.div-auto){background-color:var(--p-soft)}");
+    expect(html).toContain(":where(.div-auto.div-alt){background-color:var(--paper)}");
+  });
+});
