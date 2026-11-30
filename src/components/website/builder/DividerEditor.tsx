@@ -6,11 +6,14 @@ import { cn } from "@/lib/utils";
 const smallBtn = "inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-secondary disabled:opacity-50";
 const on = "bg-primary text-primary-foreground border-primary";
 
+const REPEATING = new Set<DividerShape>(["zigzag", "scallop", "cloud"]);
+
 /** A little picture of a shape, as the edge of a block (filled part = the block). */
 export function DividerIcon({ shape, top = false, flip = false }: { shape: DividerShape; top?: boolean; flip?: boolean }) {
   const t = [flip ? "translate(1200 0) scale(-1 1)" : "", top ? "translate(0 100) scale(1 -1)" : ""].filter(Boolean).join(" ");
   return (
-    <svg viewBox="0 0 1200 100" preserveAspectRatio="none" className="h-4 w-full" aria-hidden="true">
+    // Repeating shapes are shown zoomed in (a third of the width) so their teeth read at this size.
+    <svg viewBox={REPEATING.has(shape) ? "400 0 400 100" : "0 0 1200 100"} preserveAspectRatio="none" className="h-4 w-full" aria-hidden="true">
       <g transform={t || undefined} fill="currentColor">
         {DIVIDER_PATHS[shape].map((p, i) => (
           <path key={i} d={p.d} fillOpacity={p.opacity} />

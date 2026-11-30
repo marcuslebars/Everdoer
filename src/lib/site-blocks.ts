@@ -83,6 +83,28 @@ export interface BlockLayout {
   /** A shaped edge (docs/site-builder.md → "Dividers"): the block's background is cut into it, over the block next to it. */
   dividerTop?: BlockDivider;
   dividerBottom?: BlockDivider;
+  /** Animated background art (docs/site-builder.md → "Background art"), in place of a background photo. */
+  art?: BlockArt;
+}
+
+export const ART_KINDS = ["gradient", "blobs", "aurora", "waves", "particles", "bubbles", "dots", "lines", "grain"] as const;
+export type ArtKind = (typeof ART_KINDS)[number];
+export const ART_LABELS: Record<ArtKind, string> = {
+  gradient: "Flowing gradient",
+  blobs: "Floating blobs",
+  aurora: "Aurora",
+  waves: "Waves",
+  particles: "Particles",
+  bubbles: "Bubbles",
+  dots: "Drifting dots",
+  lines: "Moving lines",
+  grain: "Film grain",
+};
+export interface BlockArt {
+  kind: ArtKind;
+  /** Up to three colours (#rrggbb): the base, then the shapes. None = the site's colours. */
+  colors?: string[];
+  speed?: "slow" | "fast";
 }
 
 export const DIVIDER_SHAPES = ["wave", "waves", "curve", "arch", "slant", "zigzag", "scallop", "pointed", "steps", "cloud"] as const;

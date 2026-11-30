@@ -15,7 +15,7 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
-import { applyLayout, BLOCK_CSS, blockHref, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, usesReveal, type BlockRenderContext } from "./site-render-blocks";
+import { applyLayout, ART_CSS, ART_SCRIPT, BLOCK_CSS, blockHref, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, usesArt, usesReveal, type BlockRenderContext } from "./site-render-blocks";
 import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
@@ -967,6 +967,8 @@ function documentHtml(
     ? `<nav class="bar" aria-label="Quick actions">${tel ? `<a class="btn btn-call" href="${esc(tel)}">${ICON.phone}<span>Call</span></a>` : ""}${quoteHref && hasForm ? `<a class="btn btn-accent" href="#quote">Get a quote</a>` : ""}${!hasForm && booking ? `<a class="btn btn-accent" href="${booking}">Book online</a>` : ""}</nav>`
     : "";
 
+  const main = stitchDividers(parts.filter(Boolean)).join("\n");
+  const art = usesArt(main);
   const homeLink = extra.home ? "#main" : esc(pageHref(opts, null));
   const menu = menuHtml(content, opts, extra.home ? null : (extra.path ?? null));
   return `<!doctype html>
@@ -983,13 +985,14 @@ ${opts.preview ? '<div class="preview">Preview. Only you can see this until the 
   ${extra.topLinks ? `<div class="top-links">${extra.topLinks}</div>` : ""}
 </div></div>
 <main id="main">
-${stitchDividers(parts.filter(Boolean)).join("\n")}
+${art ? `<style>${ART_CSS}</style>\n` : ""}${main}
 </main>
 ${footer}
 ${bar}
 ${hasForm && !embedForm && opts.turnstileSiteKey ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' : ""}
 ${hasForm && !embedForm ? `<script>${FORM_JS}</script>` : ""}
-${!opts.editor && usesReveal(parts.join("")) ? `<script>${REVEAL_SCRIPT}</script>` : ""}
+${!opts.editor && usesReveal(main) ? `<script>${REVEAL_SCRIPT}</script>` : ""}
+${art ? `<script>${ART_SCRIPT}</script>` : ""}
 ${statsScript(opts, extra.path ?? "")}
 </body>
 </html>`;

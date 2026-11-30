@@ -249,6 +249,30 @@ How it's drawn (`site-render-blocks.ts`):
 **In the builder:** "Dividers" in the block's panel: None or a shape for the top and bottom edge
 (little pictures of each), height slider, Flip.
 
+### Background art
+
+Animated art behind any block (`layout.art`: `{kind, colors?, speed?}`), in place of a background
+photo. Kinds (`ART_KINDS`): flowing gradient, floating blobs, aurora, waves, particles, bubbles,
+drifting dots, moving lines, film grain. `colors` is up to three checked hex colours (base,
+shapes, accent); none = the site's main and accent colours (`--p`, `--a`), with the text in the
+site's "on main colour". With colours, the text is light or dark from the base colour. `speed`:
+slow / fast (missing = normal).
+
+How it's drawn (`renderArt`, `ART_CSS`, `ART_SCRIPT` in `site-render-blocks.ts`):
+
+- A `.blk-art` layer behind the content (and under any divider) with fixed markup and the colours
+  as CSS variables; everything moves with CSS animations, transforms and opacity where possible.
+  Particles are drawn on a canvas (at most 90, pixel ratio capped at 2).
+- Every block with art gets a small pause button (keyboard-reachable, `aria-pressed`). The
+  script pauses art that's off screen (`art-idle`) or in a hidden tab, and the particles stop
+  drawing then.
+- Visitors who ask for less motion get still art and no pause button; the particles draw once.
+- `ART_CSS` and `ART_SCRIPT` are only on pages that use art (the builder preview included, so
+  the owner sees it move).
+
+**In the builder:** "Background art" in the block's panel: pictures of each kind, colours (site
+colours, presets such as Night, Sunset, Ocean, or picked), speed.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

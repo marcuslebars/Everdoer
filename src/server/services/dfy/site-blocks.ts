@@ -8,8 +8,10 @@ import {
   BLOCK_ANIMATIONS,
   BLOCK_LAYOUT_LIMITS,
   BLOCK_WIDTHS,
+  ART_KINDS,
   DIVIDER_HEIGHT,
   DIVIDER_SHAPES,
+  type BlockArt,
   type BlockDivider,
   type BlockImage,
   type BlockLayout,
@@ -220,7 +222,17 @@ export function parseBlockLayout(raw: unknown, type: string): BlockLayout | unde
   if (top) out.dividerTop = top;
   const bottom = parseDivider(r.dividerBottom);
   if (bottom) out.dividerBottom = bottom;
+  const art = parseArt(r.art);
+  if (art) out.art = art;
   return Object.keys(out).length ? out : undefined;
+}
+
+export function parseArt(raw: unknown): BlockArt | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (!(ART_KINDS as readonly string[]).includes(r.kind as string)) return undefined;
+  const colors = Array.isArray(r.colors) ? r.colors.filter((c): c is string => typeof c === "string" && HEX_RE.test(c)).slice(0, 3).map((c) => c.toLowerCase()) : [];
+  return { kind: r.kind as BlockArt["kind"], ...(colors.length ? { colors } : {}), ...(r.speed === "slow" || r.speed === "fast" ? { speed: r.speed } : {}) };
 }
 
 export function parseDivider(raw: unknown): BlockDivider | undefined {

@@ -1,4 +1,4 @@
-import { BLOCK_ANIMATIONS, DIVIDER_PATHS, revealClasses, type BlockDivider } from "@/lib/site-blocks";
+import { BLOCK_ANIMATIONS, DIVIDER_PATHS, revealClasses, type ArtKind, type BlockArt, type BlockDivider } from "@/lib/site-blocks";
 
 import type { BlockImage, BlockLayout, BlockLink, CustomSiteBlock, SocialNetwork } from "./site-blocks";
 import type { SiteFacts } from "./site-content";
@@ -336,10 +336,13 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
     style.push(`min-height:${layout.minHeight}px`);
   }
   const color = layout.bgColor && /^#[0-9a-f]{6}$/i.test(layout.bgColor) ? layout.bgColor : null;
-  const photo = layout.bgImage ? cssUrl(layout.bgImage) : null;
+  const art = layout.art ?? null;
+  // Background art takes the place of a background photo.
+  const photo = layout.bgImage && !art ? cssUrl(layout.bgImage) : null;
   if (color) style.push(`background-color:${color}`);
-  if (color || photo) cls.push("has-bg");
-  const ink = layout.ink && layout.ink !== "auto" ? layout.ink : photo ? "light" : color ? (luminance(color) < 0.4 ? "light" : "dark") : null;
+  if (color || photo || art) cls.push("has-bg");
+  if (art) cls.push("has-art");
+  const ink = layout.ink && layout.ink !== "auto" ? layout.ink : art ? artInk(art) : photo ? "light" : color ? (luminance(color) < 0.4 ? "light" : "dark") : null;
   if (ink) cls.push(`ink-${ink}`);
   if (layout.columns) cls.push(`cols-${Math.round(layout.columns)}`);
   if (typeof layout.split === "number") {
@@ -352,12 +355,137 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
     style.push(...divider);
   }
   const dim = Math.min(85, Math.max(0, Math.round(layout.bgDim ?? 40))) / 100;
-  const bg = photo ? `<div class="blk-bg" aria-hidden="true" style="background-image:url('${photo}')"><span style="opacity:${dim}"></span></div>` : "";
+  const bg = art ? renderArt(art) : photo ? `<div class="blk-bg" aria-hidden="true" style="background-image:url('${photo}')"><span style="opacity:${dim}"></span></div>` : "";
   return html.replace(/^<section([^>]*?) class="([^"]*)"([^>]*)>/, (_m, before: string, classes: string, after: string) => {
     const styleAttr = style.length ? ` style="${style.join(";")}"` : "";
     return `<section${before} class="${classes} ${cls.join(" ")}"${after.replace(/ style="[^"]*"/, "")}${styleAttr}>${bg}`;
   });
 }
+
+// ── Background art ──────────────────────────────────────────────────────────
+
+const HEX6 = /^#[0-9a-f]{6}$/i;
+
+/** The elements each kind of art animates (styled in ART_CSS; the particles are drawn by ART_SCRIPT). */
+const ART_LAYERS: Record<ArtKind, string> = {
+  gradient: "",
+  blobs: "<i></i><i></i><i></i>",
+  aurora: "<i></i><i></i>",
+  waves: "<i></i><i></i><i></i>",
+  particles: "<canvas></canvas>",
+  bubbles: "<i></i>".repeat(10),
+  dots: "<i></i>",
+  lines: "<i></i>",
+  grain: "<i></i>",
+};
+
+/** Text colour over art: the site's "on main colour" with the site's colours, else from the base colour. */
+function artInk(art: BlockArt): "light" | "dark" | "brand" {
+  const base = art.colors?.[0];
+  return base && HEX6.test(base) ? (luminance(base) < 0.4 ? "light" : "dark") : "brand";
+}
+
+/**
+ * The art layer (behind the content, under any divider) and its pause button. Colours are
+ * checked hex values or the site's own colour variables; everything else is fixed markup.
+ */
+export function renderArt(art: BlockArt): string {
+  const c = (art.colors ?? []).filter((x) => HEX6.test(x));
+  const vars = [`--c1:${c[0] ?? "var(--p)"}`, `--c2:${c[1] ?? "var(--a)"}`, `--c3:${c[2] ?? "color-mix(in srgb,var(--c1) 55%,#ffffff)"}`];
+  if (art.speed) vars.push(`--art-k:${art.speed === "slow" ? 1.7 : 0.55}`);
+  const layers = ART_LAYERS[art.kind] ?? "";
+  return `<div class="blk-art art-${art.kind}" aria-hidden="true" style="${vars.join(";")}">${layers}</div><button type="button" class="art-pause" aria-pressed="false" aria-label="Pause the background animation"></button>`;
+}
+
+export function usesArt(html: string): boolean {
+  return /\bclass="blk-art /.test(html);
+}
+
+const WAVE_TILE = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 100" preserveAspectRatio="none"><path d="M0 50C150 0 150 0 300 50S450 100 600 50V100H0Z"/></svg>');
+const NOISE_TILE = encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>',
+);
+
+/** Styles for background art; only on pages that use it. Moves only transforms and opacity where it can. */
+export const ART_CSS = `
+.blk-art{position:absolute;left:0;right:0;top:calc(-1 * var(--bt,0px));bottom:calc(-1 * var(--bb,0px));overflow:hidden;z-index:0;background:var(--c1);pointer-events:none;--d:calc(var(--art-k,1) * 1s)}
+.blk-art>*{position:absolute;display:block}
+.art-pause{position:absolute;right:14px;bottom:calc(14px + var(--bb,0px));z-index:3;width:32px;height:32px;padding:0;border-radius:50%;border:0;background:rgba(0,0,0,.38);cursor:pointer;opacity:.6;transition:opacity .2s}
+.art-pause:hover,.art-pause:focus-visible{opacity:1}
+.art-pause::before,.art-pause::after{content:"";position:absolute;top:10px;width:4px;height:12px;background:#fff;border-radius:1px}
+.art-pause::before{left:10px}.art-pause::after{right:10px}
+.art-paused .art-pause::before{left:12px;width:0;height:0;background:none;border-style:solid;border-width:6px 0 6px 10px;border-color:transparent transparent transparent #fff;border-radius:0}
+.art-paused .art-pause::after{display:none}
+:is(.art-paused,.art-idle) :is(.blk-art,.blk-art *,.blk-art::before){animation-play-state:paused!important}
+.ink-brand{color:var(--on-p)}
+.ink-brand h2,.ink-brand h3,.ink-brand a:not(.btn){color:inherit}
+.ink-brand .section-head p,.ink-brand .blk-caption{color:inherit;opacity:.85}
+.art-gradient{background:linear-gradient(120deg,var(--c1),var(--c3),var(--c2),var(--c1));background-size:300% 300%;animation:art-pan calc(var(--d) * 16) ease-in-out infinite alternate}
+@keyframes art-pan{to{background-position:100% 50%}}
+.art-blobs>i{width:46vmax;height:46vmax;border-radius:50%;filter:blur(64px);opacity:.85;will-change:transform}
+.art-blobs>i:nth-child(1){background:var(--c2);left:-12%;top:-35%;animation:art-f1 calc(var(--d) * 22) ease-in-out infinite alternate}
+.art-blobs>i:nth-child(2){background:var(--c3);right:-14%;top:5%;animation:art-f2 calc(var(--d) * 27) ease-in-out infinite alternate}
+.art-blobs>i:nth-child(3){background:var(--c2);left:32%;bottom:-45%;opacity:.55;animation:art-f3 calc(var(--d) * 31) ease-in-out infinite alternate}
+@keyframes art-f1{to{transform:translate(32%,28%) scale(1.15)}}
+@keyframes art-f2{to{transform:translate(-36%,22%) scale(.85)}}
+@keyframes art-f3{to{transform:translate(-22%,-32%) scale(1.2)}}
+.art-aurora>i{inset:-60%;filter:blur(48px);opacity:.75;will-change:transform}
+.art-aurora>i:nth-child(1){background:conic-gradient(from 0deg at 42% 50%,transparent,var(--c2),transparent 28%,var(--c3),transparent 58%);animation:art-spin calc(var(--d) * 40) linear infinite}
+.art-aurora>i:nth-child(2){background:conic-gradient(from 180deg at 58% 50%,transparent,var(--c3),transparent 34%,var(--c2),transparent 68%);animation:art-spin calc(var(--d) * 56) linear infinite reverse}
+@keyframes art-spin{to{transform:rotate(1turn)}}
+.art-waves{background:linear-gradient(180deg,var(--c1),color-mix(in srgb,var(--c1) 78%,var(--c2)))}
+.art-waves>i{left:0;bottom:0;width:calc(100% + 600px);background:var(--c2);-webkit-mask:url('data:image/svg+xml,${WAVE_TILE}') repeat-x 0 100%/600px 100%;mask:url('data:image/svg+xml,${WAVE_TILE}') repeat-x 0 100%/600px 100%;animation:art-wave calc(var(--d) * 14) linear infinite;will-change:transform}
+.art-waves>i:nth-child(1){height:62%;opacity:.22;animation-duration:calc(var(--d) * 23)}
+.art-waves>i:nth-child(2){height:46%;opacity:.38;background:var(--c3);animation-direction:reverse;animation-duration:calc(var(--d) * 17)}
+.art-waves>i:nth-child(3){height:30%;opacity:.55}
+@keyframes art-wave{from{transform:translateX(-600px)}to{transform:translateX(0)}}
+.art-particles{background:radial-gradient(130% 120% at 50% 0%,color-mix(in srgb,var(--c1) 82%,#fff),var(--c1) 55%,color-mix(in srgb,var(--c1) 75%,#000))}
+.art-particles>canvas{inset:0;width:100%;height:100%}
+.art-bubbles{background:linear-gradient(180deg,var(--c1),color-mix(in srgb,var(--c1) 70%,var(--c3)))}
+.art-bubbles>i{bottom:-15%;border-radius:50%;background:color-mix(in srgb,var(--c2) 30%,transparent);border:1px solid color-mix(in srgb,var(--c2) 65%,transparent);animation:art-rise calc(var(--d) * 16) linear infinite}
+${[
+  [6, 40, 0, 1],
+  [14, 18, -6, 0.8],
+  [24, 64, -11, 1.25],
+  [35, 26, -3, 0.9],
+  [46, 48, -9, 1.1],
+  [57, 14, -1, 0.7],
+  [66, 36, -13, 1],
+  [75, 56, -5, 1.3],
+  [85, 22, -8, 0.85],
+  [93, 42, -2, 1.05],
+]
+  .map(([left, size, delay, k], i) => `.art-bubbles>i:nth-child(${i + 1}){left:${left}%;width:${size}px;height:${size}px;animation-delay:calc(var(--d) * ${delay});animation-duration:calc(var(--d) * ${(16 * k).toFixed(1)})}`)
+  .join("\n")}
+@keyframes art-rise{from{bottom:-15%;transform:translateX(0)}50%{transform:translateX(18px)}to{bottom:112%;transform:translateX(-6px)}}
+.art-dots>i,.art-lines>i{inset:-80px}
+.art-dots>i{background-image:radial-gradient(color-mix(in srgb,var(--c2) 75%,transparent) 1.7px,transparent 2.2px);background-size:28px 28px;animation:art-drift calc(var(--d) * 6) linear infinite;will-change:transform}
+@keyframes art-drift{to{transform:translate(28px,28px)}}
+.art-lines>i{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--c2) 40%,transparent) 0 2px,transparent 2px 24px);animation:art-lines calc(var(--d) * 3) linear infinite;will-change:transform}
+@keyframes art-lines{to{transform:translateX(33.94px)}}
+.art-grain{background:radial-gradient(120% 120% at 20% 10%,var(--c3),var(--c1) 60%,color-mix(in srgb,var(--c1) 72%,#000))}
+.art-grain>i{inset:-100%;background-image:url('data:image/svg+xml,${NOISE_TILE}');opacity:.42;mix-blend-mode:overlay;animation:art-grain calc(var(--d) * .9) steps(6) infinite}
+@keyframes art-grain{0%{transform:translate(0,0)}17%{transform:translate(-7%,4%)}33%{transform:translate(5%,-6%)}50%{transform:translate(-3%,8%)}67%{transform:translate(8%,2%)}83%{transform:translate(-6%,-4%)}}
+@media (prefers-reduced-motion:reduce){.blk-art,.blk-art *{animation:none!important}.art-pause{display:none}}
+`;
+
+/**
+ * Background art's page script: the pause buttons, pausing art that's off screen or in a hidden
+ * tab, and drawing the particles (a still frame for visitors who ask for less motion).
+ */
+export const ART_SCRIPT = `(function(){var rm=!!(window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches);var secs=document.querySelectorAll(".has-art");if(!secs.length)return;
+var io="IntersectionObserver" in window?new IntersectionObserver(function(es){es.forEach(function(e){e.target.classList.toggle("art-idle",!e.isIntersecting);if(e.isIntersecting&&e.target._artRun)e.target._artRun()})},{rootMargin:"80px"}):null;
+Array.prototype.forEach.call(secs,function(sec){var b=sec.querySelector(".art-pause");if(b)b.addEventListener("click",function(ev){ev.stopPropagation();var p=sec.classList.toggle("art-paused");b.setAttribute("aria-pressed",p?"true":"false");b.setAttribute("aria-label",p?"Play the background animation":"Pause the background animation");if(!p&&sec._artRun)sec._artRun()});
+if(io)io.observe(sec);var cv=sec.querySelector(".art-particles>canvas");if(cv)particles(cv,sec)});
+document.addEventListener("visibilitychange",function(){if(!document.hidden)Array.prototype.forEach.call(secs,function(s){if(s._artRun)s._artRun()})});
+function particles(cv,sec){var ctx=cv.getContext("2d");if(!ctx)return;var art=cv.parentNode,cs=getComputedStyle(art),col=(cs.getPropertyValue("--c2")||"").trim()||"#ffffff",k=parseFloat(cs.getPropertyValue("--art-k"))||1,dpr=Math.min(2,window.devicePixelRatio||1),W=0,H=0,pts=[],running=false;
+function size(){var r=art.getBoundingClientRect();W=r.width;H=r.height;cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);var n=Math.max(12,Math.min(90,Math.round(W*H/11000)));pts=[];for(var i=0;i<n;i++)pts.push({x:Math.random()*W,y:Math.random()*H,vx:(Math.random()-.5)*.4/k,vy:(Math.random()-.5)*.4/k,r:1+Math.random()*1.8})}
+function draw(move){ctx.clearRect(0,0,W,H);ctx.fillStyle=col;ctx.strokeStyle=col;ctx.lineWidth=1;for(var i=0;i<pts.length;i++){var p=pts[i];if(move){p.x+=p.vx;p.y+=p.vy;if(p.x<0)p.x+=W;if(p.x>W)p.x-=W;if(p.y<0)p.y+=H;if(p.y>H)p.y-=H}ctx.globalAlpha=.85;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.283);ctx.fill()}
+for(i=0;i<pts.length;i++)for(var j=i+1;j<pts.length;j++){var dx=pts[i].x-pts[j].x,dy=pts[i].y-pts[j].y,d=dx*dx+dy*dy;if(d<12100){ctx.globalAlpha=(1-Math.sqrt(d)/110)*.45;ctx.beginPath();ctx.moveTo(pts[i].x,pts[i].y);ctx.lineTo(pts[j].x,pts[j].y);ctx.stroke()}}ctx.globalAlpha=1}
+function live(){return !rm&&!document.hidden&&!sec.classList.contains("art-paused")&&!sec.classList.contains("art-idle")}
+function tick(){if(!live()){running=false;return}draw(true);requestAnimationFrame(tick)}
+sec._artRun=function(){if(!running&&live()){running=true;requestAnimationFrame(tick)}};
+size();draw(false);sec._artRun();var t;window.addEventListener("resize",function(){clearTimeout(t);t=setTimeout(function(){size();draw(false)},150)})}})();`;
 
 /** The lists whose items come in one by one with "stagger". */
 const STAGGER_LISTS = ".gallery,.blk-quotes,.steps,.sheet,.facts,.blk-buttons,.highlights,.blk-contact,.blk-social";
