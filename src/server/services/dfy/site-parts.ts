@@ -1,4 +1,21 @@
-import { HERO_PHOTO_PLACES, SITE_PART_LIMITS, type HeroPhotoPlace, type SiteFooter, type SiteHeader, type SiteHero, type SiteParts, type SiteSeo } from "@/lib/site-parts";
+import {
+  FLOAT_KINDS,
+  HERO_PHOTO_PLACES,
+  POPUP_REPEATS,
+  POPUP_TRIGGERS,
+  SITE_PART_LIMITS,
+  type FloatKind,
+  type HeroPhotoPlace,
+  type PopupRepeat,
+  type PopupTrigger,
+  type SiteFloat,
+  type SiteFooter,
+  type SiteHeader,
+  type SiteHero,
+  type SiteParts,
+  type SitePopup,
+  type SiteSeo,
+} from "@/lib/site-parts";
 
 import { cleanLine, PHOTO_FX, type BlockLayout } from "@/lib/site-blocks";
 
@@ -20,7 +37,54 @@ export function parseSiteParts(raw: unknown): SiteParts | undefined {
   if (footer) out.footer = footer;
   const seo = parseSeo(r.seo);
   if (seo) out.seo = seo;
+  const popup = parsePopup(r.popup);
+  if (popup) out.popup = popup;
+  const float = parseFloatButton(r.float);
+  if (float) out.float = float;
   return Object.keys(out).length ? out : undefined;
+}
+
+const clampInt = (v: unknown, [min, max]: readonly [number, number]) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : undefined);
+
+/** A pop-up needs a heading; the trigger's own number is kept (defaulted), the other dropped. */
+function parsePopup(raw: unknown): SitePopup | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const heading = cleanLine(r.heading, SITE_PART_LIMITS.popupHeading);
+  if (!heading) return undefined;
+  const trigger: PopupTrigger = (POPUP_TRIGGERS as readonly string[]).includes(r.trigger as string) ? (r.trigger as PopupTrigger) : "delay";
+  const repeat: PopupRepeat = (POPUP_REPEATS as readonly string[]).includes(r.repeat as string) ? (r.repeat as PopupRepeat) : "once";
+  const out: SitePopup = { heading, trigger, repeat };
+  if (r.off === true) out.off = true;
+  const text = cleanText(r.text, SITE_PART_LIMITS.popupText);
+  if (text) out.text = text;
+  const image = cleanImage(r.image);
+  if (image) out.image = image;
+  const button = cleanLink(r.button);
+  if (button) out.button = button;
+  if (trigger === "delay") out.delay = clampInt(r.delay, SITE_PART_LIMITS.popupDelay) ?? 8;
+  if (trigger === "scroll") out.scroll = clampInt(r.scroll, SITE_PART_LIMITS.popupScroll) ?? 50;
+  if (r.homeOnly === true) out.homeOnly = true;
+  return out;
+}
+
+/** A link button needs a link it can go to; the others take theirs from the business. */
+function parseFloatButton(raw: unknown): SiteFloat | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  if (!(FLOAT_KINDS as readonly string[]).includes(r.kind as string)) return undefined;
+  const kind = r.kind as FloatKind;
+  const out: SiteFloat = { kind, side: r.side === "left" ? "left" : "right" };
+  if (kind === "link") {
+    const href = cleanBlockHref(r.href);
+    if (!href) return undefined;
+    out.href = href;
+  }
+  if (r.off === true) out.off = true;
+  const label = cleanLine(r.label, SITE_PART_LIMITS.floatLabel);
+  if (label) out.label = label;
+  if (r.showOn === "phone" || r.showOn === "computer") out.showOn = r.showOn;
+  return out;
 }
 
 function parseSeo(raw: unknown): SiteSeo | undefined {

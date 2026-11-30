@@ -70,6 +70,8 @@ export interface SiteView {
     autoLook: SiteThemeId;
     /** The photo at the top when the owner hasn't chosen one (their first, else stock). */
     defaultHeroPhoto: string | null;
+    /** The business has a phone number (the floating Call and Text buttons need one). */
+    hasPhone?: boolean;
     /** The home page's title and description in Google as we'd write them. */
     seoDefaults: { title: string; description: string };
     /** When the builder's earlier saves were made, newest first. */

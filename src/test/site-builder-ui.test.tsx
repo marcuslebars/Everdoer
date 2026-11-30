@@ -632,3 +632,27 @@ describe("galleries and photos", () => {
     expect(saved).toMatchObject({ style: "slideshow", autoplay: true, lightbox: false, images: [{ url: "https://cdn.example/p1.jpg", alt: "Driveway", caption: "After the storm", focus: { x: 45, y: 60 } }] });
   });
 });
+
+describe("pop-up and floating button", () => {
+  it("adds a pop-up and a floating button and saves them with the site", async () => {
+    siteView = view(sections, { hasPhone: true } as never);
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Pop-up/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add a pop-up/ }));
+    fireEvent.change(screen.getByDisplayValue("Booking up fast"), { target: { value: "Spring spots are filling" } });
+    fireEvent.click(screen.getByRole("button", { name: "Part way down the page" }));
+    fireEvent.click(screen.getByRole("button", { name: "Once per visit" }));
+    fireEvent.click(screen.getByRole("button", { name: /Show it in the preview/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: /Floating button/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Add a floating button/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Text" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bottom left" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const parts = save.mock.calls[0][0].parts;
+    expect(parts.popup).toMatchObject({ heading: "Spring spots are filling", trigger: "scroll", scroll: 50, repeat: "visit", button: { label: "Get a quote", href: "#quote" } });
+    expect(parts.popup.delay).toBeUndefined();
+    expect(parts.float).toEqual({ kind: "text", side: "left" });
+  });
+});

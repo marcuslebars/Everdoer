@@ -501,6 +501,42 @@ Everything a template makes is ordinary blocks and settings. Nothing stays linke
 
 The script is only added to pages with a viewer or a slideshow (`usesGallery`).
 
+### Pop-up and floating button
+
+Two more site-wide parts (`settings.parts.popup` and `settings.parts.float`). Each one is set
+from its row under the header and footer in the builder, and parsed by `parseSiteParts`.
+
+- **Pop-up** (`SitePopup`): a heading (≤ 80, highlights allowed), optional text (≤ 300), photo and
+  button.
+  - **When it opens:**
+    - `delay`: 2–60 s after the page opens.
+    - `scroll`: 10–90 % of the way down.
+    - `exit`: when the pointer heads for the top of the browser. Touch screens have no pointer,
+      so there it opens after 30 s.
+  - **How often** one visitor sees it:
+    - `once`: once ever (localStorage).
+    - `visit`: once per visit (sessionStorage).
+    - `week`: again after 7 days.
+  - The storage key is a hash of the wording, so changing the pop-up shows it again.
+  - It shows on every page, or the home page only (`homeOnly`). `off` keeps it but stops it
+    showing.
+  - It's a real dialog (`POPUP_SCRIPT`): focus moves in and stays there. Escape, the close
+    button, a click outside or its own button close it, and focus goes back. It doesn't open
+    over the photo viewer.
+  - In the builder it never opens by itself (`data-editor`). "Show it in the preview" sends
+    `play` with `@popup`, which calls `window.__evdPop(true)`.
+- **Floating button** (`SiteFloat`): a round button in the bottom left or right corner of every
+  page.
+  - **Kinds:**
+    - Call (`tel:`) and Text (`sms:`): need the business's phone. Without one the button
+      isn't drawn, and the panel says so.
+    - Get a quote (`#quote`, else the home page's form).
+    - A link (checked like any block link).
+  - Optional wording (≤ 30). It can be limited to phones or to computers.
+  - On phones it sits above the Call / Get a quote bar.
+
+The CSS and the script are only added to pages that have one.
+
 ### Editing comfort
 
 - **Keyboard shortcuts** (the keyboard button lists them, or press ?): ⌘/Ctrl+S save, ⌘Z / ⇧⌘Z

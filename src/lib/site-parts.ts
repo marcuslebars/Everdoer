@@ -70,15 +70,82 @@ export interface SiteSeo {
   favicon?: BlockImage;
 }
 
+export const POPUP_TRIGGERS = ["delay", "scroll", "exit"] as const;
+export type PopupTrigger = (typeof POPUP_TRIGGERS)[number];
+export const POPUP_TRIGGER_LABELS: Record<PopupTrigger, string> = { delay: "After some seconds", scroll: "Part way down the page", exit: "When they go to leave" };
+export const POPUP_REPEATS = ["once", "visit", "week"] as const;
+export type PopupRepeat = (typeof POPUP_REPEATS)[number];
+export const POPUP_REPEAT_LABELS: Record<PopupRepeat, string> = { once: "Once per visitor", visit: "Once per visit", week: "Once a week" };
+
+/** A promo pop-up (docs/site-builder.md → "Pop-up and floating button"). */
+export interface SitePopup {
+  /** Switched off but kept. */
+  off?: boolean;
+  heading: string;
+  text?: string;
+  image?: BlockImage;
+  /** Its button (missing = no button, just the message). */
+  button?: BlockLink;
+  trigger: PopupTrigger;
+  /** "delay": seconds after the page opens (2–60). */
+  delay?: number;
+  /** "scroll": % of the page scrolled (10–90). */
+  scroll?: number;
+  /** How often one visitor sees it. */
+  repeat: PopupRepeat;
+  /** Every page, or the home page only. */
+  homeOnly?: boolean;
+}
+
+export const FLOAT_KINDS = ["call", "text", "quote", "link"] as const;
+export type FloatKind = (typeof FLOAT_KINDS)[number];
+export const FLOAT_KIND_LABELS: Record<FloatKind, string> = { call: "Call", text: "Text", quote: "Get a quote", link: "A link" };
+
+/** A button that floats in a bottom corner on every page. */
+export interface SiteFloat {
+  off?: boolean;
+  kind: FloatKind;
+  /** Its words (missing = the kind's own: "Call us", "Text us", "Get a quote"). */
+  label?: string;
+  /** "link" only: where it goes. */
+  href?: string;
+  side: "right" | "left";
+  /** Only on phones or only on computers (missing = both). */
+  showOn?: "phone" | "computer";
+}
+
 export interface SiteParts {
   hero?: SiteHero;
   seo?: SiteSeo;
   header?: SiteHeader;
   footer?: SiteFooter;
+  popup?: SitePopup;
+  float?: SiteFloat;
 }
 
-export const SITE_PART_LIMITS = { seoTitle: 70, seoDescription: 160, kicker: 80, announcement: 120, footerText: 400, footerLinks: 8, socials: 8, logoHeight: [24, 96] } as const;
+export const SITE_PART_LIMITS = {
+  seoTitle: 70,
+  seoDescription: 160,
+  kicker: 80,
+  announcement: 120,
+  footerText: 400,
+  footerLinks: 8,
+  socials: 8,
+  logoHeight: [24, 96],
+  popupHeading: 80,
+  popupText: 300,
+  popupDelay: [2, 60],
+  popupScroll: [10, 90],
+  floatLabel: 30,
+} as const;
+
+/** What a new pop-up starts as. */
+export function defaultPopup(): SitePopup {
+  return { heading: "Booking up fast", text: "Ask for a quote today and we'll get back to you with a price.", button: { label: "Get a quote", href: "#quote" }, trigger: "delay", delay: 8, repeat: "once" };
+}
 
 /** The builder addresses parts as these ids in the preview (data-block) and its panel. */
 export const PART_IDS = { hero: "@hero", header: "@header", footer: "@footer" } as const;
+/** The builder asks the preview to open the pop-up with this id ("play"). */
+export const POPUP_PREVIEW_ID = "@popup";
 export type PartId = (typeof PART_IDS)[keyof typeof PART_IDS];
