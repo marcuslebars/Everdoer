@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, ClipboardPaste, ExternalLink, EyeOff, FileText, History as HistoryIcon, Home, Keyboard, Loader2, Menu as MenuIcon, Monitor, Palette, Plus, Redo2, Settings2, Smartphone, Tablet, Undo2 } from "lucide-react";
+import { ArrowLeft, ClipboardCheck, ClipboardPaste, ExternalLink, EyeOff, FileText, History as HistoryIcon, Home, Keyboard, Loader2, Menu as MenuIcon, Monitor, Palette, Plus, Redo2, Settings2, Smartphone, Tablet, Undo2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -29,6 +29,8 @@ import { HomeSettingsPanel } from "@/components/website/builder/SeoPanels";
 import { TrackingPanel } from "@/components/website/builder/TrackingPanel";
 import { PostEditor, PostsPanel } from "@/components/website/builder/PostsPanel";
 import { RedirectsPanel } from "@/components/website/builder/RedirectsPanel";
+import { CheckupPanel } from "@/components/website/builder/CheckupPanel";
+import { siteCheckup, type CheckupIssue } from "@/lib/site-checkup";
 import { StylePanel } from "@/components/website/builder/StylePanel";
 import { useCompanies } from "@/lib/api-hooks";
 import { useOrg } from "@/lib/org-context";
@@ -66,7 +68,7 @@ const MIN_WIDTH = 900;
 const PREVIEW_DEBOUNCE_MS = 350;
 const SETTINGS_HREF = "/settings?section=website";
 
-type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | { kind: "header" } | { kind: "footer" } | { kind: "home" } | { kind: "popup" } | { kind: "float" } | { kind: "tracking" } | { kind: "posts" } | { kind: "post"; id: string } | { kind: "redirects" } | null;
+type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | { kind: "header" } | { kind: "footer" } | { kind: "home" } | { kind: "popup" } | { kind: "float" } | { kind: "tracking" } | { kind: "posts" } | { kind: "post"; id: string } | { kind: "redirects" } | { kind: "checkup" } | null;
 
 /** The Tracking row's hint: what's connected. */
 function trackingHint(t: SiteTracking | undefined): string {
@@ -444,6 +446,41 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
     [data?.companyName, data?.photos, site?.about, site?.services, site?.faqs, site?.steps],
   );
 
+  // The checkup runs on every change (it's quick and pure).
+  const checkup = useMemo<CheckupIssue[]>(
+    () =>
+      draft && site
+        ? siteCheckup({
+            blocks: draft.blocks,
+            customPages: draft.customPages,
+            menu: draft.menu,
+            parts: draft.parts,
+            posts: draft.posts,
+            redirects: draft.redirects,
+            targets: (site.linkTargets ?? [{ path: "", label: "" }]).map((t) => t.path),
+            hasLogo: Boolean(data?.logoUrl),
+            hasPhotos: Boolean(data?.photos.length),
+            hasQuote: true,
+          })
+        : [],
+    [draft, site, data?.logoUrl, data?.photos.length],
+  );
+  const checkupFixes = checkup.filter((i) => i.level === "fix").length;
+  const goToIssue = (issue: CheckupIssue) => {
+    const w = issue.where;
+    if (w.kind === "block") {
+      setPageId(w.pageId);
+      setPanel({ kind: "block", id: w.id });
+    } else if (w.kind === "page") {
+      setPageId(w.pageId);
+      setPanel({ kind: "page" });
+    } else if (w.kind === "post") setPanel({ kind: "post", id: w.id });
+    else {
+      if (w.panel === "home" || w.panel === "hero") setPageId(null);
+      setPanel({ kind: w.panel });
+    }
+  };
+
   const addPreset = (preset: SectionPreset) => {
     const block = blockFromDraft(preset.build(templateCtx), newBlockId(blocks.map((b) => b.id)));
     changeBlocks(insertBlock(blocks, block, selectedId));
@@ -629,6 +666,8 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         onChange={(popup, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), popup } }), typing ? "popup" : null)}
       />
     );
+  } else if (panel?.kind === "checkup") {
+    inspector = <CheckupPanel issues={checkup} onGo={goToIssue} onClose={() => setPanel(null)} />;
   } else if (panel?.kind === "redirects") {
     inspector = (
       <RedirectsPanel
@@ -872,6 +911,10 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           <button type="button" onClick={() => setVersionsOpen(true)} aria-label="Earlier versions" className="rounded-md p-2 text-muted-foreground">
             <HistoryIcon className="h-5 w-5" />
           </button>
+          <button type="button" onClick={() => setPanel({ kind: "checkup" })} aria-label={`Checkup: ${checkupFixes} to fix, ${checkup.length - checkupFixes} tips`} className="relative rounded-md p-2 text-muted-foreground">
+            <ClipboardCheck className="h-5 w-5" />
+            {checkupFixes ? <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-red-600" aria-hidden="true" /> : null}
+          </button>
           <button type="button" onClick={onSave} disabled={!dirty || save.isPending} className="ml-1 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
             {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             {published ? "Publish" : "Save"}
@@ -956,7 +999,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         <Sheet open={Boolean(inspector)} onOpenChange={(open) => !open && setPanel(null)}>
           {/* Inputs at 16px so phones don't zoom in on focus; the panel brings its own close button. */}
           <SheetContent hideClose side="bottom" className="flex h-[92dvh] flex-col rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] [&_input]:text-base [&_select]:text-base [&_textarea]:text-base">
-            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : panel?.kind === "header" ? "Header" : panel?.kind === "footer" ? "Footer" : panel?.kind === "home" ? "Search and sharing" : panel?.kind === "popup" ? "Pop-up" : panel?.kind === "float" ? "Floating button" : panel?.kind === "tracking" ? "Tracking" : panel?.kind === "posts" ? "Posts" : panel?.kind === "post" ? "Post" : panel?.kind === "redirects" ? "Redirects" : "Edit block"}</SheetTitle>
+            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : panel?.kind === "header" ? "Header" : panel?.kind === "footer" ? "Footer" : panel?.kind === "home" ? "Search and sharing" : panel?.kind === "popup" ? "Pop-up" : panel?.kind === "float" ? "Floating button" : panel?.kind === "tracking" ? "Tracking" : panel?.kind === "posts" ? "Posts" : panel?.kind === "post" ? "Post" : panel?.kind === "redirects" ? "Redirects" : panel?.kind === "checkup" ? "Checkup" : "Edit block"}</SheetTitle>
             <div className="min-h-0 flex-1">{inspector}</div>
           </SheetContent>
         </Sheet>
@@ -1004,6 +1047,16 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           </button>
           <button type="button" onClick={() => setShortcutsOpen(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground">
             <Keyboard className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanel({ kind: "checkup" })}
+            aria-label={`Checkup: ${checkupFixes} to fix, ${checkup.length - checkupFixes} tips`}
+            title="Checkup"
+            className={cn("relative inline-flex items-center gap-1 rounded-md px-1.5 py-1.5 text-xs font-medium hover:bg-secondary", panel?.kind === "checkup" ? "bg-secondary text-foreground" : "text-muted-foreground hover:text-foreground")}
+          >
+            <ClipboardCheck className="h-4 w-4" />
+            {checkup.length ? <span className={cn("rounded-full px-1.5 text-[10px] leading-4 text-white", checkupFixes ? "bg-red-600" : "bg-amber-500")}>{checkupFixes || checkup.length}</span> : null}
           </button>
         </div>
         {published ? (

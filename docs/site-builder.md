@@ -648,6 +648,31 @@ from the **Redirects** row.
   - **The Worker must be redeployed** (`npm run job:cloudflare-sites-setup`) for this on own
     domains.
 
+### Site checkup
+
+The **Checkup** button in the toolbar (`siteCheckup`, `src/lib/site-checkup.ts`) re-checks the
+draft on every change. Its badge counts what's to fix (red), or the tips when nothing's broken.
+Each item says where it is and has **Go there**, which opens that block, page, post or panel
+(switching page if needed).
+
+- **To fix**:
+  - blocks that show nothing yet (they're left off the site);
+  - buttons and menu links to a `#section` that isn't on that page (a home-page section from
+    another page included);
+  - menu links to hidden pages;
+  - published posts with no text;
+  - redirects to a page that's gone.
+- **Tips**:
+  - photos with no description (blocks, the top photo, post covers);
+  - pages with no line under the title (it's their Google description);
+  - Google titles over ~60 characters;
+  - no tab icon or share picture (when there's no logo or photo to fall back on);
+  - published posts with no summary;
+  - a Posts menu link with nothing published yet;
+  - a pop-up that opens in under 5 seconds.
+
+Hidden blocks and pages aren't checked.
+
 ### Editing comfort
 
 - **Keyboard shortcuts** (the keyboard button lists them, or press ?): ⌘/Ctrl+S save, ⌘Z / ⇧⌘Z

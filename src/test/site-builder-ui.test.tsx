@@ -4,6 +4,10 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// Whole-screen flows (render the builder, click through panels, save) take ~3 s each here and
+// about twice that on a busy CI runner; the 5 s default timed them out there.
+vi.setConfig({ testTimeout: 20_000 });
+
 import type { SiteView } from "@/lib/site-api";
 import type { SiteBlock, SiteEditsDraft } from "@/lib/site-blocks";
 import {
@@ -728,5 +732,19 @@ describe("redirects", () => {
       ["/services/plow", "snow-plowing"],
     ]);
     expect(body.notFound).toEqual({ heading: "We can't find that page", text: "It may have moved or never existed. Here's where to go instead." });
+  });
+});
+
+describe("checkup", () => {
+  it("lists what to fix and takes you there", async () => {
+    const empty = { id: "b-empty1", type: "text", hidden: false, tone: "plain", heading: "", body: "" } as unknown as SiteBlock;
+    siteView = view([...sections, empty]);
+    renderPage();
+    const button = screen.getByRole("button", { name: /^Checkup: 1 to fix/ });
+    fireEvent.click(button);
+    expect(await screen.findByText(/Nothing shows yet: add a heading or some text/)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: /Go there/ })[0]);
+    // The block's own panel is open.
+    expect(await screen.findByText(/Add a heading or some text. It won.t show until then/)).toBeInTheDocument();
   });
 });
