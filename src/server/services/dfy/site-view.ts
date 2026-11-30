@@ -127,6 +127,8 @@ const EMPTY_EDITING = {
   defaultHeroPhoto: null as string | null,
   /** The home page's title and description in Google without the owner's own. */
   seoDefaults: { title: "", description: "" },
+  /** When the builder's earlier saves were made, newest first (the drafts load from /site/versions). */
+  versions: [] as string[],
 };
 
 /** The owner-editable parts: sections, service lines, questions, steps and the writer note. */
@@ -173,6 +175,7 @@ function contentEditing(content: SiteContent): typeof EMPTY_EDITING {
     parts: content.settings.parts ?? null,
     autoLook: resolveSiteTheme("auto", content.facts.tradeId),
     seoDefaults: homeSeoDefaults(content),
+    versions: (content.versions ?? []).map((v) => v.savedAt),
     defaultHeroPhoto: content.facts.photos[0] ?? (content.settings.stockPhoto !== false ? (content.stockPhoto?.url ?? null) : null),
   };
 }

@@ -113,6 +113,8 @@ export interface BlockLayout {
   photoFx?: PhotoFx;
   /** Cards and photos tilt in 3D toward the pointer (hover devices). */
   tilt?: boolean;
+  /** Only on computers (hidden on phones) or only on phones (hidden on computers); 720 px is the line. */
+  hideOn?: "phone" | "computer";
 }
 
 export const PHOTO_FX = ["liquid", "grain", "lines", "circles", "tilt", "pan", "zoom"] as const;

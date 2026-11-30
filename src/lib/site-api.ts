@@ -71,6 +71,8 @@ export interface SiteView {
     defaultHeroPhoto: string | null;
     /** The home page's title and description in Google as we'd write them. */
     seoDefaults: { title: string; description: string };
+    /** When the builder's earlier saves were made, newest first. */
+    versions: string[];
     /** The stock photo for the top while the owner has no photos (Unsplash). */
     stock: null | {
       available: boolean;
@@ -363,6 +365,11 @@ export interface BuilderDraft {
 export async function fetchBuilderPreview(orgId: string, companyId: string, draft: BuilderDraft, page: string | null = null): Promise<string> {
   const data = await apiFetch<{ html: string }>(`${path(orgId, companyId)}/preview`, { method: "POST", body: JSON.stringify({ ...draft, page }) });
   return data.html;
+}
+
+/** The builder's earlier saves, newest first, each as a draft to load into the editor. */
+export async function fetchSiteVersions(orgId: string, companyId: string): Promise<Array<{ savedAt: string; draft: Partial<BuilderDraft> }>> {
+  return apiFetch<Array<{ savedAt: string; draft: Partial<BuilderDraft> }>>(`${path(orgId, companyId)}/versions`);
 }
 
 /** Upload an image for a block (re-encoded in the browser first); returns its public URL. */
