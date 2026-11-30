@@ -267,7 +267,7 @@ var ts=f.querySelector("[name=cf-turnstile-response]"),cs=f.querySelector("[name
 var body={name:out.name||undefined,phone:out.phone||undefined,email:out.email||undefined,service:(f.getAttribute("data-lead")||ti).slice(0,120),message:("Form: "+ti+(lines.length?"\\n"+lines.join("\\n"):"")).slice(0,4000),smsConsent:out.phone&&cs?cs.checked:undefined,page:pg.slice(0,2000),utm:Object.keys(utm).length?utm:undefined,website:hp&&hp.value?hp.value:undefined,formStartedAt:t0,turnstileToken:ts&&ts.value?ts.value:undefined,framed:framed||undefined,embedOrigin:anc||undefined};
 b.disabled=true;b.textContent="Sending\u2026";
 fetch(f.getAttribute("data-endpoint"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(!r.ok)throw new Error(j&&j.error||"Couldn't send. Please try again.")})})
-.then(function(){f.hidden=true;var d=f.parentNode.querySelector(".form-done");d.hidden=false;d.focus()})
+.then(function(){f.hidden=true;var d=f.parentNode.querySelector(".form-done");d.hidden=false;d.focus();if(framed){try{parent.postMessage({evdForm:1,lead:ti},"*")}catch(e){}}else if(window.evdLead)window.evdLead(ti)})
 .catch(function(x){fail(x.message||"Couldn't send. Please try again.");b.disabled=false;b.textContent=bl;if(window.turnstile&&ts)try{window.turnstile.reset()}catch(e){}})})})})();`;
 
 /** On the business's own domain: loads each form frame (with this page's address) and sizes it to its form. */
@@ -364,6 +364,32 @@ export function popupKey(parts: string[]): string {
   for (const ch of parts.join("\u0001")) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
   return `evd-pop-${h.toString(36)}`;
 }
+
+/**
+ * The owner's tracking (docs/site-builder.md → "Tracking"), configured by window.__evdTags:
+ * loads Google Analytics 4 (gtag.js), Google Tag Manager and the Meta Pixel with their standard
+ * code (PageView included). With consent on, a small notice asks first and the answer is kept in
+ * localStorage ("evd-consent"); nothing loads until OK. Then:
+ * - window.evdLead(form): a sent form → Meta "Lead", GA4 "generate_lead", GTM event "evd_lead";
+ * - tel:/sms: clicks → Meta "Contact", GA4 "click_to_call" / "click_to_text", GTM "evd_contact";
+ * - lead messages from our form frames (the quote form "evform:submitted", form blocks
+ *   {evdForm:1, lead}) count as leads when they come from our app's origin.
+ */
+export const TRACKING_SCRIPT = `(function(){var c=window.__evdTags||{},K="evd-consent",on=false;
+function add(src){var s=document.createElement("script");s.async=true;s.src=src;document.head.appendChild(s)}
+function load(){if(on)return;on=true;
+if(c.ga4||c.gtm)window.dataLayer=window.dataLayer||[];
+if(c.ga4){window.gtag=window.gtag||function(){dataLayer.push(arguments)};gtag("js",new Date());gtag("config",c.ga4);add("https://www.googletagmanager.com/gtag/js?id="+encodeURIComponent(c.ga4))}
+if(c.gtm){dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});add("https://www.googletagmanager.com/gtm.js?id="+encodeURIComponent(c.gtm))}
+if(c.pixel){!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version="2.0";n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,"script","https://connect.facebook.net/en_US/fbevents.js");fbq("init",c.pixel);fbq("track","PageView")}}
+window.evdLead=function(form){if(!on)return;form=String(form||"Form").slice(0,100);if(c.pixel&&window.fbq)fbq("track","Lead",{content_name:form});if(c.ga4&&window.gtag)gtag("event","generate_lead",{form_name:form});if(c.gtm&&window.dataLayer)dataLayer.push({event:"evd_lead",form_name:form})};
+function contact(how){if(!on)return;if(c.pixel&&window.fbq)fbq("track","Contact");if(c.ga4&&window.gtag)gtag("event",how==="text"?"click_to_text":"click_to_call");if(c.gtm&&window.dataLayer)dataLayer.push({event:"evd_contact",method:how})}
+document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a[href]"):null;if(!a)return;var h=a.getAttribute("href")||"";if(/^tel:/i.test(h))contact("call");else if(/^sms:/i.test(h))contact("text")},true);
+window.addEventListener("message",function(e){var d=e.data;if(!d||typeof d!=="object"||!c.app||e.origin!==c.app)return;if(d.type==="evform:submitted")window.evdLead("Quote form");else if(d.evdForm===1&&d.lead)window.evdLead(d.lead)});
+function ask(){var n=document.createElement("div");n.className="cnote";n.setAttribute("role","region");n.setAttribute("aria-label","Cookies");
+n.innerHTML='<p>We use cookies to see how people find this site and to measure our ads.</p><div><button type="button" class="btn btn-accent" data-ok>OK</button><button type="button" class="btn cnote-no">No thanks</button></div>';
+document.body.appendChild(n);n.addEventListener("click",function(e){var b=e.target.closest?e.target.closest("button"):null;if(!b)return;var yes=b.hasAttribute("data-ok");try{localStorage.setItem(K,yes?"yes":"no")}catch(x){}n.remove();if(yes)load()})}
+if(!c.consent){load();return}var v=null;try{v=localStorage.getItem(K)}catch(x){}if(v==="yes")load();else if(v!=="no"){if(document.body)ask();else document.addEventListener("DOMContentLoaded",ask)}})();`;
 
 export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContext): string {
   if (block.hidden) return "";
@@ -1212,6 +1238,11 @@ footer.foot.foot.ink-dark,footer.foot.foot.ink-dark :is(a,.foot-name,p){color:#1
 .g-lb-x{top:14px;right:14px}.g-lb-p{left:14px;top:50%;transform:translateY(-50%)}.g-lb-n{right:14px;top:50%;transform:translateY(-50%)}
 .g-lb-c{position:absolute;bottom:12px;left:0;right:0;margin:0;text-align:center;font-size:13px;color:#9ca3af}
 @media (max-width:720px){.g-lb-p,.g-lb-n{top:auto;bottom:40px;transform:none}}
+/* tracking: the cookie notice */
+.cnote{position:fixed;left:16px;bottom:16px;z-index:850;max-width:360px;background:var(--card);color:var(--ink);border:1px solid var(--rule);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:14px 16px;font-size:14px}
+.cnote p{margin:0 0 10px}.cnote div{display:flex;gap:8px}.cnote .btn{min-height:38px;padding:0 16px;font-size:14px}
+.cnote-no{background:transparent;color:var(--ink);border:1px solid var(--rule)}
+@media (max-width:899px){.cnote{left:10px;right:10px;max-width:none;bottom:calc(80px + env(safe-area-inset-bottom))}}
 /* form block */
 .bform-box{max-width:620px}.bform-box .form-done{background:var(--card);color:var(--ink);border:1px solid var(--rule);border-left:4px solid var(--p);font-weight:600}.bform-box .form-done p{margin:0}.blk--form .section-head{margin-bottom:22px}
 .bform fieldset{border:0;margin:0;padding:0;min-width:0}

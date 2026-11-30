@@ -656,3 +656,23 @@ describe("pop-up and floating button", () => {
     expect(parts.float).toEqual({ kind: "text", side: "left" });
   });
 });
+
+describe("tracking", () => {
+  it("pulls the ids out of pasted snippets and saves them", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Tracking/ }));
+    const ga = await screen.findByLabelText("Google Analytics 4");
+    fireEvent.paste(ga, { clipboardData: { getData: () => `<script async src="https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF"></script>` } });
+    expect(ga).toHaveValue("G-AB12CD34EF");
+    const pixel = screen.getByLabelText("Meta Pixel (Facebook and Instagram ads)");
+    fireEvent.change(pixel, { target: { value: "not a pixel" } });
+    fireEvent.blur(pixel);
+    expect(screen.getByText(/doesn't look like a Meta Pixel/)).toBeInTheDocument();
+    fireEvent.change(pixel, { target: { value: "1234567890123456" } });
+    fireEvent.blur(pixel);
+    fireEvent.click(screen.getByRole("switch", { name: "Ask visitors first" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0].parts.tracking).toEqual({ ga4: "G-AB12CD34EF", metaPixel: "1234567890123456", consent: true });
+  });
+});

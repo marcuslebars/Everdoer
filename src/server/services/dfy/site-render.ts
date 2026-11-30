@@ -33,6 +33,7 @@ import {
   POPUP_CSS,
   POPUP_SCRIPT,
   popupKey,
+  TRACKING_SCRIPT,
   fxLoaderScript,
   BLOCKS_SCRIPT,
   usesBlocksScript,
@@ -448,7 +449,7 @@ var q=new URLSearchParams(location.search),utm={};["utm_source","utm_medium","ut
 var ts=f.querySelector("[name=cf-turnstile-response]");var body={name:v("name")||undefined,phone:phone||undefined,email:email||undefined,service:v("service")||undefined,message:v("message")||undefined,smsConsent:phone?f.elements.smsConsent.checked:undefined,page:location.href.slice(0,2000),utm:Object.keys(utm).length?utm:undefined,website:v("website")||undefined,formStartedAt:t0,turnstileToken:ts&&ts.value?ts.value:undefined};
 b.disabled=true;b.textContent="Sending…";err.hidden=true;
 fetch(f.getAttribute("data-endpoint"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){return r.json().catch(function(){return {};}).then(function(j){if(!r.ok)throw new Error(j&&j.error||"Couldn't send. Please try again.");});})
-.then(function(){f.hidden=true;var d=document.querySelector(".form-done");d.hidden=false;d.focus();})
+.then(function(){f.hidden=true;var d=document.querySelector(".form-done");d.hidden=false;d.focus();if(window.evdLead)window.evdLead("Quote form");})
 .catch(function(x){err.textContent=x.message||"Couldn't send. Please try again.";err.hidden=false;b.disabled=false;b.textContent="Send my request";});});})();`;
 
 // ── CSS ──────────────────────────────────────────────────────────────────────
@@ -781,7 +782,7 @@ function head(content: SiteContent, opts: SiteRenderOptions, theme: SiteTheme, l
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">${meta.noindex ? '\n<meta name="robots" content="noindex">' : ""}
 ${canonical ? `<link rel="canonical" href="${canonical}">` : ""}
-${opts.preview ? '<meta name="robots" content="noindex,nofollow">' : ""}
+${opts.preview ? '<meta name="robots" content="noindex,nofollow">' : ""}${verifyMetas(content)}
 <meta name="theme-color" content="${esc(theme.primary)}">
 <meta property="og:type" content="website">
 <meta property="og:title" content="${esc(title)}">
@@ -1149,6 +1150,7 @@ ${usesTilt(main) ? `<script>${TILT_SCRIPT}</script>` : ""}
 ${usesBlocksScript(main) ? `<script>${BLOCKS_SCRIPT}</script>` : ""}
 ${popup || float ? `<style>${POPUP_CSS}</style>\n${float}${popup}` : ""}
 ${popup ? `<script>${POPUP_SCRIPT}</script>` : ""}
+${trackingScript(content, opts)}
 ${statsScript(opts, extra.path ?? "")}
 </body>
 </html>`;
@@ -1400,6 +1402,31 @@ function floatHtml(content: SiteContent, opts: SiteRenderOptions, at: { tel: str
   const cls = `float float-${fl.side}${fl.showOn ? ` float-${fl.showOn}` : ""}${at.overBar && fl.showOn !== "computer" ? " over-bar" : ""}`;
   // href is already safe: tel:/sms: digits, an anchor, or blockHref's checked and escaped link.
   return `<a class="${cls}" href="${href}"${/^https?:/.test(href) ? ' rel="noopener"' : ""}>${icon}<span>${esc(label)}</span></a>`;
+}
+
+/** Search Console and Bing verification tags (ids are checked to their exact shape when saved). */
+function verifyMetas(content: SiteContent): string {
+  const t = content.settings.parts?.tracking;
+  if (!t) return "";
+  return `${t.googleVerify ? `\n<meta name="google-site-verification" content="${esc(t.googleVerify)}">` : ""}${t.bingVerify ? `\n<meta name="msvalidate.01" content="${esc(t.bingVerify)}">` : ""}`;
+}
+
+/**
+ * The owner's Google Analytics, Tag Manager and Meta Pixel (docs/site-builder.md → "Tracking").
+ * Never in previews or the builder, so the owner's own editing isn't counted.
+ */
+function trackingScript(content: SiteContent, opts: SiteRenderOptions): string {
+  const t = content.settings.parts?.tracking;
+  if (opts.preview || opts.editor || !t || !(t.ga4 || t.gtm || t.metaPixel)) return "";
+  const cfg = {
+    ga4: t.ga4 ?? null,
+    gtm: t.gtm ?? null,
+    pixel: t.metaPixel ?? null,
+    consent: Boolean(t.consent),
+    // Lead messages from the form frames (the business's own domain) only count from our host.
+    app: opts.embedFormOrigin ?? opts.formFrameBase?.replace(/^(https?:\/\/[^/]+).*$/, "$1") ?? null,
+  };
+  return `<script>window.__evdTags=${JSON.stringify(cfg).replace(/</g, "\\u003c")};${TRACKING_SCRIPT}</script>`;
 }
 
 /** Where the owner's form blocks send, for this render. */
