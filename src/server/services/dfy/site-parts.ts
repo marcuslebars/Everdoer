@@ -15,6 +15,8 @@ import {
   type SiteParts,
   type SitePopup,
   type SiteSeo,
+  type SiteTracking,
+  TRACKING_PATTERNS,
 } from "@/lib/site-parts";
 
 import { cleanLine, PHOTO_FX, type BlockLayout } from "@/lib/site-blocks";
@@ -41,6 +43,8 @@ export function parseSiteParts(raw: unknown): SiteParts | undefined {
   if (popup) out.popup = popup;
   const float = parseFloatButton(r.float);
   if (float) out.float = float;
+  const tracking = parseTracking(r.tracking);
+  if (tracking) out.tracking = tracking;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -166,5 +170,18 @@ function parseHero(raw: unknown): SiteHero | undefined {
     delete layout.split;
     if (Object.keys(layout).length) out.layout = layout;
   }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Tracking ids, each kept only if it has its own exact shape (they go into scripts and meta tags). */
+function parseTracking(raw: unknown): SiteTracking | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: SiteTracking = {};
+  for (const key of Object.keys(TRACKING_PATTERNS) as Array<keyof typeof TRACKING_PATTERNS>) {
+    const v = typeof r[key] === "string" ? (r[key] as string).trim() : "";
+    if (v && TRACKING_PATTERNS[key].test(v)) out[key] = v;
+  }
+  if (r.consent === true && (out.ga4 || out.gtm || out.metaPixel)) out.consent = true;
   return Object.keys(out).length ? out : undefined;
 }

@@ -537,6 +537,33 @@ from its row under the header and footer in the builder, and parsed by `parseSit
 
 The CSS and the script are only added to pages that have one.
 
+### Tracking
+
+`settings.parts.tracking` (`SiteTracking`) is set from the **Tracking** row in the builder. It
+holds only ids, each checked against its exact shape (`TRACKING_PATTERNS`) when it's saved:
+
+- Google Analytics 4: `G-…`.
+- Tag Manager: `GTM-…`.
+- Meta Pixel: digits.
+- Search Console and Bing verification codes.
+
+The panel accepts the whole snippet or meta tag the owner's account gives them and pulls the id
+out of it (`extractTrackingId`).
+
+- **Verification**: `google-site-verification` / `msvalidate.01` meta tags on every page.
+- **Tags** (`TRACKING_SCRIPT`, configured by `window.__evdTags`): the standard gtag.js, GTM and
+  fbevents loaders, with PageView. They're never added in previews or the builder.
+- **Events**:
+  - A sent quote form or form block calls `evdLead(form)`: Meta `Lead`, GA4 `generate_lead`
+    and GTM `evd_lead`.
+  - A `tel:` or `sms:` tap sends Meta `Contact`, GA4 `click_to_call` / `click_to_text` and GTM
+    `evd_contact`.
+  - On a business's own domain the forms are frames on our host. Their success messages (the
+    quote form's `evform:submitted`, the form block's `{evdForm:1, lead}`) count only when they
+    come from the app's origin.
+- **Ask first** (`consent`, only with a tag set): a small notice with OK / No thanks. The answer
+  is kept in localStorage (`evd-consent`), and nothing loads until OK.
+
 ### Editing comfort
 
 - **Keyboard shortcuts** (the keyboard button lists them, or press ?): ⌘/Ctrl+S save, ⌘Z / ⇧⌘Z

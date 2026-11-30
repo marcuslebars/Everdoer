@@ -1479,3 +1479,133 @@ describe("pop-up and floating button", () => {
     }
   });
 });
+
+describe("tracking", () => {
+  const GA_SNIPPET = `<!-- Google tag (gtag.js) --><script async src="https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF"></script><script>gtag('config', 'G-AB12CD34EF');</script>`;
+  const PIXEL_SNIPPET = `<script>!function(f,b,e,v,n,t,s){}(window, document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init', '1234567890123456');fbq('track', 'PageView');</script>`;
+  const withTracking = (tracking: unknown) => content(null, { parts: parseSiteParts({ tracking }) } as never);
+
+  it("finds the id in whatever the owner pasted", async () => {
+    const { extractTrackingId } = await import("@/lib/site-parts");
+    expect(extractTrackingId("ga4", GA_SNIPPET)).toBe("G-AB12CD34EF");
+    expect(extractTrackingId("ga4", "g-ab12cd34ef")).toBe("G-AB12CD34EF");
+    expect(extractTrackingId("gtm", "(window,document,'script','dataLayer','GTM-K9X2PQ');")).toBe("GTM-K9X2PQ");
+    expect(extractTrackingId("metaPixel", PIXEL_SNIPPET)).toBe("1234567890123456");
+    expect(extractTrackingId("metaPixel", '<img src="https://www.facebook.com/tr?id=1234567890123456&ev=PageView">')).toBe("1234567890123456");
+    expect(extractTrackingId("googleVerify", '<meta name="google-site-verification" content="aBcD_1234-efGhIjKlMnOp" />')).toBe("aBcD_1234-efGhIjKlMnOp");
+    expect(extractTrackingId("bingVerify", '<meta name="msvalidate.01" content="0123456789ABCDEF0123456789ABCDEF" />')).toBe("0123456789ABCDEF0123456789ABCDEF");
+    expect(extractTrackingId("ga4", "UA-12345-1")).toBeNull();
+    expect(extractTrackingId("metaPixel", "my pixel")).toBeNull();
+  });
+
+  it("keeps only ids of the right shape, and consent only with something to ask about", () => {
+    expect(parseSiteParts({ tracking: { ga4: "G-AB12CD34EF", gtm: "GTM-<script>", metaPixel: "12345678901234", googleVerify: 'x"><script>', bingVerify: "0123456789ABCDEF0123456789ABCDEF", consent: true } })!.tracking).toEqual({
+      ga4: "G-AB12CD34EF",
+      metaPixel: "12345678901234",
+      bingVerify: "0123456789ABCDEF0123456789ABCDEF",
+      consent: true,
+    });
+    expect(parseSiteParts({ tracking: { googleVerify: "aBcD_1234-efGhIjKlMnOp", consent: true } })!.tracking).toEqual({ googleVerify: "aBcD_1234-efGhIjKlMnOp" });
+    expect(parseSiteParts({ tracking: { ga4: "nope" } })).toBeUndefined();
+  });
+
+  it("adds verification tags everywhere and the tags only on the live site", () => {
+    const c = withTracking({ ga4: "G-AB12CD34EF", metaPixel: "12345678901234", googleVerify: "aBcD_1234-efGhIjKlMnOp", bingVerify: "0123456789ABCDEF0123456789ABCDEF" });
+    const live = renderSitePage(c, opts);
+    expect(live).toContain('<meta name="google-site-verification" content="aBcD_1234-efGhIjKlMnOp">');
+    expect(live).toContain('<meta name="msvalidate.01" content="0123456789ABCDEF0123456789ABCDEF">');
+    expect(live).toContain('<script>window.__evdTags={"ga4":"G-AB12CD34EF","gtm":null,"pixel":"12345678901234","consent":false,"app":null};');
+    expect(live).toContain('if(window.evdLead)window.evdLead("Quote form")');
+    for (const o of [{ ...opts, preview: true }, { ...opts, preview: true, editor: true }]) {
+      const html = renderSitePage(c, o);
+      expect(html).not.toContain("__evdTags");
+      expect(html).toContain("google-site-verification");
+    }
+    // On the business's own domain, lead messages count only from our host.
+    const domain = renderSitePage(c, { ...opts, embedFormOrigin: "https://app.everdoer.com", formFrameBase: "https://app.everdoer.com/s/x/form-frame" });
+    expect(domain).toContain('"app":"https://app.everdoer.com"');
+    expect(renderSitePage(withTracking({ googleVerify: "aBcD_1234-efGhIjKlMnOp" }), opts)).not.toContain("__evdTags");
+  });
+
+  it("loads the tags, counts leads and calls, and trusts frame messages only from the app", async () => {
+    const { TRACKING_SCRIPT } = await import("@/server/services/dfy/site-render-blocks");
+    const w = window as unknown as Record<string, unknown>;
+    const run = (cfg: Record<string, unknown>) => {
+      w.__evdTags = { ga4: null, gtm: null, pixel: null, consent: false, app: null, ...cfg };
+      new Function(TRACKING_SCRIPT)();
+    };
+    const reset = () => {
+      for (const k of ["__evdTags", "evdLead", "fbq", "_fbq", "gtag", "dataLayer"]) delete w[k];
+      document.head.querySelectorAll("script[src]").forEach((s) => s.remove());
+      document.body.innerHTML = "";
+      localStorage.clear();
+    };
+    reset();
+    try {
+      document.head.appendChild(document.createElement("script"));
+      run({ ga4: "G-AB12CD34EF", pixel: "12345678901234", app: "https://app.everdoer.com" });
+      const srcs = [...document.head.querySelectorAll("script[src]")].map((s) => s.getAttribute("src"));
+      expect(srcs).toEqual(expect.arrayContaining(["https://www.googletagmanager.com/gtag/js?id=G-AB12CD34EF", "https://connect.facebook.net/en_US/fbevents.js"]));
+      const fbq = w.fbq as { queue: unknown[][] };
+      const dl = w.dataLayer as unknown[];
+      expect(fbq.queue.map((a) => Array.from(a))).toEqual([
+        ["init", "12345678901234"],
+        ["track", "PageView"],
+      ]);
+      (w.evdLead as (f: string) => void)("Spring sign-up");
+      expect(Array.from(fbq.queue[2])).toEqual(["track", "Lead", { content_name: "Spring sign-up" }]);
+      expect(Array.from(dl[dl.length - 1] as ArrayLike<unknown>)).toEqual(["event", "generate_lead", { form_name: "Spring sign-up" }]);
+      document.body.innerHTML = '<a href="tel:+17055550100">Call</a>';
+      document.body.addEventListener("click", (e) => e.preventDefault());
+      (document.querySelector("a") as HTMLAnchorElement).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      expect(Array.from(fbq.queue[3])).toEqual(["track", "Contact"]);
+      window.dispatchEvent(new MessageEvent("message", { data: { evdForm: 1, lead: "Frame form" }, origin: "https://evil.example" }));
+      expect(fbq.queue).toHaveLength(4);
+      window.dispatchEvent(new MessageEvent("message", { data: { type: "evform:submitted" }, origin: "https://app.everdoer.com" }));
+      expect(Array.from(fbq.queue[4])).toEqual(["track", "Lead", { content_name: "Quote form" }]);
+    } finally {
+      reset();
+    }
+  });
+
+  it("with consent on, asks first and loads nothing until OK", async () => {
+    const { TRACKING_SCRIPT } = await import("@/server/services/dfy/site-render-blocks");
+    const w = window as unknown as Record<string, unknown>;
+    const run = () => {
+      w.__evdTags = { ga4: null, gtm: "GTM-K9X2PQ", pixel: null, consent: true, app: null };
+      new Function(TRACKING_SCRIPT)();
+    };
+    const cleanup = () => {
+      for (const k of ["__evdTags", "evdLead", "dataLayer"]) delete w[k];
+      document.head.querySelectorAll("script[src]").forEach((s) => s.remove());
+      document.body.innerHTML = "";
+      localStorage.clear();
+    };
+    cleanup();
+    try {
+      run();
+      expect(document.head.querySelector("script[src*=gtm]")).toBeNull();
+      const note = document.querySelector(".cnote") as HTMLElement;
+      expect(note).not.toBeNull();
+      (note.querySelector("button[data-ok]") as HTMLButtonElement).click();
+      expect(document.querySelector(".cnote")).toBeNull();
+      expect(localStorage.getItem("evd-consent")).toBe("yes");
+      expect(document.head.querySelector("script[src*=gtm]")!.getAttribute("src")).toBe("https://www.googletagmanager.com/gtm.js?id=GTM-K9X2PQ");
+      // A later page: already answered yes, no notice.
+      document.head.querySelectorAll("script[src]").forEach((s) => s.remove());
+      run();
+      expect(document.querySelector(".cnote")).toBeNull();
+      expect(document.head.querySelector("script[src*=gtm]")).not.toBeNull();
+      // "No thanks" is remembered too.
+      cleanup();
+      run();
+      (document.querySelector(".cnote-no") as HTMLButtonElement).click();
+      expect(localStorage.getItem("evd-consent")).toBe("no");
+      run();
+      expect(document.querySelector(".cnote")).toBeNull();
+      expect(document.head.querySelector("script[src*=gtm]")).toBeNull();
+    } finally {
+      cleanup();
+    }
+  });
+});

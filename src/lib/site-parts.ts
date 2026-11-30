@@ -114,6 +114,58 @@ export interface SiteFloat {
   showOn?: "phone" | "computer";
 }
 
+/**
+ * Analytics, ad pixels and search-engine verification for the whole site (docs/site-builder.md →
+ * "Tracking"). Only ids are stored, each checked against its own shape; the site writes the
+ * standard snippets itself.
+ */
+export interface SiteTracking {
+  /** Google Analytics 4 measurement id (G-XXXXXXX). */
+  ga4?: string;
+  /** Google Tag Manager container (GTM-XXXXXX). */
+  gtm?: string;
+  /** Meta (Facebook/Instagram) Pixel id (digits). */
+  metaPixel?: string;
+  /** Google Search Console's HTML-tag verification code. */
+  googleVerify?: string;
+  /** Bing Webmaster Tools' verification code. */
+  bingVerify?: string;
+  /** Ask visitors before turning tracking on (a small notice with OK / No thanks). */
+  consent?: boolean;
+}
+
+export const TRACKING_PATTERNS = {
+  ga4: /^G-[A-Z0-9]{4,15}$/,
+  gtm: /^GTM-[A-Z0-9]{4,12}$/,
+  metaPixel: /^\d{8,20}$/,
+  googleVerify: /^[A-Za-z0-9_-]{10,100}$/,
+  bingVerify: /^[A-Za-z0-9]{10,64}$/,
+} as const;
+export type TrackingKey = keyof typeof TRACKING_PATTERNS;
+
+/**
+ * The id out of whatever the owner pasted: the id itself, or the whole snippet or meta tag their
+ * account gave them. Null when nothing of the right shape is in it.
+ */
+export function extractTrackingId(key: TrackingKey, pasted: string): string | null {
+  const text = pasted.trim();
+  if (!text) return null;
+  const tryOne = (v: string | undefined) => (v && TRACKING_PATTERNS[key].test(v) ? v : null);
+  if (tryOne(text)) return text;
+  switch (key) {
+    case "ga4":
+      return tryOne(text.toUpperCase().match(/\bG-[A-Z0-9]{4,15}\b/)?.[0]);
+    case "gtm":
+      return tryOne(text.toUpperCase().match(/\bGTM-[A-Z0-9]{4,12}\b/)?.[0]);
+    case "metaPixel":
+      return tryOne(text.match(/fbq\(\s*['"]init['"]\s*,\s*['"](\d{8,20})['"]/)?.[1] ?? text.match(/[?&]id=(\d{8,20})\b/)?.[1] ?? text.match(/\b\d{12,20}\b/)?.[0]);
+    case "googleVerify":
+      return tryOne(text.match(/google-site-verification["']?\s+content=["']([^"']+)["']/i)?.[1] ?? text.match(/content=["']([^"']+)["'][^>]*google-site-verification/i)?.[1] ?? text.match(/google-site-verification[=:]\s*([A-Za-z0-9_-]{10,100})/i)?.[1]);
+    case "bingVerify":
+      return tryOne(text.match(/msvalidate\.01["']?\s+content=["']([^"']+)["']/i)?.[1] ?? text.match(/content=["']([^"']+)["'][^>]*msvalidate\.01/i)?.[1]);
+  }
+}
+
 export interface SiteParts {
   hero?: SiteHero;
   seo?: SiteSeo;
@@ -121,6 +173,7 @@ export interface SiteParts {
   footer?: SiteFooter;
   popup?: SitePopup;
   float?: SiteFloat;
+  tracking?: SiteTracking;
 }
 
 export const SITE_PART_LIMITS = {
