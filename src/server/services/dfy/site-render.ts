@@ -30,6 +30,9 @@ import {
   focusStyle,
   GALLERY_SCRIPT,
   usesGallery,
+  POPUP_CSS,
+  POPUP_SCRIPT,
+  popupKey,
   fxLoaderScript,
   BLOCKS_SCRIPT,
   usesBlocksScript,
@@ -1097,6 +1100,8 @@ function documentHtml(
 
   const main = stitchDividers(parts.filter(Boolean)).join("\n");
   const art = usesArt(main);
+  const popup = popupHtml(content, opts, extra.home, hasForm || Boolean(tel));
+  const float = floatHtml(content, opts, { tel, quote: main.includes('id="quote"') ? "#quote" : hasForm || tel ? `${esc(pageHref(opts, null))}#quote` : null, overBar: Boolean(bar) });
   const homeLink = extra.home ? "#main" : esc(pageHref(opts, null));
   const menu = menuHtml(content, opts, extra.home ? null : (extra.path ?? null));
   const headerLogo = hd?.logo ? safeHref(hd.logo.url) : logo;
@@ -1142,6 +1147,8 @@ ${art ? `<script>${ART_SCRIPT}</script>` : ""}
 ${usesFx(main) ? `<script>${fxLoaderScript(opts.fxScriptUrl ?? null)}</script>` : ""}
 ${usesTilt(main) ? `<script>${TILT_SCRIPT}</script>` : ""}
 ${usesBlocksScript(main) ? `<script>${BLOCKS_SCRIPT}</script>` : ""}
+${popup || float ? `<style>${POPUP_CSS}</style>\n${float}${popup}` : ""}
+${popup ? `<script>${POPUP_SCRIPT}</script>` : ""}
 ${statsScript(opts, extra.path ?? "")}
 </body>
 </html>`;
@@ -1356,6 +1363,43 @@ export function renderCustomPage(content: SiteContent, opts: SiteRenderOptions, 
   const ctx: BlockRenderContext = { facts: f, tel, hasQuote: Boolean(quote), editor: opts.editor, icons: ICON, homeHref: pageHref(opts, null), animate: content.settings.design?.animate ?? null, form: blockFormContext(content, opts) };
   const blocks = page.blocks.map((b) => renderCustomBlock(b, ctx));
   return documentHtml(content, opts, theme, look, subpageMeta(content, opts, entry), [hero, ...blocks, quote], { home: false, path: entry.path });
+}
+
+/**
+ * The owner's pop-up (docs/site-builder.md → "Pop-up and floating button"), on every page or the
+ * home page only; nothing when it's off. In the builder it carries data-editor (it only opens when
+ * the builder asks).
+ */
+function popupHtml(content: SiteContent, opts: SiteRenderOptions, home: boolean, hasQuote: boolean): string {
+  const pop = content.settings.parts?.popup;
+  if (!pop || pop.off || (pop.homeOnly && !home)) return "";
+  const picture = pop.image ? safeHref(pop.image.url) : null;
+  const href = pop.button ? blockHref(pop.button.href, hasQuote) : null;
+  const target = href === "#quote" && !home ? `${esc(pageHref(opts, null))}#quote` : href;
+  const key = popupKey([pop.heading, pop.text ?? "", pop.button?.label ?? "", pop.button?.href ?? ""]);
+  const data = `data-trigger="${pop.trigger}"${pop.trigger === "delay" ? ` data-delay="${pop.delay ?? 8}"` : ""}${pop.trigger === "scroll" ? ` data-scroll="${pop.scroll ?? 50}"` : ""} data-repeat="${pop.repeat}" data-key="${key}"${opts.editor ? " data-editor" : ""}`;
+  return `<div class="pop" id="site-pop" hidden ${data}><div class="pop-card" role="dialog" aria-modal="true" aria-labelledby="pop-title"><button type="button" class="pop-x" aria-label="Close">&times;</button>${picture ? `<img class="pop-img" src="${picture}" alt="${esc(pop.image?.alt ?? "")}" loading="lazy" decoding="async"${focusStyle(pop.image?.focus)}>` : ""}<div class="pop-body"><h2 id="pop-title">${rich(pop.heading)}</h2>${pop.text ? `<p>${esc(pop.text)}</p>` : ""}${pop.button && target ? `<a class="btn btn-accent btn-big" href="${target}"${/^https?:/.test(pop.button.href) ? ' rel="noopener"' : ""}>${esc(pop.button.label)}</a>` : ""}</div></div></div>`;
+}
+
+const FLOAT_ICON: Record<string, string> = {
+  text: '<svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 1-2zm3 6v2h10V9H7zm0-3v2h10V6H7zm0 6v2h7v-2H7z"/></svg>',
+  quote: '<svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M9 2h6a1 1 0 0 1 1 1v1h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V3a1 1 0 0 1 1-1zm1 2v2h4V4h-4zm-2 7v2h8v-2H8zm0 4v2h5v-2H8z"/></svg>',
+  link: '<svg aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M13 5h6v6h-2V8.4l-7.3 7.3-1.4-1.4L15.6 7H13V5zM5 7h5v2H6v9h9v-4h2v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/></svg>',
+};
+
+/** The floating button: Call and Text need the business's phone, Get a quote a form or phone; else nothing. */
+function floatHtml(content: SiteContent, opts: SiteRenderOptions, at: { tel: string | null; quote: string | null; overBar: boolean }): string {
+  const fl = content.settings.parts?.float;
+  if (!fl || fl.off) return "";
+  const phone = content.facts.phoneE164;
+  const href =
+    fl.kind === "call" ? at.tel : fl.kind === "text" ? (phone && /^\+?\d{7,15}$/.test(phone) ? `sms:${phone}` : null) : fl.kind === "quote" ? at.quote : fl.href ? blockHref(fl.href, Boolean(at.quote)) : null;
+  if (!href) return "";
+  const label = fl.label || { call: "Call us", text: "Text us", quote: "Get a quote", link: "Learn more" }[fl.kind];
+  const icon = fl.kind === "call" ? ICON.phone : FLOAT_ICON[fl.kind];
+  const cls = `float float-${fl.side}${fl.showOn ? ` float-${fl.showOn}` : ""}${at.overBar && fl.showOn !== "computer" ? " over-bar" : ""}`;
+  // href is already safe: tel:/sms: digits, an anchor, or blockHref's checked and escaped link.
+  return `<a class="${cls}" href="${href}"${/^https?:/.test(href) ? ' rel="noopener"' : ""}>${icon}<span>${esc(label)}</span></a>`;
 }
 
 /** Where the owner's form blocks send, for this render. */

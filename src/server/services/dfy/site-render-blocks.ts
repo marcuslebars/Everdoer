@@ -315,6 +315,56 @@ box.addEventListener("pointerdown",function(e){x0=e.clientX});box.addEventListen
 document.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("[data-lightbox] a.g-open"):null;if(!a||e.ctrlKey||e.metaKey||e.shiftKey)return;e.preventDefault();if(!box)build();
 list=[].slice.call(a.closest("[data-lightbox]").querySelectorAll("a.g-open"));opener=a;show(list.indexOf(a));box.hidden=false;document.documentElement.style.overflow="hidden";box.querySelector(".g-lb-x").focus()})})();`;
 
+// ── Pop-up and floating button ──────────────────────────────────────────────
+
+/** Styles for the pop-up and the floating button (added only to pages that have one). */
+export const POPUP_CSS = `.pop{position:fixed;inset:0;z-index:900;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(10,14,20,0);transition:background .25s}
+.pop[hidden]{display:none}.pop.pop-in{background:rgba(10,14,20,.55)}
+.pop-card{position:relative;width:100%;max-width:460px;max-height:calc(100vh - 40px);overflow:auto;background:var(--card);color:var(--ink);border-radius:16px;box-shadow:0 24px 64px rgba(0,0,0,.35);transform:translateY(16px) scale(.98);opacity:0;transition:transform .3s ease,opacity .3s ease}
+.pop-in .pop-card{transform:none;opacity:1}
+.pop-img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+.pop-body{padding:26px 26px 24px}.pop-body h2{margin:0 0 8px;font-size:1.5rem;line-height:1.2}.pop-body p{margin:0 0 18px;color:var(--ink-2)}
+.pop-body .btn{width:100%;justify-content:center}
+.pop-x{position:absolute;top:10px;right:10px;z-index:1;width:36px;height:36px;border:0;border-radius:50%;background:rgba(255,255,255,.92);color:#111;font-size:22px;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0 0 2px;box-shadow:0 1px 6px rgba(0,0,0,.2)}
+.look-classic .pop-card{border-radius:2px}
+.float{position:fixed;bottom:20px;z-index:80;display:inline-flex;align-items:center;gap:8px;padding:13px 20px;border-radius:999px;background:var(--a);color:var(--on-a);font-weight:700;font-size:16px;text-decoration:none;box-shadow:0 8px 24px rgba(0,0,0,.28);transition:transform .15s}
+.float:hover{transform:translateY(-2px)}.float svg{width:20px;height:20px;flex:none}
+.float-right{right:20px}.float-left{left:20px}
+@media (max-width:899px){.float.over-bar{bottom:calc(84px + env(safe-area-inset-bottom))}}
+@media (max-width:720px){.float-computer{display:none}.float{right:auto;left:auto}.float-right{right:14px}.float-left{left:14px}}
+@media (min-width:721px){.float-phone{display:none}}
+@media (prefers-reduced-motion:reduce){.pop,.pop-card,.float{transition:none}}
+`;
+
+/**
+ * The pop-up: opens once its trigger fires (after some seconds, part way down the page, or when
+ * the pointer heads for the browser's top edge; on touch screens "when they go to leave" waits
+ * 30 s instead), unless this visitor has already seen it (localStorage, or sessionStorage for
+ * "once per visit"; "once a week" keeps the time). A real dialog: focus moves in and stays,
+ * Escape, the close button, a click outside or its button close it, and focus goes back.
+ * In the builder it never opens by itself; the builder opens it with window.__evdPop(true).
+ */
+export const POPUP_SCRIPT = `(function(){var p=document.getElementById("site-pop");if(!p)return;var card=p.querySelector(".pop-card"),key=p.getAttribute("data-key"),rep=p.getAttribute("data-repeat"),last=null,shown=false;
+function seen(){try{var v=rep==="visit"?sessionStorage.getItem(key):localStorage.getItem(key);if(!v)return false;return rep==="week"?Date.now()-(+v)<6048e5:true}catch(e){return false}}
+function mark(){try{if(rep==="visit")sessionStorage.setItem(key,"1");else localStorage.setItem(key,String(Date.now()))}catch(e){}}
+function open(force){if(!force&&(shown||seen()||document.querySelector(".g-lb:not([hidden])")))return;shown=true;if(!force)mark();last=document.activeElement;p.hidden=false;requestAnimationFrame(function(){requestAnimationFrame(function(){p.classList.add("pop-in")})});p.querySelector(".pop-x").focus()}
+function close(){p.classList.remove("pop-in");p.hidden=true;if(last&&last.focus)try{last.focus()}catch(e){}}
+window.__evdPop=open;
+p.addEventListener("click",function(e){var t=e.target;if(t===p||(t.closest&&t.closest(".pop-x"))||(t.closest&&t.closest(".pop-body a")))close()});
+p.addEventListener("keydown",function(e){if(e.key==="Escape"){e.preventDefault();close()}else if(e.key==="Tab"){var f=[].slice.call(card.querySelectorAll("a[href],button"));var i=f.indexOf(document.activeElement);e.preventDefault();f[(i+(e.shiftKey?-1:1)+f.length)%f.length].focus()}});
+if(p.hasAttribute("data-editor")||seen())return;
+var t=p.getAttribute("data-trigger"),touch=window.matchMedia&&matchMedia("(hover: none)").matches;
+if(t==="exit"&&!touch){document.addEventListener("mouseout",function(e){if(!e.relatedTarget&&e.clientY<=0)open()})}
+else if(t==="scroll"){var pct=+p.getAttribute("data-scroll")||50;var on=function(){var h=document.documentElement.scrollHeight-innerHeight;if(h>0&&scrollY/h*100>=pct){removeEventListener("scroll",on);open()}};addEventListener("scroll",on,{passive:true});on()}
+else{setTimeout(open,(t==="exit"?30:(+p.getAttribute("data-delay")||8))*1000)}})();`;
+
+/** A short stable key for a pop-up's wording: changing the pop-up shows it again to people who saw the old one. */
+export function popupKey(parts: string[]): string {
+  let h = 5381;
+  for (const ch of parts.join("\u0001")) h = ((h * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return `evd-pop-${h.toString(36)}`;
+}
+
 export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContext): string {
   if (block.hidden) return "";
   const html = renderBlockBody(block, ctx);

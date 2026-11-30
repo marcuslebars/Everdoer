@@ -1373,3 +1373,109 @@ describe("galleries and photos", () => {
     document.documentElement.style.overflow = "";
   });
 });
+
+describe("pop-up and floating button", () => {
+  const popup = (extra: Record<string, unknown> = {}) => ({ heading: "Spring ==bookings== open", text: "Book before <April>.", button: { label: "Get a quote", href: "#quote" }, trigger: "delay", delay: 5, repeat: "once", ...extra });
+  const withParts = (parts: unknown, pages: unknown[] = []) => content(null, { parts: parseSiteParts(parts), customPages: parseCustomPages(pages) } as never);
+
+  it("parses a pop-up and a floating button, dropping what can't work", () => {
+    expect(parseSiteParts({ popup: popup({ delay: 999, scroll: 40, trigger: "delay", repeat: "forever", image: { url: "javascript:x" } }) })!.popup).toEqual({
+      heading: "Spring ==bookings== open",
+      text: "Book before <April>.",
+      button: { label: "Get a quote", href: "#quote" },
+      trigger: "delay",
+      delay: 60,
+      repeat: "once",
+    });
+    expect(parseSiteParts({ popup: popup({ trigger: "scroll", scroll: 2 }) })!.popup).toMatchObject({ trigger: "scroll", scroll: 10 });
+    expect(parseSiteParts({ popup: popup({ trigger: "scroll" }) })!.popup!.delay).toBeUndefined();
+    expect(parseSiteParts({ popup: popup({ heading: "  " }) })).toBeUndefined();
+    expect(parseSiteParts({ float: { kind: "call", side: "middle", showOn: "tv", label: "x".repeat(50) } })!.float).toEqual({ kind: "call", side: "right", label: "x".repeat(30) });
+    expect(parseSiteParts({ float: { kind: "link", side: "left" } })).toBeUndefined();
+    expect(parseSiteParts({ float: { kind: "link", href: "javascript:alert(1)" } })).toBeUndefined();
+    expect(parseSiteParts({ float: { kind: "link", href: "https://book.example/x", showOn: "phone" } })!.float).toEqual({ kind: "link", href: "https://book.example/x", side: "right", showOn: "phone" });
+    expect(parseSiteParts({ float: { kind: "fax" } })).toBeUndefined();
+  });
+
+  it("draws the pop-up hidden with its trigger, on every page or the home page only, and not when off", () => {
+    const html = renderSitePage(withParts({ popup: popup({ image: { url: "https://img.example/p.jpg", alt: "Truck" } }) }), opts);
+    expect(html).toMatch(/<div class="pop" id="site-pop" hidden data-trigger="delay" data-delay="5" data-repeat="once" data-key="evd-pop-[a-z0-9]+">/);
+    expect(html).toContain('<h2 id="pop-title">Spring <mark class="hl">bookings</mark> open</h2><p>Book before &lt;April&gt;.</p><a class="btn btn-accent btn-big" href="#quote">Get a quote</a>');
+    expect(html).toContain('<img class="pop-img" src="https://img.example/p.jpg" alt="Truck"');
+    expect(html).toContain("window.__evdPop=open");
+    expect(html).not.toContain(" data-editor");
+    // A different wording is a different key (so it shows again).
+    const k1 = html.match(/data-key="([^"]+)"/)![1];
+    const k2 = renderSitePage(withParts({ popup: popup({ heading: "Fall clean-ups" }) }), opts).match(/data-key="([^"]+)"/)![1];
+    expect(k1).not.toBe(k2);
+    // Off, or home only on another page: nothing.
+    expect(renderSitePage(withParts({ popup: popup({ off: true }) }), opts)).not.toContain('id="site-pop"');
+    const page = { id: "p-about", title: "About", blocks: [{ id: "story", type: "text", body: "Hi" }] };
+    const c = withParts({ popup: popup({ homeOnly: true }) }, [page]);
+    const entry = sitePages(c).find((p) => p.kind === "custom")!;
+    expect(renderSiteSubpage(c, opts, entry)).not.toContain('id="site-pop"');
+    const everywhere = withParts({ popup: popup() }, [page]);
+    const sub = renderSiteSubpage(everywhere, opts, sitePages(everywhere).find((p) => p.kind === "custom")!);
+    expect(sub).toContain('id="site-pop"');
+    // In the builder it never opens by itself.
+    expect(renderSitePage(withParts({ popup: popup() }), { ...opts, preview: true, editor: true })).toContain(" data-editor>");
+  });
+
+  it("draws the floating button only where it can go somewhere", () => {
+    const call = renderSitePage(withParts({ float: { kind: "call", side: "right" } }), opts);
+    expect(call).toMatch(/<a class="float float-right over-bar" href="tel:\+1\d{10}"><svg/);
+    expect(call).toContain("<span>Call us</span></a>");
+    const text = renderSitePage(withParts({ float: { kind: "text", side: "left", label: "Text <us>", showOn: "phone" } }), opts);
+    expect(text).toMatch(/<a class="float float-left float-phone over-bar" href="sms:\+1\d{10}">/);
+    expect(text).toContain("<span>Text &lt;us&gt;</span>");
+    const quote = renderSitePage(withParts({ float: { kind: "quote", side: "right", showOn: "computer" } }), opts);
+    expect(quote).toContain('<a class="float float-right float-computer" href="#quote">');
+    const link = renderSitePage(withParts({ float: { kind: "link", href: "https://book.example/a?b=1&c=2", side: "right" } }), opts);
+    expect(link).toContain('href="https://book.example/a?b=1&amp;c=2" rel="noopener"');
+    // No phone: no Call button.
+    const c = withParts({ float: { kind: "call", side: "right" } });
+    c.facts = { ...c.facts, phoneE164: null as never };
+    expect(renderSitePage(c, opts)).not.toContain('class="float');
+    expect(renderSitePage(withParts({ float: { kind: "call", side: "right", off: true } }), opts)).not.toContain('class="float');
+  });
+
+  it("the pop-up opens after its delay once per visitor, traps focus and closes with Escape", async () => {
+    const { POPUP_SCRIPT } = await import("@/server/services/dfy/site-render-blocks");
+    const html = renderSitePage(withParts({ popup: popup() }), opts);
+    const start = html.indexOf('<div class="pop"');
+    const markup = html.slice(start, html.indexOf("</div></div></div>", start) + 18);
+    localStorage.clear();
+    vi.useFakeTimers();
+    try {
+      document.body.innerHTML = `<button id="before">x</button>${markup}`;
+      (document.getElementById("before") as HTMLButtonElement).focus();
+      new Function(POPUP_SCRIPT)();
+      const pop = document.getElementById("site-pop") as HTMLElement;
+      vi.advanceTimersByTime(4900);
+      expect(pop.hidden).toBe(true);
+      vi.advanceTimersByTime(200);
+      expect(pop.hidden).toBe(false);
+      expect(document.activeElement).toBe(pop.querySelector(".pop-x"));
+      pop.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      expect(document.activeElement).toBe(pop.querySelector(".pop-body a"));
+      pop.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      expect(document.activeElement).toBe(pop.querySelector(".pop-x"));
+      pop.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      expect(pop.hidden).toBe(true);
+      expect(document.activeElement).toBe(document.getElementById("before"));
+      expect(localStorage.getItem(pop.getAttribute("data-key")!)).toMatch(/^\d+$/);
+      // Next page view: already seen, so it stays shut.
+      document.body.innerHTML = markup;
+      new Function(POPUP_SCRIPT)();
+      vi.advanceTimersByTime(20_000);
+      expect((document.getElementById("site-pop") as HTMLElement).hidden).toBe(true);
+      // The builder can still open it.
+      (window as unknown as { __evdPop: (force: boolean) => void }).__evdPop(true);
+      expect((document.getElementById("site-pop") as HTMLElement).hidden).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      localStorage.clear();
+      document.body.innerHTML = "";
+    }
+  });
+});

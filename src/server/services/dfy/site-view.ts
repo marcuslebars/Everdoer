@@ -125,6 +125,8 @@ const EMPTY_EDITING = {
   /** The look "auto" picks for this trade, and the photo the top shows without a chosen one. */
   autoLook: "bold" as SiteThemeId,
   defaultHeroPhoto: null as string | null,
+  /** The business has a phone number (the floating Call and Text buttons need one). */
+  hasPhone: false,
   /** The home page's title and description in Google without the owner's own. */
   seoDefaults: { title: "", description: "" },
   /** When the builder's earlier saves were made, newest first (the drafts load from /site/versions). */
@@ -177,6 +179,7 @@ function contentEditing(content: SiteContent): typeof EMPTY_EDITING {
     seoDefaults: homeSeoDefaults(content),
     versions: (content.versions ?? []).map((v) => v.savedAt),
     defaultHeroPhoto: content.facts.photos[0] ?? (content.settings.stockPhoto !== false ? (content.stockPhoto?.url ?? null) : null),
+    hasPhone: Boolean(content.facts.phoneE164),
   };
 }
 

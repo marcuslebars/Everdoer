@@ -24,7 +24,7 @@ import { AiBlockDialog } from "@/components/website/builder/AiBlockDialog";
 import { HeroPanel } from "@/components/website/builder/HeroPanel";
 import { ShortcutsDialog, VersionsDialog } from "@/components/website/builder/HistoryDialogs";
 import { MenuPanel, PageSettingsPanel } from "@/components/website/builder/PagePanels";
-import { FooterPanel, HeaderPanel } from "@/components/website/builder/PartsPanels";
+import { FloatPanel, FooterPanel, HeaderPanel, PopupPanel } from "@/components/website/builder/PartsPanels";
 import { HomeSettingsPanel } from "@/components/website/builder/SeoPanels";
 import { StylePanel } from "@/components/website/builder/StylePanel";
 import { useCompanies } from "@/lib/api-hooks";
@@ -53,7 +53,7 @@ import {
   BLOCK_CLIPBOARD_KEY,
   pasteBlock,
 } from "@/lib/site-builder";
-import { PART_IDS } from "@/lib/site-parts";
+import { FLOAT_KIND_LABELS, PART_IDS, POPUP_PREVIEW_ID } from "@/lib/site-parts";
 import { blockFromDraft, pageFromTemplate, type PageTemplate, type SectionPreset, type TemplateContext } from "@/lib/site-templates";
 import { cn } from "@/lib/utils";
 
@@ -62,7 +62,7 @@ const MIN_WIDTH = 900;
 const PREVIEW_DEBOUNCE_MS = 350;
 const SETTINGS_HREF = "/settings?section=website";
 
-type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | { kind: "header" } | { kind: "footer" } | { kind: "home" } | null;
+type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | { kind: "header" } | { kind: "footer" } | { kind: "home" } | { kind: "popup" } | { kind: "float" } | null;
 
 function useWide(): boolean {
   const [wide, setWide] = useState(() => typeof window === "undefined" || window.innerWidth >= MIN_WIDTH);
@@ -595,6 +595,26 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         onChange={(header, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), header } }), typing ? "header" : null)}
       />
     );
+  } else if (panel?.kind === "popup") {
+    inspector = (
+      <PopupPanel
+        popup={draft.parts?.popup}
+        photos={data.photos}
+        uploadImage={uploadImage}
+        onClose={() => setPanel(null)}
+        onPreview={() => setPlay((p) => ({ id: POPUP_PREVIEW_ID, tick: p.tick + 1 }))}
+        onChange={(popup, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), popup } }), typing ? "popup" : null)}
+      />
+    );
+  } else if (panel?.kind === "float") {
+    inspector = (
+      <FloatPanel
+        float={draft.parts?.float}
+        hasPhone={site?.hasPhone !== false}
+        onClose={() => setPanel(null)}
+        onChange={(float, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), float } }), typing ? "float" : null)}
+      />
+    );
   } else if (panel?.kind === "footer") {
     inspector = <FooterPanel footer={draft.parts?.footer ?? {}} onClose={() => setPanel(null)} onChange={(footer, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), footer } }), typing ? "footer" : null)} />;
   } else if (panel?.kind === "page" && page) {
@@ -736,7 +756,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
   const fixedRow = (text: string) => <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">{text}</p>;
   /** The header and footer (every page): rows like a block's, which open their panels. */
-  const partRow = (kind: "header" | "footer", label: string, hint: string) => (
+  const partRow = (kind: "header" | "footer" | "popup" | "float", label: string, hint: string) => (
     <button
       type="button"
       onClick={() => setPanel({ kind })}
@@ -845,6 +865,8 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               />
               {!page || page.showQuote ? fixedRow("Quote form (always last)") : null}
               {partRow("footer", "Footer", "Text, links, socials")}
+              {partRow("popup", "Pop-up", draft.parts?.popup ? (draft.parts.popup.off ? "Off" : "On") : "Add one")}
+              {partRow("float", "Floating button", draft.parts?.float ? (draft.parts.float.off ? "Off" : FLOAT_KIND_LABELS[draft.parts.float.kind]) : "Add one")}
             </div>
           ) : (
             <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={panel?.kind === "hero" || panel?.kind === "header" || panel?.kind === "footer" ? PART_IDS[panel.kind] : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} onKey={onPreviewKey} playId={play.id} playTick={play.tick} />
@@ -861,7 +883,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         <Sheet open={Boolean(inspector)} onOpenChange={(open) => !open && setPanel(null)}>
           {/* Inputs at 16px so phones don't zoom in on focus; the panel brings its own close button. */}
           <SheetContent hideClose side="bottom" className="flex h-[92dvh] flex-col rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] [&_input]:text-base [&_select]:text-base [&_textarea]:text-base">
-            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : panel?.kind === "header" ? "Header" : panel?.kind === "footer" ? "Footer" : panel?.kind === "home" ? "Search and sharing" : "Edit block"}</SheetTitle>
+            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : panel?.kind === "header" ? "Header" : panel?.kind === "footer" ? "Footer" : panel?.kind === "home" ? "Search and sharing" : panel?.kind === "popup" ? "Pop-up" : panel?.kind === "float" ? "Floating button" : "Edit block"}</SheetTitle>
             <div className="min-h-0 flex-1">{inspector}</div>
           </SheetContent>
         </Sheet>
@@ -978,6 +1000,8 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               />
               {!page || page.showQuote ? <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">Quote form (always last)</p> : null}
               {partRow("footer", "Footer", "Text, links, socials")}
+              {partRow("popup", "Pop-up", draft.parts?.popup ? (draft.parts.popup.off ? "Off" : "On") : "Add one")}
+              {partRow("float", "Floating button", draft.parts?.float ? (draft.parts.float.off ? "Off" : FLOAT_KIND_LABELS[draft.parts.float.kind]) : "Add one")}
             </div>
           </div>
           <div className="border-t border-border p-3">
