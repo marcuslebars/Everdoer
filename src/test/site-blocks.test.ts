@@ -1,3 +1,4 @@
+import { parseSiteParts } from "@/server/services/dfy/site-parts";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeDb, type FakeDb } from "@/test/helpers/fake-supabase";
@@ -851,5 +852,82 @@ describe("dividers on blocks without a background", () => {
     expect(cls("five")).not.toContain("div-auto"); // has its own colour
     expect(html).toContain(":where(.div-auto){background-color:var(--p-soft)}");
     expect(html).toContain(":where(.div-auto.div-alt){background-color:var(--paper)}");
+  });
+});
+
+describe("top of page (hero)", () => {
+  const withParts = (parts: unknown, blocks: unknown[] = []) => {
+    const c = content(blocks);
+    return { ...c, facts: { ...c.facts, photos: ["https://img.example/mine.jpg"] }, settings: { ...c.settings, parts: parseSiteParts(parts) } } as typeof c;
+  };
+
+  it("parses the hero: known places, a checked photo and link, flags, and a block layout without a top divider", () => {
+    expect(
+      parseSiteParts({
+        hero: {
+          photoPlace: "behind",
+          photo: { url: "https://img.example/top.jpg", alt: "Driveway" },
+          kicker: "  Since   2009 ",
+          hideCall: true,
+          hideRating: "yes",
+          button: { label: "See work", href: "#services" },
+          layout: { align: "center", dividerTop: { shape: "wave" }, dividerBottom: { shape: "wave", height: 60 }, photoFx: "liquid", columns: 3 },
+          junk: 1,
+        },
+      }),
+    ).toEqual({
+      hero: {
+        photoPlace: "behind",
+        photo: { url: "https://img.example/top.jpg", alt: "Driveway" },
+        kicker: "Since 2009",
+        hideCall: true,
+        button: { label: "See work", href: "#services" },
+        layout: { align: "center", dividerBottom: { shape: "wave", height: 60 }, photoFx: "liquid" },
+      },
+    });
+    expect(parseSiteParts({ hero: { photoPlace: "sideways", photo: { url: "javascript:x" }, button: { label: "x", href: "javascript:alert(1)" } } })).toBeUndefined();
+  });
+
+  it("draws the look's own hero when there are no settings, selectable in the builder", () => {
+    const plain = renderSitePage(withParts(undefined), opts);
+    expect(plain).toMatch(/<header class="hero [a-z]+">/);
+    expect(/<header[^>]*>/.exec(plain.slice(plain.indexOf('<header class="hero')))?.[0]).not.toContain("hx");
+    expect(renderSitePage(withParts(undefined), { ...opts, editor: true })).toMatch(/<header data-block="@hero" class="hero /);
+  });
+
+  it("puts the chosen photo behind the text with the block layout, divider and kicker", () => {
+    const html = renderSitePage(
+      withParts({ hero: { photoPlace: "behind", photo: { url: "https://img.example/top.jpg", alt: "A <driveway>" }, kicker: "Since ==2009==", layout: { align: "center", dividerBottom: { shape: "wave", height: 60 } } } }),
+      opts,
+    );
+    const hero = /<header[^>]*class="hero[^"]*"[^>]*>[\s\S]*?<\/header>/.exec(html)?.[0] ?? "";
+    expect(hero).toMatch(/class="hero [a-z]+ hx hx-behind hx-solo lay al-center has-bg ink-light has-div"/);
+    expect(hero).toContain(`<div class="blk-bg" aria-hidden="true" style="background-image:url('https://img.example/top.jpg')"><span style="opacity:0.45"></span></div>`);
+    expect(hero).toContain('<p class="kicker">Since <mark class="hl">2009</mark></p>');
+    expect(hero).not.toContain("hero-photo");
+    expect(hero).toMatch(/margin-bottom:-60px/);
+    // the chosen photo replaces the stock credit
+    expect(html).not.toContain("Top photo by");
+  });
+
+  it("hides the buttons and rating the owner turned off, and adds their own button", () => {
+    const html = renderSitePage(withParts({ hero: { photoPlace: "beside", hideCall: true, hideRating: true, button: { label: "See <work>", href: "https://example.com/work" } } }), opts);
+    const hero = /<header[^>]*>[\s\S]*?<\/header>/.exec(html)?.[0] ?? "";
+    expect(hero).not.toMatch(/btn-accent btn-big" href="tel:/);
+    expect(hero).toContain('<a class="btn btn-accent btn-big" href="#quote">Get a quote</a>');
+    expect(hero).toContain('<a class="btn btn-ghost btn-big" href="https://example.com/work" rel="noopener">See &lt;work&gt;</a>');
+    expect(hero).not.toContain('class="rating"');
+    expect(hero).toContain('<div class="hero-photo"><img src="https://img.example/mine.jpg"');
+  });
+
+  it("shows the contact card and no photo with \"No photo\", and background art in place of a photo behind", () => {
+    const none = renderSitePage(withParts({ hero: { photoPlace: "none" } }), opts);
+    expect(/<header[^>]*>[\s\S]*?<\/header>/.exec(none)?.[0]).toContain('<aside class="door"');
+    expect(/<header[^>]*>[\s\S]*?<\/header>/.exec(none)?.[0]).not.toContain("mine.jpg");
+    const art = renderSitePage(withParts({ hero: { photoPlace: "behind", layout: { art: { kind: "aurora" } } } }), opts);
+    const hero = /<header[^>]*>[\s\S]*?<\/header>/.exec(art)?.[0] ?? "";
+    expect(hero).toContain('<div class="blk-art art-aurora"');
+    expect(hero).not.toContain("blk-bg");
+    expect(hero).toContain("has-art");
   });
 });

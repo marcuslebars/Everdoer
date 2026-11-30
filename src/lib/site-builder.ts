@@ -3,6 +3,7 @@
  * undo history, what a block still needs before it can show, and the script the live preview
  * runs. No React, no I/O.
  */
+import { SITE_PART_LIMITS, type SiteParts } from "./site-parts";
 import {
   BLOCK_TYPE_LABELS,
   blockTemplate,
@@ -219,6 +220,7 @@ interface TextDraft {
   blocks: SiteBlock[];
   customPages: SiteCustomPage[];
   edits: SiteEditsDraft;
+  parts?: SiteParts | null;
 }
 
 /** Longest text each place takes (the server enforces the same). */
@@ -279,6 +281,13 @@ export function applyTextEdit<D extends TextDraft>(
   if (target === "headline" || target === "subhead" || target === "about") {
     const v = clip(raw, MAX[target], false);
     return edits({ ...e, [target]: v || null });
+  }
+  if (target === "hero.kicker") {
+    const v = clip(raw, SITE_PART_LIMITS.kicker, false);
+    const hero = { ...(draft.parts?.hero ?? {}) };
+    if (v) hero.kicker = v;
+    else delete hero.kicker;
+    return { ...draft, parts: { ...(draft.parts ?? {}), hero } };
   }
   if (parts[0] === "titles" && parts.length === 2) {
     const titles = { ...(e.titles ?? {}) } as Record<string, string>;

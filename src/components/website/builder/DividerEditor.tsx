@@ -71,10 +71,19 @@ function EdgeEditor({ label, top, value, onChange }: { label: string; top: boole
  * and/or bottom. The block's background is cut into the shape, over the block next to it, so
  * it shows best when the two have different backgrounds.
  */
-export function DividerEditor({ layout, onChange }: { layout: BlockLayout | undefined; onChange: (patch: Partial<BlockLayout>, typing?: boolean) => void }) {
+export function DividerEditor({
+  layout,
+  onChange,
+  edges = "both",
+}: {
+  layout: BlockLayout | undefined;
+  onChange: (patch: Partial<BlockLayout>, typing?: boolean) => void;
+  /** The top of the page has nothing above it: only its bottom edge. */
+  edges?: "both" | "bottom";
+}) {
   return (
     <div className="space-y-4">
-      <EdgeEditor label="Top edge" top value={layout?.dividerTop} onChange={(v) => onChange({ dividerTop: v })} />
+      {edges === "both" ? <EdgeEditor label="Top edge" top value={layout?.dividerTop} onChange={(v) => onChange({ dividerTop: v })} /> : null}
       <EdgeEditor label="Bottom edge" top={false} value={layout?.dividerBottom} onChange={(v) => onChange({ dividerBottom: v })} />
       <p className="text-[11px] text-muted-foreground">The block's background is cut into the shape. A block with no colour of its own gets a light tint so the shape shows; pick a tone, colour, photo or background art for a different look.</p>
     </div>
