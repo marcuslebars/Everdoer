@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Copy, EyeOff, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ClipboardCopy, Copy, EyeOff, Plus, Trash2, X } from "lucide-react";
 
 import { Switch } from "@/components/ui/switch";
 import { blockKind, blockProblem, blockTitle, mergeLayout } from "@/lib/site-builder";
@@ -44,6 +44,8 @@ export interface InspectorProps {
   onChange: (patch: Record<string, unknown>, typing?: boolean) => void;
   onRemove: () => void;
   onDuplicate: () => void;
+  /** Copy the block (to paste on another page or site). */
+  onCopy?: () => void;
   onClose: () => void;
   /** Upload an image file and return its URL. */
   uploadImage: (file: File) => Promise<string>;
@@ -196,7 +198,7 @@ function swap<T>(list: T[], i: number, j: number): T[] {
 
 // ── The panel ────────────────────────────────────────────────────────────────
 
-export function BlockInspector({ block, onChange, onRemove, onDuplicate, onClose, uploadImage, photos, settingsHref, siteAnimate = null, onPlay }: InspectorProps) {
+export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy, onClose, uploadImage, photos, settingsHref, siteAnimate = null, onPlay }: InspectorProps) {
   const L = SITE_BLOCK_LIMITS;
   const type = (k: string) => (v: unknown) => onChange({ [k]: v }, true);
   const set = (k: string) => (v: unknown) => onChange({ [k]: v });
@@ -835,7 +837,12 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onClose
         </div>
         {block.type !== "section" ? (
           <div className="ml-auto flex gap-1.5">
-            <button type="button" className={smallBtn} onClick={onDuplicate}>
+            {onCopy ? (
+              <button type="button" className={smallBtn} onClick={onCopy} title="Copy to paste on another page (⌘C)">
+                <ClipboardCopy className="h-3.5 w-3.5" /> Copy
+              </button>
+            ) : null}
+            <button type="button" className={smallBtn} onClick={onDuplicate} title="⌘D">
               <Copy className="h-3.5 w-3.5" /> Duplicate
             </button>
             <button type="button" className={cn(smallBtn, "text-destructive")} onClick={onRemove}>

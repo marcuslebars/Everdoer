@@ -21,6 +21,7 @@ export function BuilderPreview({
   onLayout,
   onTextStart,
   onTextDone,
+  onKey,
   fill = false,
   playId = null,
   playTick = 0,
@@ -34,6 +35,8 @@ export function BuilderPreview({
   onText?: (target: string, value: string) => void;
   onTextStart?: () => void;
   onTextDone?: () => void;
+  /** A builder shortcut pressed while the page has focus (not while typing on it). */
+  onKey?: (key: { key: string; meta: boolean; shift: boolean; alt: boolean }) => void;
   /** Phone layout: the page fills the space, no frame around it. */
   fill?: boolean;
   html: string | null;
@@ -52,7 +55,7 @@ export function BuilderPreview({
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow) return;
-      const d = e.data as { evd?: number; type?: string; id?: string | null; y?: number; target?: string; value?: string; patch?: Record<string, unknown> };
+      const d = e.data as { evd?: number; type?: string; id?: string | null; y?: number; target?: string; value?: string; patch?: Record<string, unknown>; key?: string; meta?: boolean; shift?: boolean; alt?: boolean };
       if (!d || d.evd !== 1) return;
       if (d.type === "ready") {
         setReady(true);
@@ -78,11 +81,13 @@ export function BuilderPreview({
         onTextStart?.();
       } else if (d.type === "textdone") {
         onTextDone?.();
+      } else if (d.type === "key" && typeof d.key === "string" && d.key.length <= 20) {
+        onKey?.({ key: d.key, meta: d.meta === true, shift: d.shift === true, alt: d.alt === true });
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [onSelect, onText, onLayout, onTextStart, onTextDone]);
+  }, [onSelect, onText, onLayout, onTextStart, onTextDone, onKey]);
 
   useEffect(() => {
     if (!ready) return;

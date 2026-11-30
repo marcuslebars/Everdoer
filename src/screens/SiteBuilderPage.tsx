@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, ExternalLink, EyeOff, FileText, Home, Loader2, Menu as MenuIcon, Monitor, Palette, Plus, Redo2, Settings2, Smartphone, Tablet, Undo2 } from "lucide-react";
+import { ArrowLeft, ClipboardPaste, ExternalLink, EyeOff, FileText, History as HistoryIcon, Home, Keyboard, Loader2, Menu as MenuIcon, Monitor, Palette, Plus, Redo2, Settings2, Smartphone, Tablet, Undo2 } from "lucide-react";
 
 import {
   AlertDialog,
@@ -19,6 +19,7 @@ import { BlockInspector } from "@/components/website/builder/BlockInspector";
 import { BlockList } from "@/components/website/builder/BlockList";
 import { BuilderPreview, type PreviewDevice } from "@/components/website/builder/BuilderPreview";
 import { HeroPanel } from "@/components/website/builder/HeroPanel";
+import { ShortcutsDialog, VersionsDialog } from "@/components/website/builder/HistoryDialogs";
 import { MenuPanel, PageSettingsPanel } from "@/components/website/builder/PagePanels";
 import { FooterPanel, HeaderPanel } from "@/components/website/builder/PartsPanels";
 import { HomeSettingsPanel } from "@/components/website/builder/SeoPanels";
@@ -45,6 +46,8 @@ import {
   undo,
   updateBlock,
   type History,
+  BLOCK_CLIPBOARD_KEY,
+  pasteBlock,
 } from "@/lib/site-builder";
 import { PART_IDS } from "@/lib/site-parts";
 import { cn } from "@/lib/utils";
@@ -64,6 +67,11 @@ function useWide(): boolean {
     return () => window.removeEventListener("resize", on);
   }, []);
   return wide;
+}
+
+/** Where this browser keeps the builder's unsaved changes for one company. */
+function backupKey(orgId: string, companyId: string): string {
+  return `evd:site-builder:draft:${orgId}:${companyId}`;
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -118,6 +126,17 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   const [previewLoading, setPreviewLoading] = useState(false);
   const [confirmSave, setConfirmSave] = useState<string[] | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  /** Unsaved changes this browser kept from last time (offered once, on load). */
+  const [backupOffer, setBackupOffer] = useState<{ at: number; draft: BuilderDraft } | null>(null);
+  const [hasClip, setHasClip] = useState(() => {
+    try {
+      return Boolean(localStorage.getItem(BLOCK_CLIPBOARD_KEY));
+    } catch {
+      return false;
+    }
+  });
   const [confirmDeletePage, setConfirmDeletePage] = useState<SiteCustomPage | null>(null);
   const lastTypingKey = useRef<string | null>(null);
   /** Text typed on the page is already showing there: don't redraw (it would drop the cursor). */
@@ -136,10 +155,33 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
     const draft = draftOf(site);
     setHistory(startHistory(draft));
     setSaved(JSON.stringify(draft));
-  }, [site, history]);
+    // Changes this browser kept but never saved (closed tab, crash): offer them back.
+    try {
+      const raw = localStorage.getItem(backupKey(orgId, companyId));
+      const backup = raw ? (JSON.parse(raw) as { at?: number; draft?: BuilderDraft }) : null;
+      if (backup?.draft && typeof backup.at === "number" && Date.now() - backup.at < 14 * 86_400_000 && JSON.stringify({ ...draft, ...backup.draft }) !== JSON.stringify(draft)) {
+        setBackupOffer({ at: backup.at, draft: { ...draft, ...backup.draft } });
+      }
+    } catch {
+      /* storage unavailable */
+    }
+  }, [site, history, orgId, companyId]);
 
   const draft = history?.present ?? null;
   const dirty = draft !== null && JSON.stringify(draft) !== saved;
+  // Keep unsaved changes in this browser (cleared on save), so a closed tab doesn't lose them.
+  useEffect(() => {
+    if (!draft || backupOffer) return;
+    const t = setTimeout(() => {
+      try {
+        if (dirty) localStorage.setItem(backupKey(orgId, companyId), JSON.stringify({ at: Date.now(), draft }));
+        else localStorage.removeItem(backupKey(orgId, companyId));
+      } catch {
+        /* full or unavailable: the backup is a nicety */
+      }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [draft, dirty, backupOffer, orgId, companyId]);
   const page = pageId ? (draft?.customPages.find((p) => p.id === pageId) ?? null) : null;
   // The page being edited went away (undo past its creation, or deleted): back home.
   useEffect(() => {
@@ -265,16 +307,87 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
     setHistory((h) => (h ? redo(h) : h));
   }, []);
 
+  // Copy, paste and keyboard shortcuts (docs/site-builder.md → "Editing comfort").
+  const copyBlock = useCallback((block: SiteBlock) => {
+    if (block.type === "section") return;
+    try {
+      localStorage.setItem(BLOCK_CLIPBOARD_KEY, JSON.stringify(block));
+      setHasClip(true);
+      toast.success("Block copied. Paste it on any page with Paste block or ⌘V.");
+    } catch {
+      toast.error("Couldn't copy the block in this browser.");
+    }
+  }, []);
+  const pasteFromClipboard = useCallback(() => {
+    let raw: unknown = null;
+    try {
+      raw = JSON.parse(localStorage.getItem(BLOCK_CLIPBOARD_KEY) ?? "null");
+    } catch {
+      raw = null;
+    }
+    if (blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks) return toast.error("This page has as many blocks as it can take.");
+    const r = pasteBlock(blocks, raw, selectedId);
+    if (!r) return toast.error("Nothing to paste. Copy a block first.");
+    changeBlocks(r.blocks);
+    setPanel({ kind: "block", id: r.id });
+  }, [blocks, selectedId, changeBlocks]);
+
+  const keyRef = useRef<(k: { key: string; meta: boolean; shift: boolean; alt: boolean }) => boolean>(() => false);
+  keyRef.current = ({ key, meta, shift, alt }) => {
+    const k = key.length === 1 ? key.toLowerCase() : key;
+    if (meta && k === "z") {
+      if (shift) doRedo();
+      else doUndo();
+      return true;
+    }
+    if (meta && k === "y") return doRedo(), true;
+    if (meta && k === "s") {
+      if (dirty && !save.isPending) onSaveRef.current();
+      return true;
+    }
+    if (meta && k === "v") return pasteFromClipboard(), true;
+    if (key === "Escape") return setPanel(null), true;
+    if (key === "?") return setShortcutsOpen(true), true;
+    const block = panel?.kind === "block" ? selected : null;
+    if (!block || block.type === "section") return false;
+    if (meta && k === "c") return copyBlock(block), true;
+    if (meta && k === "d") {
+      const r = duplicateBlock(blocks, block.id);
+      changeBlocks(r.blocks);
+      if (r.id) setPanel({ kind: "block", id: r.id });
+      return true;
+    }
+    if (key === "Delete" || key === "Backspace") {
+      changeBlocks(removeBlock(blocks, block.id));
+      setPanel(null);
+      toast.success("Block deleted. Undo brings it back.");
+      return true;
+    }
+    if (alt && (key === "ArrowUp" || key === "ArrowDown")) {
+      const i = blocks.findIndex((b) => b.id === block.id);
+      const j = key === "ArrowUp" ? i - 1 : i + 1;
+      if (i >= 0 && j >= 0 && j < blocks.length) changeBlocks(moveBlock(blocks, i, j));
+      return true;
+    }
+    return false;
+  };
+  const onPreviewKey = useCallback((k: { key: string; meta: boolean; shift: boolean; alt: boolean }) => void keyRef.current(k), []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || isTyping(e.target)) return;
-      e.preventDefault();
-      if (e.shiftKey) doRedo();
-      else doUndo();
+      const meta = e.metaKey || e.ctrlKey;
+      // Typing in a field: only Save and Escape still work.
+      if (isTyping(e.target) && !(meta && e.key.toLowerCase() === "s") && e.key !== "Escape") return;
+      if (keyRef.current({ key: e.key, meta, shift: e.shiftKey, alt: e.altKey })) e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [doUndo, doRedo]);
+    const onStorage = (e: StorageEvent) => e.key === BLOCK_CLIPBOARD_KEY && setHasClip(Boolean(e.newValue));
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
 
   useEffect(() => {
     if (!dirty) return;
@@ -323,18 +436,25 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
       const fresh = view.site ? draftOf(view.site) : draft;
       setHistory((h) => (h ? pushHistory(h, fresh) : startHistory(fresh)));
       setSaved(JSON.stringify(fresh));
+      try {
+        localStorage.removeItem(backupKey(orgId, companyId));
+      } catch {
+        /* nothing kept */
+      }
       toast.success(view.site?.status === "published" ? "Saved. Your changes are live." : "Saved. Publish your page in Settings when you're ready.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't save.");
     }
   };
 
+  const onSaveRef = useRef<() => void>(() => {});
   const onSave = () => {
     if (!draft) return;
     const incomplete = [...incompleteBlocks(draft.blocks), ...draft.customPages.flatMap((p) => incompleteBlocks(p.blocks).map((t) => `${t} (${p.title || "Untitled page"})`))];
     if (incomplete.length) setConfirmSave(incomplete);
     else void doSave();
   };
+  onSaveRef.current = onSave;
 
   const uploadImage = useCallback((file: File) => uploadBlockImage(orgId, companyId, file), [orgId, companyId]);
   const onSelect = useCallback(
@@ -393,6 +513,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           const next = (patch as { layout?: BlockLayout }).layout?.animate;
           if (next && next !== "none" && next !== selected.layout?.animate) setPlay((p) => ({ id: selected.id, tick: p.tick + 1 }));
         }}
+        onCopy={() => copyBlock(selected)}
         onDuplicate={() => {
           const r = duplicateBlock(blocks, selected.id);
           changeBlocks(r.blocks);
@@ -476,8 +597,47 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
     inspector = <MenuPanel menu={draft.menu} pages={draft.customPages} onClose={() => setPanel(null)} onChange={(next, typing) => changeDraft((d) => ({ ...d, menu: next }), typing ? "menu" : null)} />;
   }
 
+  const loadVersion = (version: Partial<BuilderDraft>, savedAt: string) => {
+    changeDraft((d) => ({ ...d, ...version }));
+    setPanel(null);
+    toast.success(`Loaded the version from ${new Date(savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. Save to put it live, or Undo.`);
+  };
+  const restoreBackup = () => {
+    if (!backupOffer) return;
+    const restored = backupOffer.draft;
+    setBackupOffer(null);
+    changeDraft(() => restored);
+    toast.success("Your unsaved changes are back.");
+  };
+  const discardBackup = () => {
+    setBackupOffer(null);
+    try {
+      localStorage.removeItem(backupKey(orgId, companyId));
+    } catch {
+      /* nothing kept */
+    }
+  };
+  const backupBanner = backupOffer ? (
+    <div className="flex flex-wrap items-center gap-2 border-b border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-100" role="status">
+      <span className="min-w-0 flex-1">You have changes from {new Date(backupOffer.at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} that weren't saved.</span>
+      <button type="button" onClick={restoreBackup} className="rounded-md bg-amber-900 px-2.5 py-1 text-xs font-medium text-white dark:bg-amber-200 dark:text-amber-950">
+        Bring them back
+      </button>
+      <button type="button" onClick={discardBackup} className="rounded-md px-2 py-1 text-xs font-medium underline">
+        Discard
+      </button>
+    </div>
+  ) : null;
+  const pasteButton = hasClip ? (
+    <button type="button" onClick={pasteFromClipboard} className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-border px-2 py-1.5 text-xs font-medium text-muted-foreground hover:bg-secondary hover:text-foreground">
+      <ClipboardPaste className="h-3.5 w-3.5" /> Paste block{selected ? " below" : ""}
+    </button>
+  ) : null;
+
   const dialogs = (
     <>
+      <VersionsDialog open={versionsOpen} onOpenChange={setVersionsOpen} orgId={orgId} companyId={companyId} savedAts={site.versions ?? []} onLoad={loadVersion} />
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
       <AlertDialog open={confirmSave !== null} onOpenChange={(open) => !open && setConfirmSave(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -576,11 +736,15 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           <button type="button" onClick={doRedo} disabled={!history?.future.length} aria-label="Redo" className="rounded-md p-2 text-muted-foreground disabled:opacity-40">
             <Redo2 className="h-5 w-5" />
           </button>
+          <button type="button" onClick={() => setVersionsOpen(true)} aria-label="Earlier versions" className="rounded-md p-2 text-muted-foreground">
+            <HistoryIcon className="h-5 w-5" />
+          </button>
           <button type="button" onClick={onSave} disabled={!dirty || save.isPending} className="ml-1 inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
             {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             {published ? "Publish" : "Save"}
           </button>
         </header>
+        {backupBanner}
 
         <div className="flex flex-none items-center gap-2 border-b border-border px-2 py-2">
           <select
@@ -640,13 +804,14 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {partRow("footer", "Footer", "Text, links, socials")}
             </div>
           ) : (
-            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={panel?.kind === "hero" || panel?.kind === "header" || panel?.kind === "footer" ? PART_IDS[panel.kind] : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
+            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={panel?.kind === "hero" || panel?.kind === "header" || panel?.kind === "footer" ? PART_IDS[panel.kind] : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} onKey={onPreviewKey} playId={play.id} playTick={play.tick} />
           )}
         </main>
 
         {phoneView === "blocks" ? (
           <div className="flex-none border-t border-border bg-background px-3 pt-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
             <AddBlockMenu sheet onAdd={add} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
+            {pasteButton}
           </div>
         ) : null}
 
@@ -696,6 +861,12 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           <button type="button" onClick={doRedo} disabled={!history?.future.length} aria-label="Redo" className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40">
             <Redo2 className="h-4 w-4" />
           </button>
+          <button type="button" onClick={() => setVersionsOpen(true)} aria-label="Earlier versions" title="Earlier versions" className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground">
+            <HistoryIcon className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={() => setShortcutsOpen(true)} aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" className="rounded-md p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground">
+            <Keyboard className="h-4 w-4" />
+          </button>
         </div>
         {published ? (
           <a href={site.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-secondary hover:text-foreground">
@@ -707,6 +878,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           {published ? "Publish changes" : "Save"}
         </button>
       </header>
+      {backupBanner}
 
       <div className="flex min-h-0 flex-1">
         {/* Pages + blocks */}
@@ -767,12 +939,13 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           </div>
           <div className="border-t border-border p-3">
             <AddBlockMenu onAdd={add} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
+            {pasteButton}
           </div>
         </aside>
 
         {/* Preview */}
         <main className="min-w-0 flex-1">
-          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={panel?.kind === "hero" || panel?.kind === "header" || panel?.kind === "footer" ? PART_IDS[panel.kind] : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
+          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={panel?.kind === "hero" || panel?.kind === "header" || panel?.kind === "footer" ? PART_IDS[panel.kind] : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} onKey={onPreviewKey} playId={play.id} playTick={play.tick} />
         </main>
 
         {/* Inspector */}

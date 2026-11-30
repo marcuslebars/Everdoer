@@ -400,6 +400,24 @@ block list, or click them in the preview: `@header`, `@footer`). Stored in `part
 Numbers, pricing, team and features take 2–4 columns (Layout), stagger and tilt. List fields
 (values, labels, names, prices, titles) are editable on the page.
 
+### Editing comfort
+
+- **Keyboard shortcuts** (the keyboard button lists them, or press ?): ⌘/Ctrl+S save, ⌘Z / ⇧⌘Z
+  undo and redo, ⌘C / ⌘V copy and paste a block, ⌘D duplicate, Delete, Alt+↑/↓ move, Esc
+  close the panel. They work in the panels and on the page preview (`PREVIEW_SCRIPT` forwards them
+  as `{type:"key"}` while the owner isn't typing on the page); in a text field only Save and Esc.
+- **Copy and paste blocks** between pages, even between sites: a copied block waits in this
+  browser (`BLOCK_CLIPBOARD_KEY`), "Paste block" or ⌘V puts it below the selected block with a new
+  id (`pasteBlock`; built-in sections can't be pasted). The server re-checks it on save.
+- **Show on phones or computers only** (Layout → Show on, `layout.hideOn`): hidden with a 720 px
+  media query. In the preview such a block shows faded instead, so it can still be picked.
+- **Unsaved changes backup:** the draft is kept in this browser while it differs from what's
+  saved (cleared on save). Opening the builder again within 14 days offers "Bring them back".
+- **Earlier versions:** each builder save keeps the state before it in `content.versions`
+  (`keepVersion`, newest first, at most 10 and about 600 KB, kept across rebuilds). The history
+  button lists them; `GET …/site/versions` returns the drafts and loading one is an ordinary undo
+  step: nothing changes on the live site until the owner saves.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

@@ -52,6 +52,8 @@ import {
   type SiteSettings,
   type SiteStatus,
   type SiteStockPhoto,
+  SITE_VERSIONS_BYTES,
+  SITE_VERSIONS_MAX,
 } from "./site-content";
 import { parseSiteParts } from "./site-parts";
 import { applySectionsToBlocks, blocksToSections, parseCustomPages, parseSiteBlocks, parseSiteMenu } from "./site-blocks";
@@ -270,6 +272,7 @@ export async function generateSite(admin: AdminClient, companyId: string, option
     copyNote,
     stockPhoto,
     generatedAt: now,
+    ...(previous?.versions ? { versions: previous.versions } : {}),
   };
 
   if (existing) {
@@ -439,7 +442,8 @@ export async function updateSiteEdits(admin: AdminClient, companyId: string, inp
     ...(input.pages !== undefined ? { pages: parseSitePagesSettings({ ...content.settings.pages, ...input.pages }) } : {}),
   };
   const mode = input.mode ?? content.mode;
-  const next: SiteContent = { ...content, edits, settings, mode };
+  const builderSave = input.blocks !== undefined || input.customPages !== undefined || input.edits !== undefined || input.design !== undefined || input.parts !== undefined;
+  const next: SiteContent = { ...content, edits, settings, mode, ...(builderSave ? keepVersion(content, { ...content, edits, settings }, existing.updated_at ?? now.toISOString()) : {}) };
   const { data, error } = await admin
     .from("company_sites")
     .update({ content: next as unknown as Json, mode, updated_at: now.toISOString() })
@@ -449,6 +453,28 @@ export async function updateSiteEdits(admin: AdminClient, companyId: string, inp
     .single();
   if (error) throw new Error(`site edit failed: ${error.message}`);
   return data as CompanySiteRow;
+}
+
+/**
+ * A builder save keeps what was there before as a version (newest first, at most
+ * SITE_VERSIONS_MAX and about SITE_VERSIONS_BYTES), unless nothing the builder edits changed.
+ */
+export function keepVersion(before: SiteContent, after: SiteContent, savedAt: string): Pick<SiteContent, "versions"> {
+  const draftOf = (c: SiteContent) => ({
+    blocks: c.settings.blocks,
+    customPages: c.settings.customPages,
+    menu: c.settings.menu,
+    edits: c.edits,
+    design: c.settings.design ?? null,
+    parts: c.settings.parts ?? null,
+    theme: c.settings.theme,
+    color: c.settings.color,
+  });
+  const old = draftOf(before);
+  if (JSON.stringify(old) === JSON.stringify(draftOf(after))) return before.versions ? { versions: before.versions } : {};
+  const versions = [{ savedAt, draft: old as Record<string, unknown> }, ...(before.versions ?? [])].slice(0, SITE_VERSIONS_MAX);
+  while (versions.length > 1 && JSON.stringify(versions).length > SITE_VERSIONS_BYTES) versions.pop();
+  return { versions };
 }
 
 // ── Stock photo ──────────────────────────────────────────────────────────────

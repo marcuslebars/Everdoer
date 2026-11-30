@@ -1078,3 +1078,35 @@ describe("more blocks", () => {
     expect(plain).not.toContain('querySelectorAll(".ba")');
   });
 });
+
+describe("versions and device visibility", () => {
+  it("keeps the builder's state before a save as a version, newest first, capped, and skips saves that changed nothing", async () => {
+    const { keepVersion } = await import("@/server/services/dfy/site-generator");
+    const c = content([{ id: "one", type: "text", body: "One" }]);
+    const changed = { ...c, settings: { ...c.settings, blocks: parseSiteBlocks([{ id: "two", type: "text", body: "Two" }]) } } as typeof c;
+    const v1 = keepVersion(c, changed, "2026-11-30T10:00:00.000Z");
+    expect(v1.versions).toHaveLength(1);
+    expect(v1.versions![0].savedAt).toBe("2026-11-30T10:00:00.000Z");
+    expect((v1.versions![0].draft.blocks as Array<{ id: string }>).some((b) => b.id === "one")).toBe(true);
+    expect(keepVersion({ ...c, versions: v1.versions }, { ...c, versions: v1.versions }, "x").versions).toEqual(v1.versions);
+    let cur: typeof c = { ...c, versions: v1.versions };
+    for (let i = 0; i < 12; i++) {
+      const next = { ...cur, settings: { ...cur.settings, blocks: parseSiteBlocks([{ id: `n${i}xx`, type: "text", body: String(i) }]) } } as typeof c;
+      cur = { ...next, ...keepVersion(cur, next, `t${i}`) };
+    }
+    expect(cur.versions).toHaveLength(10);
+    expect(cur.versions![0].savedAt).toBe("t11");
+    const { parseSiteContent } = await import("@/server/services/dfy/site-content");
+    expect(parseSiteContent(JSON.parse(JSON.stringify(cur)))!.versions).toHaveLength(10);
+    expect(parseSiteContent({ ...JSON.parse(JSON.stringify(c)), versions: [{ savedAt: 5 }, "x", { savedAt: "a", draft: {} }] })!.versions).toEqual([{ savedAt: "a", draft: {} }]);
+  });
+
+  it("hides a block on phones or on computers", async () => {
+    const { parseBlockLayout } = await import("@/server/services/dfy/site-blocks");
+    expect(parseBlockLayout({ hideOn: "phone" }, "text")).toEqual({ hideOn: "phone" });
+    expect(parseBlockLayout({ hideOn: "tv" }, "text")).toBeUndefined();
+    const html = renderSitePage(content([{ id: "desk", type: "text", body: "Desk", layout: { hideOn: "phone" } }]), opts);
+    expect(html).toMatch(/blk--text tone-plain lay hide-phone/);
+    expect(html).toContain("@media (max-width:720px){.hide-phone{display:none!important}}");
+  });
+});

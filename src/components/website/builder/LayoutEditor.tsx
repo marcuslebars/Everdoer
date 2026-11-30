@@ -92,6 +92,23 @@ export function LayoutEditor({
         </div>
       </div>
       <div>
+        <span className={labelCls}>Show on</span>
+        <div className="flex flex-wrap gap-1">
+          {(
+            [
+              [undefined, "Phones and computers"],
+              ["phone", "Computers only"],
+              ["computer", "Phones only"],
+            ] as const
+          ).map(([v, label]) => (
+            <button key={label} type="button" className={cn(smallBtn, l.hideOn === v && on)} aria-pressed={l.hideOn === v} onClick={() => onChange({ hideOn: v })}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {l.hideOn ? <p className="mt-1 text-[11px] text-muted-foreground">It shows faded here when the preview is on a {l.hideOn === "phone" ? "phone" : "computer"}, so you can still pick it.</p> : null}
+      </div>
+      <div>
         <span className={labelCls}>Align</span>
         <div className="flex gap-1">
           {(["left", "center"] as const).map((a) => (

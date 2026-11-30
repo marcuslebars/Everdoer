@@ -438,6 +438,7 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
   if (layout.shadow === "soft" || layout.shadow === "strong") cls.push(`fx-shadow-${layout.shadow}`);
   if (layout.stagger) cls.push("fx-stagger");
   if (layout.tilt) cls.push("fx-tilt");
+  if (layout.hideOn === "phone" || layout.hideOn === "computer") cls.push(`hide-${layout.hideOn}`);
   const style: string[] = [];
   if (layout.width && layout.width !== "normal") cls.push(`w-${layout.width}`);
   if (layout.align === "center") cls.push("al-center");
@@ -898,4 +899,6 @@ footer.foot.foot.ink-dark,footer.foot.foot.ink-dark :is(a,.foot-name,p){color:#1
 :is(.cols-3) :is(.stats,.plans,.team,.feats){grid-template-columns:repeat(3,minmax(0,1fr))}
 :is(.cols-4) :is(.stats,.plans,.team,.feats){grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:720px){:is(.cols-3,.cols-4) :is(.stats,.team,.feats){grid-template-columns:repeat(2,minmax(0,1fr))}:is(.cols-2,.cols-3,.cols-4) .plans{grid-template-columns:1fr}}
+@media (max-width:720px){.hide-phone{display:none!important}}
+@media (min-width:721px){.hide-computer{display:none!important}}
 `;

@@ -7,6 +7,7 @@ import { SITE_PART_LIMITS, type SiteParts } from "./site-parts";
 import {
   BLOCK_TYPE_LABELS,
   blockTemplate,
+  CUSTOM_BLOCK_TYPES,
   pageSlug,
   parseVideoUrl,
   revealClasses,
@@ -117,6 +118,21 @@ export function insertBlock(blocks: SiteBlock[], block: SiteBlock, afterId: stri
   const i = afterId ? blocks.findIndex((b) => b.id === afterId) : -1;
   if (i === -1) return [...blocks, block];
   return [...blocks.slice(0, i + 1), block, ...blocks.slice(i + 1)];
+}
+
+/** Where a copied block waits (this browser), so it can be pasted on another page or site. */
+export const BLOCK_CLIPBOARD_KEY = "evd:site-builder:clipboard";
+
+/**
+ * A copied block pasted below `afterId` with a new id. Null when what's there isn't one of our
+ * blocks (built-in sections can't be pasted: each shows once). The server re-checks it on save.
+ */
+export function pasteBlock(blocks: SiteBlock[], raw: unknown, afterId: string | null): { blocks: SiteBlock[]; id: string } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const type = (raw as { type?: unknown }).type;
+  if (typeof type !== "string" || !(CUSTOM_BLOCK_TYPES as readonly string[]).includes(type)) return null;
+  const block = { ...structuredCloneSafe(raw as SiteBlock), id: newBlockId(blocks.map((b) => b.id)), hidden: false } as SiteBlock;
+  return { blocks: insertBlock(blocks, block, afterId), id: block.id };
 }
 
 export function duplicateBlock(blocks: SiteBlock[], id: string): { blocks: SiteBlock[]; id: string | null } {
@@ -422,7 +438,7 @@ export function applyTextEdit<D extends TextDraft>(
  */
 export const PREVIEW_SCRIPT = `(function(){
 var st=document.createElement("style");
-st.textContent="[data-block]{cursor:pointer;transition:outline-color .1s}[data-block]:hover{outline:2px dashed rgba(37,99,235,.55);outline-offset:-2px}[data-block].evd-sel{outline:3px solid #2563eb;outline-offset:-3px}.preview{display:none}[data-edit]{cursor:text;border-radius:3px}[data-edit]:hover{box-shadow:0 0 0 1px rgba(37,99,235,.6)}[data-edit][contenteditable]{outline:2px solid #2563eb;outline-offset:2px;box-shadow:none}[data-edit]:empty::before{content:'Click to add text';opacity:.45}[data-block]{position:relative}.evd-h{position:absolute;z-index:50;background:#2563eb;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);touch-action:none}.evd-hb{left:50%;bottom:-7px;width:56px;height:12px;margin-left:-28px;border-radius:6px;cursor:ns-resize}.evd-hl,.evd-hr{top:50%;width:12px;height:56px;margin-top:-28px;border-radius:6px;cursor:ew-resize}.evd-hl{left:4px}.evd-hr{right:4px}.evd-lbl{position:absolute;z-index:51;left:50%;bottom:14px;transform:translateX(-50%);background:#111827;color:#fff;font:600 12px/1 system-ui,sans-serif;padding:6px 8px;border-radius:6px;display:none;pointer-events:none;white-space:nowrap}";
+st.textContent="[data-block]{cursor:pointer;transition:outline-color .1s}[data-block]:hover{outline:2px dashed rgba(37,99,235,.55);outline-offset:-2px}[data-block].evd-sel{outline:3px solid #2563eb;outline-offset:-3px}.preview{display:none}[data-edit]{cursor:text;border-radius:3px}[data-edit]:hover{box-shadow:0 0 0 1px rgba(37,99,235,.6)}[data-edit][contenteditable]{outline:2px solid #2563eb;outline-offset:2px;box-shadow:none}[data-edit]:empty::before{content:'Click to add text';opacity:.45}[data-block]{position:relative}.evd-h{position:absolute;z-index:50;background:#2563eb;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35);touch-action:none}.evd-hb{left:50%;bottom:-7px;width:56px;height:12px;margin-left:-28px;border-radius:6px;cursor:ns-resize}.evd-hl,.evd-hr{top:50%;width:12px;height:56px;margin-top:-28px;border-radius:6px;cursor:ew-resize}.evd-hl{left:4px}.evd-hr{right:4px}.evd-lbl{position:absolute;z-index:51;left:50%;bottom:14px;transform:translateX(-50%);background:#111827;color:#fff;font:600 12px/1 system-ui,sans-serif;padding:6px 8px;border-radius:6px;display:none;pointer-events:none;white-space:nowrap}@media (min-width:721px){[data-block].hide-computer{display:block!important;opacity:.4}}@media (max-width:720px){[data-block].hide-phone{display:block!important;opacity:.4}}";
 document.head.appendChild(st);
 function send(m){try{parent.postMessage(Object.assign({evd:1},m),"*")}catch(e){}}
 var editing=null,tm2=null;
@@ -436,6 +452,7 @@ document.addEventListener("input",function(e){var el=e.target&&e.target.closest?
 document.addEventListener("keydown",function(e){if(!editing)return;if(e.key==="Escape"||(e.key==="Enter"&&!editing.hasAttribute("data-multi"))){e.preventDefault();var el=editing;stop();el.blur()}},true);
 document.addEventListener("paste",function(e){if(!editing)return;e.preventDefault();var t=(e.clipboardData||window.clipboardData).getData("text/plain")||"";if(!editing.hasAttribute("data-multi"))t=t.replace(/\\s+/g," ");document.execCommand("insertText",false,t)},true);
 document.addEventListener("focusout",function(e){if(editing&&e.target===editing)setTimeout(function(){if(editing&&document.activeElement!==editing)stop()},0)},true);
+document.addEventListener("keydown",function(e){if(editing)return;var k=e.key,m=e.metaKey||e.ctrlKey;if((m&&/^[sdcvzy]$/i.test(k))||k==="Delete"||k==="Backspace"||k==="Escape"||(e.altKey&&(k==="ArrowUp"||k==="ArrowDown"))||k==="?"){var tg=e.target;if(tg&&tg.tagName==="INPUT"&&!m&&k!=="Escape")return;if(m||k==="Backspace")e.preventDefault();send({type:"key",key:k,meta:m,shift:e.shiftKey,alt:e.altKey})}});
 document.addEventListener("click",function(e){var t=e.target;e.preventDefault();if(t&&t.closest&&t.closest("[data-edit]")){e.stopPropagation();return}var b=t&&t.closest?t.closest("[data-block]"):null;e.stopPropagation();send({type:"select",id:b?b.getAttribute("data-block"):null})},true);
 document.addEventListener("submit",function(e){e.preventDefault()},true);
 var H=null;

@@ -508,3 +508,44 @@ describe("more blocks in the builder", () => {
     expect((next.blocks[0] as unknown as { items: Array<{ value: string }> }).items[0].value).toBe("20+");
   });
 });
+
+describe("editing comfort", () => {
+  it("pastes a copied block below the selected one with a new id, and refuses anything else", async () => {
+    const { pasteBlock } = await import("@/lib/site-builder");
+    const text = { id: "b-aaaaaa", type: "text", hidden: true, tone: "plain", heading: "Hi", body: "x" } as unknown as SiteBlock;
+    const r = pasteBlock([...sections.slice(0, 2), text], text, "s-services")!;
+    expect(r.blocks.map((b) => b.type)).toEqual(["section", "text", "section", "text"]);
+    expect(r.id).not.toBe("b-aaaaaa");
+    expect(r.blocks[1]).toMatchObject({ id: r.id, heading: "Hi", hidden: false });
+    expect(pasteBlock(sections, { type: "section", section: "faqs" }, null)).toBeNull();
+    expect(pasteBlock(sections, "nope", null)).toBeNull();
+  });
+
+  it("forwards builder shortcuts from the page, but not while typing on it", async () => {
+    const { PREVIEW_SCRIPT } = await import("@/lib/site-builder");
+    expect(PREVIEW_SCRIPT).toContain('document.addEventListener("keydown",function(e){if(editing)return;');
+    expect(PREVIEW_SCRIPT).toContain('send({type:"key",key:k,meta:m,shift:e.shiftKey,alt:e.altKey})');
+    expect(PREVIEW_SCRIPT).toContain("[data-block].hide-computer{display:block!important;opacity:.4}");
+  });
+
+  it("offers back unsaved changes this browser kept, and shows the shortcuts with ?", async () => {
+    const kept = { blocks: [{ id: "b-kept01", type: "text", hidden: false, tone: "plain", heading: "Kept", body: "x" }, ...sections] };
+    localStorage.setItem("evd:site-builder:draft:org-1:co-1", JSON.stringify({ at: Date.now() - 60_000, draft: kept }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Bring them back" }));
+    expect(await screen.findByText("Kept")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "?" });
+    expect(await screen.findByText("Keyboard shortcuts")).toBeInTheDocument();
+    localStorage.clear();
+  });
+
+  it("deletes the selected block with Delete and brings it back with ⌘Z", async () => {
+    siteView = view([...sections, { id: "b-note01", type: "text", hidden: false, tone: "plain", heading: "Note", body: "x" } as unknown as SiteBlock]);
+    renderPage();
+    fireEvent.click(screen.getByText("Note"));
+    fireEvent.keyDown(window, { key: "Delete" });
+    await waitFor(() => expect(screen.queryByText("Note")).not.toBeInTheDocument());
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(await screen.findByText("Note")).toBeInTheDocument();
+  });
+});

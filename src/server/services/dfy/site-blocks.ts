@@ -236,6 +236,7 @@ export function parseBlockLayout(raw: unknown, type: string): BlockLayout | unde
   const art = parseArt(r.art);
   if (art) out.art = art;
   if (r.tilt === true) out.tilt = true;
+  if (r.hideOn === "phone" || r.hideOn === "computer") out.hideOn = r.hideOn;
   if (out.bgImage && !out.art && (PHOTO_FX as readonly string[]).includes(r.photoFx as string)) out.photoFx = r.photoFx as BlockLayout["photoFx"];
   return Object.keys(out).length ? out : undefined;
 }

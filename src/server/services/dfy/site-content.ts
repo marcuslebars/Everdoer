@@ -308,7 +308,20 @@ export interface SiteContent {
   /** The stock photo picked for the top of the page (null = none, e.g. no UNSPLASH_ACCESS_KEY). */
   stockPhoto: SiteStockPhoto | null;
   generatedAt: string;
+  /** The builder's last saves, newest first (docs/site-builder.md → "Editing comfort"). */
+  versions?: SiteVersion[];
 }
+
+/** What the builder had before one of its saves, so the owner can go back to it. */
+export interface SiteVersion {
+  savedAt: string;
+  /** The builder draft as it was stored (blocks, pages, menu, edits, design, parts, theme, colour); re-checked on every use. */
+  draft: Record<string, unknown>;
+}
+
+export const SITE_VERSIONS_MAX = 10;
+/** Roughly how much room the saved versions may take in the content (oldest go first). */
+export const SITE_VERSIONS_BYTES = 600_000;
 
 export const SITE_COPY_NOTE_MAX = 400;
 
@@ -1140,7 +1153,16 @@ export function parseSiteContent(raw: unknown): SiteContent | null {
     stockPhoto: parseStockPhoto(c.stockPhoto),
     copyNote: typeof c.copyNote === "string" && c.copyNote.trim() ? c.copyNote.trim().slice(0, SITE_COPY_NOTE_MAX) : null,
     generatedAt: typeof c.generatedAt === "string" ? c.generatedAt : "",
+    ...versionsOf(c.versions),
   };
+}
+
+function versionsOf(raw: unknown): Pick<SiteContent, "versions"> {
+  if (!Array.isArray(raw)) return {};
+  const versions = raw
+    .filter((v): v is SiteVersion => Boolean(v) && typeof v === "object" && typeof (v as SiteVersion).savedAt === "string" && Boolean((v as SiteVersion).draft) && typeof (v as SiteVersion).draft === "object")
+    .slice(0, SITE_VERSIONS_MAX);
+  return versions.length ? { versions } : {};
 }
 
 function partsOf(settings: unknown): Pick<SiteSettings, "parts"> {
