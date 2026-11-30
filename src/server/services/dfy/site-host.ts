@@ -110,7 +110,12 @@ export function pagesRewritePath(
   const posts = pathname.match(/^\/([a-z0-9-]{1,62})\/posts\/([a-z0-9-]{1,64}|feed\.xml)\/?$/);
   if (posts) return `/s/${posts[1]}/posts/${posts[2]}`;
   const page = pathname.match(/^\/([a-z0-9-]{1,62})\/([a-z0-9-]{1,64}|sitemap\.xml)\/?$/);
-  return page ? `/s/${page[1]}/${page[2]}` : "/s/_";
+  if (page) return `/s/${page[1]}/${page[2]}`;
+  // Any other address under a site (an old site's deep link): its redirect or not-found page.
+  // Plain path characters only, and never a "." or ".." segment.
+  const other = pathname.match(/^\/([a-z0-9-]{1,62})((?:\/[A-Za-z0-9._~%+()!,-]+){1,12})\/?$/);
+  if (!other || /\/\.{1,2}(?=\/|$)/.test(other[2]) || other[2].length > 500 || /^(api|s|f|embed|auth)$/.test(other[1])) return "/s/_";
+  return `/s/${other[1]}/path.lookup?p=${encodeURIComponent(other[2])}`;
 }
 
 /** The site route's slug for a business's own domain (no real slug has an underscore). */

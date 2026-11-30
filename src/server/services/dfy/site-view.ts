@@ -4,6 +4,7 @@
  */
 import type { SiteDesign } from "@/lib/site-design";
 import type { SiteBlog, SitePost } from "@/lib/site-posts";
+import type { SiteNotFound, SiteRedirect } from "@/lib/site-redirects";
 import type { SiteParts } from "@/lib/site-parts";
 import { autoThemeForTrade, parseSiteStyle, resolveSiteTheme, type SiteThemeId } from "@/lib/site-style";
 import type { Tables } from "@/server/db/database.types";
@@ -15,7 +16,7 @@ import { homeSeoDefaults } from "./site-render";
 import type { SiteBlock, SiteCustomPage, SiteMenuItem } from "./site-blocks";
 import { defaultSiteSteps, effectiveCopy, effectiveSteps, parseSiteContent, siteBlocks, SITE_SECTION_LABELS, type SiteContent, type SiteEdits } from "./site-content";
 import { cloudflareConfig, type DomainDns, type DomainStatus } from "./site-domain";
-import { customPagePaths, parseServiceTowns, sitePages, sitePageUrl } from "./site-pages";
+import { customPagePaths, parseServiceTowns, postPages, sitePages, sitePageUrl } from "./site-pages";
 import { unsplashAccessKey } from "./site-stock";
 import { MAX_SITE_PHOTOS, profilePhotos } from "./site-images";
 import { sitePublicUrl } from "./site-public";
@@ -131,6 +132,10 @@ const EMPTY_EDITING = {
   /** The owner's posts and the list page's title (docs/site-builder.md → "Posts"). */
   posts: [] as SitePost[],
   blog: null as SiteBlog | null,
+  /** Old addresses sent on, the page-not-found page, and the site's pages a redirect can point at. */
+  redirects: [] as SiteRedirect[],
+  notFound: null as SiteNotFound | null,
+  linkTargets: [] as Array<{ path: string; label: string }>,
   /** The home page's title and description in Google without the owner's own. */
   seoDefaults: { title: "", description: "" },
   /** When the builder's earlier saves were made, newest first (the drafts load from /site/versions). */
@@ -186,6 +191,9 @@ function contentEditing(content: SiteContent): typeof EMPTY_EDITING {
     hasPhone: Boolean(content.facts.phoneE164),
     posts: content.settings.posts ?? [],
     blog: content.settings.blog ?? null,
+    redirects: content.settings.redirects ?? [],
+    notFound: content.settings.notFound ?? null,
+    linkTargets: [{ path: "", label: "Home page" }, ...sitePages(content).map((p) => ({ path: p.path, label: p.label })), ...postPages(content).map((p) => ({ path: p.path, label: p.kind === "posts" ? p.label : `Post: ${p.label}` }))],
   };
 }
 

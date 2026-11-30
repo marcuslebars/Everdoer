@@ -358,7 +358,8 @@ describe("public plans pages", () => {
     expect(pagesRewritePath(host, "/northshore-lawn/plans", "https://pages.crankleads.com")).toBe("/s/northshore-lawn/plans");
     expect(pagesRewritePath(host, `/northshore-lawn/plans/${PLAN_VISIT}`, "https://pages.crankleads.com")).toBe(`/s/northshore-lawn/plans/${PLAN_VISIT}`);
     expect(pagesRewritePath(host, `/northshore-lawn/plans/renew/${"a".repeat(32)}`, "https://pages.crankleads.com")).toBe(`/s/northshore-lawn/plans/renew/${"a".repeat(32)}`);
-    expect(pagesRewritePath(host, "/northshore-lawn/plans/renew/xyz", "https://pages.crankleads.com")).toBe("/s/_");
+    // Not a renewal link: the site's redirect lookup (a 404 unless the owner has one).
+    expect(pagesRewritePath(host, "/northshore-lawn/plans/renew/xyz", "https://pages.crankleads.com")).toBe("/s/northshore-lawn/path.lookup?p=%2Fplans%2Frenew%2Fxyz");
   });
 });
 

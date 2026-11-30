@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { CUSTOM_DOMAIN_SLUG, edgeSiteHost } from "./site-host";
-import { loadPublishedSiteForDomain, loadPublishedSitePage, type SiteRequest } from "./site-public";
+import { loadPublishedSiteForDomain, loadPublishedSitePage, loadSiteMiss, type SiteRequest } from "./site-public";
 import { renderSiteNotFound } from "./site-render";
 
 /**
@@ -31,7 +31,24 @@ export async function serveSite(request: Request, slug: string, what: SiteReques
     const page = onDomain
       ? await loadPublishedSiteForDomain(edgeSiteHost(request.headers, process.env.SITES_EDGE_KEY), undefined, what)
       : await loadPublishedSitePage(slug, undefined, what);
-    if (!page) return notFound();
+    if (!page) {
+      // An address the site doesn't have: the owner's redirect, or their page-not-found page.
+      if (what.kind === "page" || what.kind === "path") {
+        const path = what.kind === "page" ? `/${what.path}` : what.path;
+        const miss = await loadSiteMiss(onDomain ? { domain: edgeSiteHost(request.headers, process.env.SITES_EDGE_KEY) } : { slug }, path);
+        if (miss && "location" in miss) {
+          return new NextResponse(null, { status: 301, headers: { location: miss.location, "cache-control": onDomain ? "private, max-age=300" : "public, max-age=300, s-maxage=300", ...(onDomain ? { vary: "x-everdoer-site-host" } : {}) } });
+        }
+        if (miss && "html" in miss) {
+          return new NextResponse(request.method === "HEAD" ? null : miss.html, {
+            status: 404,
+            // Tells the sites-edge Worker to show this page rather than send the visitor home.
+            headers: { "content-type": HTML, "cache-control": onDomain ? "private, no-cache" : "public, max-age=0, s-maxage=30", "x-robots-tag": "noindex", "x-everdoer-not-found-page": "1" },
+          });
+        }
+      }
+      return notFound();
+    }
     const headers: Record<string, string> = {
       "content-type": what.kind === "sitemap" ? XML : what.kind === "feed" ? RSS : HTML,
       "cache-control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300",

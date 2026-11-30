@@ -36,21 +36,25 @@ export default {
       });
     }
     // The home page, its service, town and owner pages (one path segment), its sitemap, and its
-    // posts (/posts/<post> and /posts/feed.xml). Anything else (an old site's deep links,
-    // /login…) goes to the home page; the app is never served here.
+    // posts (/posts/<post> and /posts/feed.xml). The app itself is never served here.
     const page =
       url.pathname === "/"
         ? ""
         : (url.pathname.match(/^\/([a-z0-9-]{1,64}|sitemap\.xml|posts\/(?:[a-z0-9-]{1,64}|feed\.xml))\/?$/) || [])[1];
-    if (page === undefined) {
+    // Any other address: the app may have a redirect or a page-not-found page for it. Obvious
+    // probes (/wp-login.php, /.env…) and odd paths still go straight home without asking.
+    const other =
+      page === undefined && url.pathname.length <= 500 && /^\/[^?#]+$/.test(url.pathname) && !/(\.php|\.env|\.git|wp-|\/cgi-bin|\.asp|\.jsp)/i.test(url.pathname) ? url.pathname : null;
+    if (page === undefined && other === null) {
       return Response.redirect(`https://${host}/${url.search}`, 301);
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD" } });
     }
 
-    const upstream = new URL(page ? `/s/_domain/${page}` : "/s/_domain", env.ORIGIN);
-    upstream.search = url.search;
+    const upstream = new URL(other !== null ? "/s/_domain/path.lookup" : page ? `/s/_domain/${page}` : "/s/_domain", env.ORIGIN);
+    if (other !== null) upstream.search = `?p=${encodeURIComponent(other)}`;
+    else upstream.search = url.search;
     const headers = new Headers({
       "x-everdoer-site-host": host,
       "x-everdoer-edge-key": env.EDGE_KEY,
@@ -66,11 +70,14 @@ export default {
     // did NOT: it cached the page as already stale, revalidated it on every visit, and swapped the
     // app's "private, no-cache" for the zone's 4-hour browser cache.)
     const res = await fetch(upstream, { method: request.method, headers, redirect: "manual", cache: "no-store" });
-    // A path the site doesn't have (often an old site's page): send it home, as before.
-    if (page && page !== "sitemap.xml" && page !== "posts/feed.xml" && res.status === 404) {
+    // A path the site doesn't have (often an old site's page): send it home, as before, unless the
+    // owner has their own page-not-found page (the app marks it).
+    if ((page || other !== null) && page !== "sitemap.xml" && page !== "posts/feed.xml" && res.status === 404 && !res.headers.get("x-everdoer-not-found-page")) {
       return Response.redirect(`https://${host}/${url.search}`, 301);
     }
+    // The owner's redirects come back as 301s to their own domain: pass them straight on.
     const out = new Response(res.body, res);
+    out.headers.delete("x-everdoer-not-found-page");
     // The app's own caching rule, or "always check" if a response ever arrives without one.
     out.headers.set("cache-control", res.headers.get("cache-control") || "private, no-cache");
     out.headers.delete("set-cookie");

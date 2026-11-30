@@ -28,6 +28,7 @@ import { FloatPanel, FooterPanel, HeaderPanel, PopupPanel } from "@/components/w
 import { HomeSettingsPanel } from "@/components/website/builder/SeoPanels";
 import { TrackingPanel } from "@/components/website/builder/TrackingPanel";
 import { PostEditor, PostsPanel } from "@/components/website/builder/PostsPanel";
+import { RedirectsPanel } from "@/components/website/builder/RedirectsPanel";
 import { StylePanel } from "@/components/website/builder/StylePanel";
 import { useCompanies } from "@/lib/api-hooks";
 import { useOrg } from "@/lib/org-context";
@@ -65,7 +66,7 @@ const MIN_WIDTH = 900;
 const PREVIEW_DEBOUNCE_MS = 350;
 const SETTINGS_HREF = "/settings?section=website";
 
-type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | { kind: "header" } | { kind: "footer" } | { kind: "home" } | { kind: "popup" } | { kind: "float" } | { kind: "tracking" } | { kind: "posts" } | { kind: "post"; id: string } | null;
+type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | { kind: "header" } | { kind: "footer" } | { kind: "home" } | { kind: "popup" } | { kind: "float" } | { kind: "tracking" } | { kind: "posts" } | { kind: "post"; id: string } | { kind: "redirects" } | null;
 
 /** The Tracking row's hint: what's connected. */
 function trackingHint(t: SiteTracking | undefined): string {
@@ -106,6 +107,8 @@ function draftOf(site: NonNullable<SiteView["site"]>): BuilderDraft {
     parts: site.parts ?? null,
     posts: site.posts ?? [],
     blog: site.blog ?? null,
+    redirects: site.redirects ?? [],
+    notFound: site.notFound ?? null,
   };
 }
 
@@ -213,8 +216,9 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   const selected = blocks.find((b) => b.id === selectedId) ?? null;
 
   // While the posts are open, the preview shows the list or the post being written.
-  const previewPostsKey = panel?.kind === "post" ? panel.id : panel?.kind === "posts" && draft?.posts.length ? "@list" : null;
-  const previewPosts = useMemo(() => (previewPostsKey === "@list" ? { list: true } : previewPostsKey ? { post: previewPostsKey } : {}), [previewPostsKey]);
+  // …and while Redirects is open with the owner's page-not-found page on, that page.
+  const previewPostsKey = panel?.kind === "post" ? panel.id : panel?.kind === "posts" && draft?.posts.length ? "@list" : panel?.kind === "redirects" && draft?.notFound ? "@notfound" : null;
+  const previewPosts = useMemo(() => (previewPostsKey === "@list" ? { list: true } : previewPostsKey === "@notfound" ? { notFound: true } : previewPostsKey ? { post: previewPostsKey } : {}), [previewPostsKey]);
 
   // Redraw the preview shortly after each change; a slow, older response never wins.
   const requestNo = useRef(0);
@@ -477,6 +481,8 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         parts: draft.parts,
         posts: draft.posts,
         blog: draft.blog,
+        redirects: draft.redirects,
+        notFound: draft.notFound,
       });
       // The server cleans what it stores: show exactly that, as a fresh undo point.
       const fresh = view.site ? draftOf(view.site) : draft;
@@ -621,6 +627,17 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         onClose={() => setPanel(null)}
         onPreview={() => setPlay((p) => ({ id: POPUP_PREVIEW_ID, tick: p.tick + 1 }))}
         onChange={(popup, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), popup } }), typing ? "popup" : null)}
+      />
+    );
+  } else if (panel?.kind === "redirects") {
+    inspector = (
+      <RedirectsPanel
+        redirects={draft.redirects}
+        notFound={draft.notFound}
+        targets={site.linkTargets ?? [{ path: "", label: "Home page" }]}
+        onClose={() => setPanel(null)}
+        onRedirects={(redirects, typing) => changeDraft((d) => ({ ...d, redirects }), typing ? "redirects" : null)}
+        onNotFound={(notFound, typing) => changeDraft((d) => ({ ...d, notFound }), typing ? "notFound" : null)}
       />
     );
   } else if (panel?.kind === "posts") {
@@ -809,7 +826,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
   const fixedRow = (text: string) => <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">{text}</p>;
   /** The header and footer (every page): rows like a block's, which open their panels. */
-  const partRow = (kind: "header" | "footer" | "popup" | "float" | "tracking" | "posts", label: string, hint: string) => (
+  const partRow = (kind: "header" | "footer" | "popup" | "float" | "tracking" | "posts" | "redirects", label: string, hint: string) => (
     <button
       type="button"
       onClick={() => setPanel({ kind })}
@@ -921,6 +938,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {partRow("popup", "Pop-up", draft.parts?.popup ? (draft.parts.popup.off ? "Off" : "On") : "Add one")}
               {partRow("float", "Floating button", draft.parts?.float ? (draft.parts.float.off ? "Off" : FLOAT_KIND_LABELS[draft.parts.float.kind]) : "Add one")}
               {partRow("tracking", "Tracking", trackingHint(draft.parts?.tracking))}
+              {partRow("redirects", "Redirects", draft.redirects.length ? `${draft.redirects.length} old address${draft.redirects.length === 1 ? "" : "es"}` : draft.notFound ? "Not-found page" : "From an old site")}
               {partRow("posts", "Posts", draft.posts.length ? `${draft.posts.filter((p) => !p.draft).length} live${draft.posts.some((p) => p.draft) ? `, ${draft.posts.filter((p) => p.draft).length} draft` : ""}` : "Write one")}
             </div>
           ) : (
@@ -938,7 +956,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         <Sheet open={Boolean(inspector)} onOpenChange={(open) => !open && setPanel(null)}>
           {/* Inputs at 16px so phones don't zoom in on focus; the panel brings its own close button. */}
           <SheetContent hideClose side="bottom" className="flex h-[92dvh] flex-col rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] [&_input]:text-base [&_select]:text-base [&_textarea]:text-base">
-            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : panel?.kind === "header" ? "Header" : panel?.kind === "footer" ? "Footer" : panel?.kind === "home" ? "Search and sharing" : panel?.kind === "popup" ? "Pop-up" : panel?.kind === "float" ? "Floating button" : panel?.kind === "tracking" ? "Tracking" : panel?.kind === "posts" ? "Posts" : panel?.kind === "post" ? "Post" : "Edit block"}</SheetTitle>
+            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : panel?.kind === "header" ? "Header" : panel?.kind === "footer" ? "Footer" : panel?.kind === "home" ? "Search and sharing" : panel?.kind === "popup" ? "Pop-up" : panel?.kind === "float" ? "Floating button" : panel?.kind === "tracking" ? "Tracking" : panel?.kind === "posts" ? "Posts" : panel?.kind === "post" ? "Post" : panel?.kind === "redirects" ? "Redirects" : "Edit block"}</SheetTitle>
             <div className="min-h-0 flex-1">{inspector}</div>
           </SheetContent>
         </Sheet>
@@ -1058,6 +1076,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {partRow("popup", "Pop-up", draft.parts?.popup ? (draft.parts.popup.off ? "Off" : "On") : "Add one")}
               {partRow("float", "Floating button", draft.parts?.float ? (draft.parts.float.off ? "Off" : FLOAT_KIND_LABELS[draft.parts.float.kind]) : "Add one")}
               {partRow("tracking", "Tracking", trackingHint(draft.parts?.tracking))}
+              {partRow("redirects", "Redirects", draft.redirects.length ? `${draft.redirects.length} old address${draft.redirects.length === 1 ? "" : "es"}` : draft.notFound ? "Not-found page" : "From an old site")}
               {partRow("posts", "Posts", draft.posts.length ? `${draft.posts.filter((p) => !p.draft).length} live${draft.posts.some((p) => p.draft) ? `, ${draft.posts.filter((p) => p.draft).length} draft` : ""}` : "Write one")}
             </div>
           </div>

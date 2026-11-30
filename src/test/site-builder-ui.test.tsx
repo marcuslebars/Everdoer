@@ -145,7 +145,7 @@ describe("the screen", () => {
     renderPage();
     expect(screen.getByText("Services and prices")).toBeInTheDocument();
     expect(screen.getByText(/Quote form \(always last\)/)).toBeInTheDocument();
-    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null, edits: {}, theme: "auto", color: null, design: null, parts: null, posts: [], blog: null }, null, {}));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null, edits: {}, theme: "auto", color: null, design: null, parts: null, posts: [], blog: null, redirects: [], notFound: null }, null, {}));
     const frame = await screen.findByTitle("Page preview");
     expect(frame).toHaveAttribute("sandbox", "allow-scripts");
   });
@@ -704,5 +704,29 @@ describe("posts", () => {
     const [saved] = save.mock.calls[0][0].posts;
     expect(saved).toMatchObject({ title: "Getting your lawn ready for spring", slug: "getting-your-lawn-ready-for-spring", excerpt: "What to do first.", body: "## Rake\n\nRake **early**." });
     expect(saved.draft).toBeUndefined();
+  });
+});
+
+describe("redirects", () => {
+  it("adds pasted redirects, turns on the not-found page (the preview shows it), and saves both", async () => {
+    siteView = view(sections, { linkTargets: [{ path: "", label: "Home page" }, { path: "snow-plowing", label: "Snow plowing" }] } as never);
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /^Redirects/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Paste a list" }));
+    fireEvent.change(screen.getByLabelText(/One per line/), { target: { value: "https://old.ca/About-Us.html /\n/services/plow /snow-plowing\nnonsense" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add them" }));
+    expect(screen.getByLabelText("Redirect 1: old address")).toHaveValue("/about-us.html");
+    expect(screen.getByLabelText("Redirect 2: goes to")).toHaveValue("snow-plowing");
+    expect(screen.getByText(/didn't work and are left above: 1/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("switch", { name: "Show our own page-not-found page" }));
+    await waitFor(() => expect(preview.mock.calls.at(-1)?.[4]).toEqual({ notFound: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const body = save.mock.calls[0][0];
+    expect(body.redirects.map((r: { from: string; to: string }) => [r.from, r.to])).toEqual([
+      ["/about-us.html", ""],
+      ["/services/plow", "snow-plowing"],
+    ]);
+    expect(body.notFound).toEqual({ heading: "We can't find that page", text: "It may have moved or never existed. Here's where to go instead." });
   });
 });
