@@ -235,6 +235,7 @@ describe("pages and menu", () => {
   it("add a page, rename it, give it blocks, add it to the menu, and save everything", async () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Add page/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Blank page/ }));
     // The new page opens with its settings.
     const title = screen.getByDisplayValue("New page");
     fireEvent.change(title, { target: { value: "About us" } });
@@ -318,6 +319,7 @@ describe("the phone layout", () => {
     expect(screen.getByText("Book now")).toBeInTheDocument();
 
     fireEvent.change(screen.getByRole("combobox", { name: "Page" }), { target: { value: "__add" } });
+    fireEvent.click(await screen.findByRole("button", { name: /Blank page/ }));
     const settings = await screen.findByRole("dialog", { name: "Page settings" });
     expect(within(settings).getByDisplayValue("New page")).toBeInTheDocument();
   });
@@ -573,5 +575,39 @@ describe("AI writing help", () => {
     fireEvent.click(screen.getByRole("button", { name: /Write it/ }));
     await waitFor(() => expect(aiBlock).toHaveBeenCalledWith("org-1", "co-1", { type: "features", prompt: "why us" }));
     expect(await screen.findByDisplayValue("Why choose us")).toBeInTheDocument();
+  });
+});
+
+describe("templates", () => {
+  it("adds a ready-made page filled in from the site, and a ready-made block", async () => {
+    siteView = view(sections, { about: "Family run since 2009.", services: [{ key: "plow", label: "Plowing", blurb: "Driveways cleared.", generated: "", edited: false }, { key: "salt", label: "Salting", blurb: "Walkways salted.", generated: "", edited: false }] as never });
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Add page/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a page" });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Contact/ }));
+    expect(screen.getByDisplayValue("Contact")).toBeInTheDocument();
+    // On the new page, a ready-made block.
+    fireEvent.click(screen.getByRole("button", { name: /Add block/ }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Ready-made" }));
+    expect(screen.getByRole("button", { name: /How it works/ })).not.toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Scrolling services/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const page = save.mock.calls[0][0].customPages[0];
+    expect(page).toMatchObject({ title: "Contact", path: "contact", showQuote: false });
+    expect(page.blocks.map((b: SiteBlock) => b.type)).toEqual(["contact", "form", "marquee"]);
+    const form = page.blocks[1] as { fields: Array<{ type: string; options?: string[] }> };
+    expect(form.fields.find((f) => f.type === "select")?.options).toEqual(["Plowing", "Salting"]);
+    expect(page.blocks[2].items).toEqual([{ text: "Plowing" }, { text: "Salting" }]);
+  });
+
+  it("a ready-made style sets the look, colour and design in one click", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Style/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Style: Upscale" }));
+    expect(screen.getByRole("button", { name: "Style: Upscale" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0]).toMatchObject({ theme: "classic", color: "#1f3a2e", design: { fonts: "fraunces", buttons: "square" } });
   });
 });

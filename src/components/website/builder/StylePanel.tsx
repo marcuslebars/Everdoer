@@ -4,6 +4,7 @@ import { X } from "lucide-react";
 import { BLOCK_ANIMATION_LABELS, BLOCK_ANIMATIONS } from "@/lib/site-blocks";
 import { FONT_PAIRS, fontsHref, SITE_DESIGN_LIMITS, type ButtonHover, type ButtonShape, type ButtonStyle, type HighlightStyle, type SiteDesign } from "@/lib/site-design";
 import { SITE_COLOR_SWATCHES, SITE_THEME_OPTIONS, type SiteThemeChoice, type SiteThemeId } from "@/lib/site-style";
+import { STYLE_PRESETS } from "@/lib/site-templates";
 import { cn } from "@/lib/utils";
 
 const labelCls = "block text-xs font-medium text-foreground mb-1.5";
@@ -99,6 +100,36 @@ export function StylePanel({
         </button>
       </div>
       <div className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
+        <div>
+          <span className={labelCls}>Ready-made styles</span>
+          <div className="grid grid-cols-2 gap-1.5">
+            {STYLE_PRESETS.map((p) => {
+              const pair = FONT_PAIRS.find((f) => f.id === p.design.fonts);
+              const active = theme === p.theme && color === p.color && d.fonts === p.design.fonts && d.accent === p.design.accent;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`Style: ${p.label}`}
+                  className={cn("rounded-md border px-2.5 py-2 text-left", active ? "border-primary ring-1 ring-primary" : "border-border hover:border-foreground/30")}
+                  onClick={() => onChange({ theme: p.theme, color: p.color, design: { ...p.design } })}
+                >
+                  <span className="mb-1 flex gap-1" aria-hidden="true">
+                    <span className="h-3 w-6 rounded-sm" style={{ background: p.color }} />
+                    <span className="h-3 w-3 rounded-sm" style={{ background: p.design.accent }} />
+                  </span>
+                  <span className="block truncate text-sm leading-tight" style={{ fontFamily: pair?.heading, fontWeight: 600, textTransform: p.design.headingCase === "upper" ? "uppercase" : undefined }}>
+                    {p.label}
+                  </span>
+                  <span className="block truncate text-[11px] text-muted-foreground">{p.note}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1 text-[11px] leading-tight text-muted-foreground">Sets the look, colours, fonts, buttons and motion together. Undo puts yours back.</p>
+        </div>
+
         <div>
           <span className={labelCls}>Look</span>
           <div className="grid grid-cols-2 gap-1.5">

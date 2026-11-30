@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { BLOCK_TYPE_LABELS, CUSTOM_BLOCK_TYPES, type CustomBlockType } from "@/lib/site-blocks";
+import { SECTION_PRESETS, type SectionPreset, type TemplateContext } from "@/lib/site-templates";
+import { cn } from "@/lib/utils";
 
 import { BLOCK_ICONS } from "./block-icons";
 
@@ -56,15 +58,67 @@ function TypeGrid({ onPick, onWrite }: { onPick: (type: CustomBlockType) => void
   );
 }
 
+function PresetGrid({ ctx, onPick }: { ctx: TemplateContext; onPick: (preset: SectionPreset) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-1.5">
+      {SECTION_PRESETS.map((preset) => {
+        const Icon = BLOCK_ICONS[preset.type];
+        const missing = preset.missing(ctx);
+        return (
+          <button
+            key={preset.id}
+            type="button"
+            disabled={Boolean(missing)}
+            title={missing ?? undefined}
+            className="flex flex-col items-start gap-1 rounded-md border border-border p-2.5 text-left hover:border-primary hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border disabled:hover:bg-transparent"
+            onClick={() => onPick(preset)}
+          >
+            <Icon className="h-4 w-4 text-primary" />
+            <span className="text-sm font-medium text-foreground">{preset.label}</span>
+            <span className="text-[11px] leading-tight text-muted-foreground">{missing ?? preset.description}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Blocks (empty, by type) or Ready-made (styled and filled from the site); Ready-made only when the builder gives a context. */
+function Picker({ onPick, onWrite, ready }: { onPick: (type: CustomBlockType) => void; onWrite?: () => void; ready?: { ctx: TemplateContext; onPick: (preset: SectionPreset) => void } }) {
+  const [tab, setTab] = useState<"blocks" | "ready">("blocks");
+  if (!ready) return <TypeGrid onPick={onPick} onWrite={onWrite} />;
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-1 rounded-md bg-secondary p-1" role="tablist" aria-label="Kind of block">
+        {(
+          [
+            ["blocks", "Blocks"],
+            ["ready", "Ready-made"],
+          ] as const
+        ).map(([id, text]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} className={cn("rounded px-2 py-1 text-xs font-medium", tab === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")} onClick={() => setTab(id)}>
+            {text}
+          </button>
+        ))}
+      </div>
+      {tab === "blocks" ? <TypeGrid onPick={onPick} onWrite={onWrite} /> : <PresetGrid ctx={ready.ctx} onPick={ready.onPick} />}
+      {tab === "ready" ? <p className="px-1 text-[11px] leading-tight text-muted-foreground">Styled and filled in from your site. Change anything after.</p> : null}
+    </div>
+  );
+}
+
 /** "Add block": a popover beside the list, or (phone layout, `sheet`) a sheet from the bottom. */
 export function AddBlockMenu({
   onAdd,
   onWrite,
+  ready,
   disabled,
   label = "Add block",
   sheet = false,
 }: {
   onAdd: (type: CustomBlockType) => void;
+  /** Ready-made blocks: what they're filled from, and adding one. */
+  ready?: { ctx: TemplateContext; onPick: (preset: SectionPreset) => void };
   /** Open the "write a block with AI" dialog (absent = no AI entry). */
   onWrite?: () => void;
   disabled?: boolean;
@@ -76,6 +130,15 @@ export function AddBlockMenu({
     onAdd(type);
     setOpen(false);
   };
+  const readyPick = ready
+    ? {
+        ctx: ready.ctx,
+        onPick: (preset: SectionPreset) => {
+          ready.onPick(preset);
+          setOpen(false);
+        },
+      }
+    : undefined;
   const write = onWrite
     ? () => {
         setOpen(false);
@@ -93,7 +156,7 @@ export function AddBlockMenu({
         <SheetTrigger asChild>{trigger}</SheetTrigger>
         <SheetContent side="bottom" className="max-h-[85dvh] overflow-y-auto rounded-t-2xl px-3 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-5">
           <SheetTitle className="mb-3 text-base">Add a block</SheetTitle>
-          <TypeGrid onPick={pick} onWrite={write} />
+          <Picker onPick={pick} onWrite={write} ready={readyPick} />
         </SheetContent>
       </Sheet>
     );
@@ -101,8 +164,8 @@ export function AddBlockMenu({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-      <PopoverContent align="start" side="right" className="w-[340px] p-2">
-        <TypeGrid onPick={pick} onWrite={write} />
+      <PopoverContent align="start" side="right" className="max-h-[80vh] w-[340px] overflow-y-auto p-2">
+        <Picker onPick={pick} onWrite={write} ready={readyPick} />
       </PopoverContent>
     </Popover>
   );

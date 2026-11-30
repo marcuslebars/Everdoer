@@ -15,6 +15,7 @@ import {
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { toast } from "@/components/ui/sonner";
 import { AddBlockMenu } from "@/components/website/builder/AddBlockMenu";
+import { AddPageDialog } from "@/components/website/builder/AddPageDialog";
 import { BlockInspector } from "@/components/website/builder/BlockInspector";
 import { BlockList } from "@/components/website/builder/BlockList";
 import { BuilderPreview, type PreviewDevice } from "@/components/website/builder/BuilderPreview";
@@ -39,6 +40,7 @@ import {
   incompleteBlocks,
   insertBlock,
   mergeLayout,
+  newBlockId,
   moveBlock,
   pushHistory,
   redo,
@@ -52,6 +54,7 @@ import {
   pasteBlock,
 } from "@/lib/site-builder";
 import { PART_IDS } from "@/lib/site-parts";
+import { blockFromDraft, pageFromTemplate, type PageTemplate, type SectionPreset, type TemplateContext } from "@/lib/site-templates";
 import { cn } from "@/lib/utils";
 
 /** Narrower than this, the builder uses its phone layout (one column, panels as sheets). */
@@ -131,6 +134,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [aiBlockOpen, setAiBlockOpen] = useState(false);
+  const [addPageOpen, setAddPageOpen] = useState(false);
   /** Unsaved changes this browser kept from last time (offered once, on load). */
   const [backupOffer, setBackupOffer] = useState<{ at: number; draft: BuilderDraft } | null>(null);
   const [hasClip, setHasClip] = useState(() => {
@@ -408,9 +412,31 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
     setPanel({ kind: "block", id: block.id });
   };
 
-  const addPage = () => {
-    if (!draft) return;
-    const created = createPage("New page", draft.customPages);
+  // What the ready-made pages and blocks are filled in from.
+  const templateCtx = useMemo<TemplateContext>(
+    () => ({
+      name: data?.companyName ?? "",
+      about: site?.about ?? "",
+      services: (site?.services ?? []).map((sv) => ({ label: sv.label, blurb: sv.blurb })),
+      faqs: site?.faqs ?? [],
+      steps: site?.steps ?? [],
+      photos: data?.photos ?? [],
+    }),
+    [data?.companyName, data?.photos, site?.about, site?.services, site?.faqs, site?.steps],
+  );
+
+  const addPreset = (preset: SectionPreset) => {
+    const block = blockFromDraft(preset.build(templateCtx), newBlockId(blocks.map((b) => b.id)));
+    changeBlocks(insertBlock(blocks, block, selectedId));
+    setPanel({ kind: "block", id: block.id });
+  };
+
+  const addPage = () => setAddPageOpen(true);
+
+  const addPageFrom = (template: PageTemplate) => {
+    if (!draft || draft.customPages.length >= SITE_BLOCK_LIMITS.pages) return;
+    const { id } = createPage(template.title, draft.customPages);
+    const created = pageFromTemplate(template, templateCtx, draft.customPages, id, (taken) => newBlockId(taken));
     changeDraft((d) => ({ ...d, customPages: [...d.customPages, created] }));
     setPageId(created.id);
     setPanel({ kind: "page" });
@@ -651,6 +677,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
   const dialogs = (
     <>
+      <AddPageDialog open={addPageOpen} onOpenChange={setAddPageOpen} ctx={templateCtx} onPick={addPageFrom} />
       <AiBlockDialog open={aiBlockOpen} onOpenChange={setAiBlockOpen} write={(type, prompt) => aiWriteBlock(orgId, companyId, { type, prompt })} onWritten={addWritten} />
       <VersionsDialog open={versionsOpen} onOpenChange={setVersionsOpen} orgId={orgId} companyId={companyId} savedAts={site.versions ?? []} onLoad={loadVersion} />
       <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
@@ -826,7 +853,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
         {phoneView === "blocks" ? (
           <div className="flex-none border-t border-border bg-background px-3 pt-3 pb-[calc(env(safe-area-inset-bottom)+12px)]">
-            <AddBlockMenu sheet onAdd={add} onWrite={() => setAiBlockOpen(true)} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
+            <AddBlockMenu sheet onAdd={add} onWrite={() => setAiBlockOpen(true)} ready={{ ctx: templateCtx, onPick: addPreset }} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
             {pasteButton}
           </div>
         ) : null}
@@ -954,7 +981,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
             </div>
           </div>
           <div className="border-t border-border p-3">
-            <AddBlockMenu onAdd={add} onWrite={() => setAiBlockOpen(true)} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
+            <AddBlockMenu onAdd={add} onWrite={() => setAiBlockOpen(true)} ready={{ ctx: templateCtx, onPick: addPreset }} disabled={blocks.filter((b) => b.type !== "section").length >= SITE_BLOCK_LIMITS.blocks} label={selected ? "Add block below" : "Add block"} />
             {pasteButton}
           </div>
         </aside>
