@@ -362,7 +362,7 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
   const animate = layout?.animate ?? siteAnimate;
   if (!layout) {
     // No layout of its own: only the site's animation, if any.
-    return animate && animate !== "none" && ANIMATIONS.has(animate) ? html.replace(/^<section([^>]*?) class="([^"]*)"/, `<section$1 class="$2 fx-${animate}"`) : html;
+    return animate && animate !== "none" && ANIMATIONS.has(animate) ? html.replace(/^<(section|header)\b([^>]*?) class="([^"]*)"/, `<$1$2 class="$3 fx-${animate}"`) : html;
   }
   const cls: string[] = ["lay"];
   if (animate && animate !== "none" && ANIMATIONS.has(animate)) cls.push(`fx-${animate}`);
@@ -401,7 +401,7 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
   if (divider.length) {
     cls.push("has-div");
     // No background of its own: it gets one (stitchDividers picks tint or page colour) so the shape shows.
-    if (!color && !photo && !art && !/^\s*<section[^>]*\btone-(tinted|brand)\b/.test(html)) cls.push("div-auto");
+    if (!color && !photo && !art && /^\s*<section\b/.test(html) && !/^\s*<section[^>]*\btone-(tinted|brand)\b/.test(html)) cls.push("div-auto");
     style.push(...divider);
   }
   const dim = Math.min(85, Math.max(0, Math.round(layout.bgDim ?? 40))) / 100;
@@ -413,9 +413,10 @@ export function applyLayout(html: string, layout: BlockLayout | undefined, siteA
       : photo
         ? `<div class="blk-bg" aria-hidden="true" style="background-image:url('${photo}')"><span style="opacity:${dim}"></span></div>`
         : "";
-  return html.replace(/^<section([^>]*?) class="([^"]*)"([^>]*)>/, (_m, before: string, classes: string, after: string) => {
+  // Blocks are <section>s; the hero (site parts) is a <header>.
+  return html.replace(/^<(section|header)\b([^>]*?) class="([^"]*)"([^>]*)>/, (_m, tagName: string, before: string, classes: string, after: string) => {
     const styleAttr = style.length ? ` style="${style.join(";")}"` : "";
-    return `<section${before} class="${classes} ${cls.join(" ")}"${after.replace(/ style="[^"]*"/, "")}${styleAttr}>${bg}`;
+    return `<${tagName}${before} class="${classes} ${cls.join(" ")}"${after.replace(/ style="[^"]*"/, "")}${styleAttr}>${bg}`;
   });
 }
 
@@ -739,4 +740,21 @@ ${Array.from({ length: 11 }, (_, i) => `.fx-stagger :is(${STAGGER_LISTS})>:nth-c
 .tilt-card{transition:transform .25s ease-out;transform-style:preserve-3d;will-change:transform;position:relative}
 .tilt-card::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle at var(--gx,50%) var(--gy,50%),rgba(255,255,255,.22),transparent 55%);opacity:0;transition:opacity .25s}
 .tilt-card:hover::after{opacity:1}
+.hx{position:relative}
+.hx>.wrap{position:relative;z-index:1}
+.hx-solo .hero-grid,.hx-behind .hero-grid{grid-template-columns:minmax(0,1fr)}
+.hx-solo .hero-text,.hx-behind .hero-text{max-width:760px}
+.hx.al-center .hero-text{margin-inline:auto;text-align:center}
+.hx.al-center .ctas{justify-content:center}
+.hx.al-center .rating{justify-content:center}
+.hx-behind{background:var(--p-deep)}
+.hx.has-minh,.hx-screen{display:flex;flex-direction:column;justify-content:center}
+.hx-screen{min-height:100vh;min-height:100svh}
+.hx.has-minh>.wrap,.hx-screen>.wrap{width:100%}
+header.hx.hx:is(.ink-light,.ink-dark,.ink-brand) :is(h1,.sub,.kicker){color:inherit}
+header.hx.hx.ink-light .rating{background:rgba(255,255,255,.14);border-color:rgba(255,255,255,.35);color:#fff}
+header.hx.hx.has-div{overflow:visible}
+.blk--marquee.has-div{overflow:clip;overflow-clip-margin:border-box}
+.hx.ink-light .btn-ghost{color:#fff;border-color:rgba(255,255,255,.75);background:rgba(255,255,255,.06)}
+.hx.ink-dark .btn-ghost{color:inherit;border-color:currentColor;background:transparent}
 `;

@@ -1,4 +1,5 @@
 import { designCss, fontPair, fontsHref } from "@/lib/site-design";
+import { PART_IDS } from "@/lib/site-parts";
 import { resolveSiteTheme, type SiteThemeId } from "@/lib/site-style";
 import { smsConsentText } from "@/server/services/lead-intake/public-form-envelope";
 
@@ -770,49 +771,86 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
     tel ? `<a class="top-phone" href="${esc(tel)}">${ICON.phone}<span class="phone-num">${esc(f.phoneDisplay)}</span></a>` : "",
   ].join("");
 
+  // The owner's hero settings (src/lib/site-parts.ts); without them the look's own hero, as before.
+  const hp = content.settings.parts?.hero;
+  const extraBtn = hp?.button ? blockHref(hp.button.href, hasForm) : null;
   const ctas = [
-    tel ? `<a class="btn btn-accent btn-big" href="${esc(tel)}">${ICON.phone}<span>Call <span class="phone-num">${esc(f.phoneDisplay)}</span></span></a>` : "",
-    hasForm ? `<a class="btn ${tel ? "btn-ghost" : "btn-accent"} btn-big" href="#quote">Get a quote</a>` : "",
-    booking ? `<a class="btn btn-ghost btn-big" href="${booking}">${ICON.calendar}<span>Book online</span></a>` : "",
+    tel && !hp?.hideCall ? `<a class="btn btn-accent btn-big" href="${esc(tel)}">${ICON.phone}<span>Call <span class="phone-num">${esc(f.phoneDisplay)}</span></span></a>` : "",
+    hasForm && !hp?.hideQuote ? `<a class="btn ${tel && !hp?.hideCall ? "btn-ghost" : "btn-accent"} btn-big" href="#quote">Get a quote</a>` : "",
+    booking && !hp?.hideBooking ? `<a class="btn btn-ghost btn-big" href="${booking}">${ICON.calendar}<span>Book online</span></a>` : "",
+    hp?.button && extraBtn ? `<a class="btn btn-ghost btn-big" href="${extraBtn}"${/^https?:/.test(hp.button.href) ? ' rel="noopener"' : ""}>${esc(hp.button.label)}</a>` : "",
   ].join("");
 
   const doorItems = [
     f.serviceArea ? `<li>${ICON.pin}<span>${esc(f.serviceArea)}</span></li>` : "",
     f.hoursLines.length ? `<li>${ICON.clock}<span>${f.hoursLines.map(esc).join("<br>")}</span></li>` : "",
   ].join("");
-  const heroAside = photo
-    ? `<div class="hero-photo"><img src="${photo}" alt="" loading="eager" decoding="async"></div>`
-    : tel || doorItems
+  const door =
+    tel || doorItems
       ? `<aside class="door" aria-label="Contact">
       ${tel ? `<h2>Call or text</h2><a class="big-phone" href="${esc(tel)}">${esc(f.phoneDisplay)}</a>` : `<h2>${esc(f.name)}</h2>`}
       ${doorItems ? `<ul>${doorItems}</ul>` : ""}
     </aside>`
       : "";
+  const photoAlt = hp?.photo?.url && hp.photo.url === top?.url ? esc(hp.photo.alt) : "";
+  const heroAside = photo ? `<div class="hero-photo"><img src="${photo}" alt="${photoAlt}" loading="eager" decoding="async"></div>` : door;
 
+  const kicker = hp?.kicker
+    ? `<p class="kicker"${editAttr(opts, "hero.kicker")}>${rich(hp.kicker)}</p>`
+    : look === "classic" && f.serviceArea
+      ? `<p class="kicker">${esc(f.serviceArea)}</p>`
+      : "";
   const heroText = `<div class="hero-text">
-      ${look === "classic" && f.serviceArea ? `<p class="kicker">${esc(f.serviceArea)}</p>` : ""}
+      ${kicker}
       <h1${look === "bold" && copy.headline.length <= BOLD_CAPS_MAX ? ' class="caps"' : ""}${editAttr(opts, "headline")}>${rich(copy.headline)}</h1>
       <p class="sub"${editAttr(opts, "subhead")}>${esc(copy.subhead)}</p>
       ${ctas ? `<div class="ctas">${ctas}</div>` : ""}
-      ${ratingBadge(f, "rating")}
+      ${hp?.hideRating ? "" : ratingBadge(f, "rating")}
     </div>`;
+  // In the builder the hero is selectable like a block.
+  const heroData = opts.editor ? ` data-block="${PART_IDS.hero}"` : "";
   // Bold: the colour band (light with a rail for trades that read better plain). Clean: a light
   // hero with a rounded photo or contact card. Classic: the first photo full-bleed behind the text.
-  const hero =
-    look === "classic"
-      ? `<header class="hero classic${photo ? " has-photo" : ""}">
+  let hero: string;
+  if (!hp) {
+    hero =
+      look === "classic"
+        ? `<header${heroData} class="hero classic${photo ? " has-photo" : ""}">
   ${photo ? `<img class="hero-bg" src="${photo}" alt="" loading="eager" decoding="async">` : ""}
   <div class="wrap hero-grid">
     ${heroText}
     ${photo ? "" : heroAside}
   </div>
 </header>`
-      : `<header class="hero ${look === "clean" ? "clean" : theme.variant}">
+        : `<header${heroData} class="hero ${look === "clean" ? "clean" : theme.variant}">
   <div class="wrap hero-grid">
     ${heroText}
     ${heroAside}
   </div>
 </header>`;
+  } else {
+    // The owner's hero: photo beside, behind (as the background, like a block's) or none, with the
+    // block layout on top: size, alignment, colours, art, effects, bottom divider.
+    const place = hp.photoPlace ?? (look === "classic" ? "behind" : "beside");
+    const variant = look === "classic" ? "classic" : look === "clean" ? "clean" : theme.variant;
+    const behind = place === "behind" && Boolean(top) && !hp.layout?.art;
+    const aside = place === "beside" ? heroAside : place === "none" || !top ? door : "";
+    const layout = {
+      ...hp.layout,
+      ...(behind && top ? { bgImage: top.url, bgDim: hp.layout?.bgDim ?? 45 } : {}),
+      ...(behind ? {} : { photoFx: undefined }),
+    };
+    hero = applyLayout(
+      `<header${heroData} class="hero ${variant} hx hx-${behind ? "behind" : place === "beside" && top ? "beside" : "none"}${aside ? "" : " hx-solo"}${hp.fullScreen ? " hx-screen" : ""}">
+  <div class="wrap hero-grid">
+    ${heroText}
+    ${aside}
+  </div>
+</header>`,
+      layout,
+      content.settings.design?.animate ?? null,
+    );
+  }
 
   const services = f.services.length
     ? `<section class="section flow" id="services" aria-labelledby="services-title">

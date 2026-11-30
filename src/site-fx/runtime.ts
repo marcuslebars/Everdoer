@@ -64,7 +64,8 @@ interface Section extends HTMLElement {
 }
 
 export function mountEffect(layer: HTMLElement, factory: FxFactory): void {
-  const section = layer.closest("section") as Section | null;
+  // A block (<section>) or the hero (<header>).
+  const section = layer.closest("section,header") as Section | null;
   if (!section || layer.dataset.fxMounted) return;
   layer.dataset.fxMounted = "1";
   const canvas = document.createElement("canvas");

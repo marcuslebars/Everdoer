@@ -126,7 +126,7 @@ export function cleanBlockHref(value: unknown): string | null {
   }
 }
 
-function cleanLink(raw: unknown): BlockLink | null {
+export function cleanLink(raw: unknown): BlockLink | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const label = cleanLine(r.label, SITE_BLOCK_LIMITS.label);
@@ -134,7 +134,7 @@ function cleanLink(raw: unknown): BlockLink | null {
   return label && href ? { label, href } : null;
 }
 
-function cleanImage(raw: unknown): BlockImage | null {
+export function cleanImage(raw: unknown): BlockImage | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const url = cleanHttpsUrl(r.url);

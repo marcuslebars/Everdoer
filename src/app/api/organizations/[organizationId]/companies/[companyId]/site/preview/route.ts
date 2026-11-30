@@ -7,6 +7,7 @@ import { SITE_THEME_CHOICES, type SiteThemeChoice } from "@/lib/site-style";
 import type { Tables } from "@/server/db/database.types";
 import { siteRoute } from "@/server/api/site-route";
 import { parseCustomPages, parseSiteBlocks, parseSiteMenu } from "@/server/services/dfy/site-blocks";
+import { parseSiteParts } from "@/server/services/dfy/site-parts";
 import { parseSiteContent, parseSiteEdits, type SiteContent } from "@/server/services/dfy/site-content";
 import { findSitePage, sitePages } from "@/server/services/dfy/site-pages";
 import { siteRuntime } from "@/server/services/dfy/site-public";
@@ -65,6 +66,7 @@ const draftSchema = z
     edits: z.record(z.string(), z.unknown()).optional(),
     /** The draft's site style: fonts etc., the look and the main colour. */
     design: z.record(z.string(), z.unknown()).nullable().optional(),
+    parts: z.record(z.string(), z.unknown()).nullable().optional(),
     theme: z.enum(SITE_THEME_CHOICES as [SiteThemeChoice, ...SiteThemeChoice[]]).optional(),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
     /** One of the owner's pages (by id) instead of the home page. */
@@ -109,6 +111,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
           ...(body.theme !== undefined ? { theme: body.theme } : {}),
           ...(body.color !== undefined ? { color: body.color ? body.color.toLowerCase() : null } : {}),
           ...(body.design !== undefined ? { design: parseSiteDesign(body.design ?? undefined) } : {}),
+          ...(body.parts !== undefined ? { parts: parseSiteParts(body.parts ?? undefined) } : {}),
         },
       };
       const base = `/api/organizations/${encodeURIComponent(organizationId)}/companies/${encodeURIComponent(companyId)}/site/preview`;

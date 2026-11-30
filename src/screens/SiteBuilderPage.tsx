@@ -18,6 +18,7 @@ import { AddBlockMenu } from "@/components/website/builder/AddBlockMenu";
 import { BlockInspector } from "@/components/website/builder/BlockInspector";
 import { BlockList } from "@/components/website/builder/BlockList";
 import { BuilderPreview, type PreviewDevice } from "@/components/website/builder/BuilderPreview";
+import { HeroPanel } from "@/components/website/builder/HeroPanel";
 import { MenuPanel, PageSettingsPanel } from "@/components/website/builder/PagePanels";
 import { StylePanel } from "@/components/website/builder/StylePanel";
 import { useCompanies } from "@/lib/api-hooks";
@@ -43,6 +44,7 @@ import {
   updateBlock,
   type History,
 } from "@/lib/site-builder";
+import { PART_IDS } from "@/lib/site-parts";
 import { cn } from "@/lib/utils";
 
 /** Narrower than this, the builder uses its phone layout (one column, panels as sheets). */
@@ -50,7 +52,7 @@ const MIN_WIDTH = 900;
 const PREVIEW_DEBOUNCE_MS = 350;
 const SETTINGS_HREF = "/settings?section=website";
 
-type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | null;
+type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | null;
 
 function useWide(): boolean {
   const [wide, setWide] = useState(() => typeof window === "undefined" || window.innerWidth >= MIN_WIDTH);
@@ -77,6 +79,7 @@ function draftOf(site: NonNullable<SiteView["site"]>): BuilderDraft {
     theme: site.theme ?? "auto",
     color: site.color ?? null,
     design: site.design ?? null,
+    parts: site.parts ?? null,
   };
 }
 
@@ -223,14 +226,18 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   /** A block's handles were dragged on the page: height (0 = fit the content) or width. */
   const onLayout = useCallback(
     (id: string, patch: { minHeight?: number; width?: string }) => {
-      const block = blocks.find((b) => b.id === id);
-      if (!block) return;
       const next: Partial<BlockLayout> = {};
       if (patch.minHeight !== undefined) next.minHeight = patch.minHeight || undefined;
       if (patch.width !== undefined) next.width = patch.width === "normal" ? undefined : (patch.width as BlockLayout["width"]);
+      if (id === PART_IDS.hero) {
+        changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), hero: { ...(d.parts?.hero ?? {}), ...(next.minHeight ? { fullScreen: undefined } : {}), layout: mergeLayout(d.parts?.hero?.layout, next) } } }));
+        return;
+      }
+      const block = blocks.find((b) => b.id === id);
+      if (!block) return;
       changeBlocks(blocks.map((b) => (b.id === id ? ({ ...b, layout: mergeLayout(b.layout, next) } as SiteBlock) : b)));
     },
-    [blocks, changeBlocks],
+    [blocks, changeBlocks, changeDraft],
   );
   const onTextStart = useCallback(() => {
     typingOnPage.current = true;
@@ -308,6 +315,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         theme: draft.theme,
         color: draft.color,
         design: draft.design,
+        parts: draft.parts,
       });
       // The server cleans what it stores: show exactly that, as a fresh undo point.
       const fresh = view.site ? draftOf(view.site) : draft;
@@ -327,7 +335,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   };
 
   const uploadImage = useCallback((file: File) => uploadBlockImage(orgId, companyId, file), [orgId, companyId]);
-  const onSelect = useCallback((id: string | null) => setPanel(id ? { kind: "block", id } : null), []);
+  const onSelect = useCallback((id: string | null) => setPanel(id === PART_IDS.hero ? { kind: "hero" } : id ? { kind: "block", id } : null), []);
 
   if (isLoading || (site && !history)) {
     return (
@@ -389,6 +397,20 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           setPanel(null);
           toast("Block deleted.", { action: { label: "Undo", onClick: doUndo } });
         }}
+      />
+    );
+  } else if (panel?.kind === "hero" && !page) {
+    inspector = (
+      <HeroPanel
+        hero={draft.parts?.hero ?? {}}
+        look={(draft.theme && draft.theme !== "auto" ? draft.theme : site.autoLook) as "bold" | "clean" | "classic"}
+        currentPhoto={draft.parts?.hero?.photo?.url ?? site.defaultHeroPhoto}
+        photos={data.photos}
+        uploadImage={uploadImage}
+        siteAnimate={draft.design?.animate ?? null}
+        onPlay={() => setPlay((p) => ({ id: PART_IDS.hero, tick: p.tick + 1 }))}
+        onClose={() => setPanel(null)}
+        onChange={(hero, typing) => changeDraft((d) => ({ ...d, parts: { ...(d.parts ?? {}), hero } }), typing ? "hero" : null)}
       />
     );
   } else if (panel?.kind === "page" && page) {
@@ -474,6 +496,17 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
   );
 
   const fixedRow = (text: string) => <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">{text}</p>;
+  /** The home page's top: a row like a block's, which opens its panel. */
+  const heroRow = (
+    <button
+      type="button"
+      onClick={() => setPanel({ kind: "hero" })}
+      className={cn("flex w-full items-center justify-between rounded-md border px-2.5 py-2 text-left text-xs font-medium hover:bg-secondary", panel?.kind === "hero" ? "border-primary bg-primary/5" : "border-border")}
+    >
+      <span>Top of page</span>
+      <span className="text-muted-foreground">Photo, buttons, effects</span>
+    </button>
+  );
 
   if (!wide) {
     // ── Phone layout: one column (blocks or the page), panels slide up as sheets ──
@@ -547,7 +580,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
           {phoneView === "blocks" ? (
             <div className="space-y-1.5 p-3 pb-28">
               <p className="text-xs text-muted-foreground">Tap a block to change it. Hold the handle to drag, or use the arrows.</p>
-              {fixedRow(page ? "Page title" : "Top of the page (headline and buttons)")}
+              {page ? fixedRow("Page title") : heroRow}
               {blocks.length === 0 ? <p className="rounded-md border border-dashed border-border px-2.5 py-3 text-center text-xs text-muted-foreground">No blocks yet. Use Add block below.</p> : null}
               <BlockList
                 touch
@@ -560,7 +593,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {!page || page.showQuote ? fixedRow("Quote form (always last)") : null}
             </div>
           ) : (
-            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
+            <BuilderPreview fill html={html} loading={previewLoading} device="phone" selectedId={panel?.kind === "hero" ? PART_IDS.hero : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
           )}
         </main>
 
@@ -573,7 +606,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
         <Sheet open={Boolean(inspector)} onOpenChange={(open) => !open && setPanel(null)}>
           {/* Inputs at 16px so phones don't zoom in on focus; the panel brings its own close button. */}
           <SheetContent hideClose side="bottom" className="flex h-[92dvh] flex-col rounded-t-2xl p-0 pb-[env(safe-area-inset-bottom)] [&_input]:text-base [&_select]:text-base [&_textarea]:text-base">
-            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : "Edit block"}</SheetTitle>
+            <SheetTitle className="sr-only">{panel?.kind === "menu" ? "Menu" : panel?.kind === "page" ? "Page settings" : panel?.kind === "style" ? "Style" : panel?.kind === "hero" ? "Top of page" : "Edit block"}</SheetTitle>
             <div className="min-h-0 flex-1">{inspector}</div>
           </SheetContent>
         </Sheet>
@@ -673,7 +706,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
                 ) : null}
               </div>
               <p className="text-xs text-muted-foreground">Drag blocks to move them. Click one to change it, or click any text on the page and type.</p>
-              <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">{page ? "Page title" : "Top of the page (headline and buttons)"}</p>
+              {page ? <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-xs text-muted-foreground">Page title</p> : heroRow}
               {blocks.length === 0 ? <p className="rounded-md border border-dashed border-border px-2.5 py-3 text-center text-xs text-muted-foreground">No blocks yet. Use Add block below.</p> : null}
               <BlockList
                 blocks={blocks}
@@ -692,7 +725,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
 
         {/* Preview */}
         <main className="min-w-0 flex-1">
-          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
+          <BuilderPreview html={html} loading={previewLoading} device={device} selectedId={panel?.kind === "hero" ? PART_IDS.hero : selectedId} onSelect={onSelect} onText={onText} onLayout={onLayout} onTextStart={onTextStart} onTextDone={onTextDone} playId={play.id} playTick={play.tick} />
         </main>
 
         {/* Inspector */}

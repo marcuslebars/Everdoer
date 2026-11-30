@@ -1,9 +1,11 @@
 import { parseSiteDesign, type SiteDesign } from "@/lib/site-design";
+import type { SiteParts } from "@/lib/site-parts";
 import { parseSiteStyle, type SiteThemeChoice } from "@/lib/site-style";
 import { z } from "zod";
 
 import { toE164 } from "@/server/services/retell/payload";
 
+import { parseSiteParts } from "./site-parts";
 import { parseCustomPages, parseSiteBlocks, parseSiteMenu, sectionsToBlocks, type SiteBlock, type SiteCustomPage, type SiteMenuItem } from "./site-blocks";
 
 /**
@@ -254,6 +256,8 @@ export interface SiteSettings {
   menu: SiteMenuItem[] | null;
   /** Fonts, sizes, colours, buttons and corners over the look (src/lib/site-design.ts). */
   design?: SiteDesign;
+  /** The hero (and later header and footer) as the builder edits them (src/lib/site-parts.ts). */
+  parts?: SiteParts;
 }
 
 /** Settings for a new page: prices shown, and the look the owner picked before it existed. */
@@ -1132,11 +1136,16 @@ export function parseSiteContent(raw: unknown): SiteContent | null {
     copySource: c.copySource ?? "template",
     copyNotes: Array.isArray(c.copyNotes) ? c.copyNotes : [],
     edits: parseEdits(c.edits),
-    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks), ...pagesAndMenu(c.settings), ...designOf(c.settings) },
+    settings: { showPrices: c.settings?.showPrices !== false, stockPhoto: c.settings?.stockPhoto !== false, ...parseSiteStyle(c.settings), sections: parseSiteSections(c.settings?.sections), pages: parseSitePagesSettings(c.settings?.pages), blocks: parseSiteBlocks(c.settings?.blocks), ...pagesAndMenu(c.settings), ...designOf(c.settings), ...partsOf(c.settings) },
     stockPhoto: parseStockPhoto(c.stockPhoto),
     copyNote: typeof c.copyNote === "string" && c.copyNote.trim() ? c.copyNote.trim().slice(0, SITE_COPY_NOTE_MAX) : null,
     generatedAt: typeof c.generatedAt === "string" ? c.generatedAt : "",
   };
+}
+
+function partsOf(settings: unknown): Pick<SiteSettings, "parts"> {
+  const parts = parseSiteParts((settings as { parts?: unknown } | null | undefined)?.parts);
+  return parts ? { parts } : {};
 }
 
 function designOf(settings: unknown): Pick<SiteSettings, "design"> {
@@ -1157,6 +1166,8 @@ export function siteBlocks(content: SiteContent): SiteBlock[] {
 
 /** The photo at the top of the page: the owner's first, else the stock one (if allowed). */
 export function heroPhoto(content: SiteContent): { url: string; stock: SiteStockPhoto | null } | null {
+  const chosen = content.settings.parts?.hero?.photo?.url;
+  if (chosen) return { url: chosen, stock: null };
   if (content.facts.photos[0]) return { url: content.facts.photos[0], stock: null };
   if (content.settings.stockPhoto !== false && content.stockPhoto) return { url: content.stockPhoto.url, stock: content.stockPhoto };
   return null;

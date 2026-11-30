@@ -3,7 +3,8 @@
  * the caller's RLS client (members can read company_sites and companies).
  */
 import type { SiteDesign } from "@/lib/site-design";
-import { autoThemeForTrade, parseSiteStyle } from "@/lib/site-style";
+import type { SiteParts } from "@/lib/site-parts";
+import { autoThemeForTrade, parseSiteStyle, resolveSiteTheme, type SiteThemeId } from "@/lib/site-style";
 import type { Tables } from "@/server/db/database.types";
 import { parseAppliedIndustryPack } from "@/server/services/packs/types";
 import { loadOrganizationBrand } from "@/server/services/platform-brand";
@@ -119,6 +120,10 @@ const EMPTY_EDITING = {
   edits: {} as SiteEdits,
   /** Site-wide fonts, sizes, colours, buttons and corners (null = the look's own). */
   design: null as SiteDesign | null,
+  parts: null as SiteParts | null,
+  /** The look "auto" picks for this trade, and the photo the top shows without a chosen one. */
+  autoLook: "bold" as SiteThemeId,
+  defaultHeroPhoto: null as string | null,
 };
 
 /** The owner-editable parts: sections, service lines, questions, steps and the writer note. */
@@ -162,6 +167,9 @@ function contentEditing(content: SiteContent): typeof EMPTY_EDITING {
     menu: content.settings.menu,
     edits: content.edits,
     design: content.settings.design ?? null,
+    parts: content.settings.parts ?? null,
+    autoLook: resolveSiteTheme("auto", content.facts.tradeId),
+    defaultHeroPhoto: content.facts.photos[0] ?? (content.settings.stockPhoto !== false ? (content.stockPhoto?.url ?? null) : null),
   };
 }
 

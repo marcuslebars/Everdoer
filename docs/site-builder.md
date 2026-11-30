@@ -332,6 +332,27 @@ Effects → "Background photo effect" when the block has a background photo.
   hover (`design.buttonHover`: lift, grow, glow, shine; missing = the look's brighten). Styles work
   from each button's own colours, so they suit every look and dark blocks.
 
+### Top of page
+
+The home page's hero is selectable in the builder like a block: "Top of page" above the blocks,
+or click it in the preview (`data-block="@hero"`, `PART_IDS` in `src/lib/site-parts.ts`). Its
+settings live in `content.settings.parts.hero` (`SiteHero`, cleaned by `parseSiteParts` in
+`site-parts.ts`), threaded like `design` through the PATCH and preview routes, `updateSiteEdits`,
+the site view and the builder draft (`parts`).
+
+- **Photo:** `photoPlace` beside / behind / none (missing = the look's own: Classic behind, Bold
+  and Clean beside) and `photo` (the owner's pick, uploaded or from their photos; it also replaces
+  the stock photo, so no stock credit). Behind = the photo becomes the hero's background layer
+  (like a block's, dimmed 45% by default, light text) and photo effects apply to it.
+- **Words and buttons:** `kicker` (a line above the headline, editable on the page as
+  `hero.kicker`, highlights allowed), hide the call / quote / booking buttons or the rating, one
+  more button (`button`, checked like block links).
+- **Everything a block has:** `layout` is a `BlockLayout` run through `applyLayout` (which now
+  takes a `<header>` as well as a `<section>`): width, alignment, space, height (drag handle too),
+  colours, text colour, background art and 3D, animation, and a bottom divider (no top one).
+  `fullScreen` makes it at least as tall as the screen.
+- Without hero settings the look's own hero renders exactly as before.
+
 ### On phones
 
 Below 900 px the same editor (same state, undo, preview and saving) is laid out in one column:

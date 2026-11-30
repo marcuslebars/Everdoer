@@ -138,7 +138,7 @@ describe("the screen", () => {
     renderPage();
     expect(screen.getByText("Services and prices")).toBeInTheDocument();
     expect(screen.getByText(/Quote form \(always last\)/)).toBeInTheDocument();
-    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null, edits: {}, theme: "auto", color: null, design: null }, null));
+    await waitFor(() => expect(preview).toHaveBeenCalledWith("org-1", "co-1", { blocks: sections, customPages: [], menu: null, edits: {}, theme: "auto", color: null, design: null, parts: null }, null));
     const frame = await screen.findByTitle("Page preview");
     expect(frame).toHaveAttribute("sandbox", "allow-scripts");
   });
@@ -474,5 +474,14 @@ describe("new blocks and polish", () => {
     const { PREVIEW_SCRIPT } = await import("@/lib/site-builder");
     expect(PREVIEW_SCRIPT).toContain('querySelectorAll("mark.hl")');
     expect(PREVIEW_SCRIPT).toContain('replaceWith("=="+ms[i].textContent+"==")');
+  });
+});
+
+describe("top of page", () => {
+  it("edits the line above the headline on the page", () => {
+    const base = { blocks: [] as SiteBlock[], customPages: [], menu: null, edits: {} as SiteEditsDraft, parts: null };
+    const where = { pageId: null, faqs: [], steps: [] };
+    expect(applyTextEdit(base, "hero.kicker", "  Since   2009 ", where)!.parts).toEqual({ hero: { kicker: "Since 2009" } });
+    expect(applyTextEdit({ ...base, parts: { hero: { kicker: "x", hideCall: true } } }, "hero.kicker", "  ", where)!.parts).toEqual({ hero: { hideCall: true } });
   });
 });

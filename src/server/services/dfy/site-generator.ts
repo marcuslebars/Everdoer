@@ -53,6 +53,7 @@ import {
   type SiteStatus,
   type SiteStockPhoto,
 } from "./site-content";
+import { parseSiteParts } from "./site-parts";
 import { applySectionsToBlocks, blocksToSections, parseCustomPages, parseSiteBlocks, parseSiteMenu } from "./site-blocks";
 import { findStockPhoto, stockQuery } from "./site-stock";
 import { siteUrl } from "./site-url";
@@ -357,6 +358,8 @@ export interface SiteEditInput extends Omit<SiteEdits, "serviceBlurbs"> {
   edits?: Record<string, unknown>;
   /** Fonts, sizes, colours, buttons and corners (untrusted; parseSiteDesign). Null clears it. */
   design?: Record<string, unknown> | null;
+  /** The hero (and later header and footer), untrusted (parseSiteParts). Null clears it. */
+  parts?: Record<string, unknown> | null;
 }
 
 /** The builder's edits: parsed, and service lines only for services the page still has. */
@@ -431,6 +434,7 @@ export async function updateSiteEdits(admin: AdminClient, companyId: string, inp
     ...sectionsAndBlocks(content.settings, input),
     ...pagesAndMenu(content.settings, input),
     ...(input.design !== undefined ? { design: parseSiteDesign(input.design ?? undefined) } : {}),
+    ...(input.parts !== undefined ? { parts: parseSiteParts(input.parts ?? undefined) } : {}),
     ...(input.stockPhoto !== undefined ? { stockPhoto: input.stockPhoto } : {}),
     ...(input.pages !== undefined ? { pages: parseSitePagesSettings({ ...content.settings.pages, ...input.pages }) } : {}),
   };
