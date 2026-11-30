@@ -10,11 +10,13 @@ import {
   BLOCK_LAYOUT_LIMITS,
   BLOCK_WIDTHS,
   ART_KINDS,
+  FORM_FIELD_TYPES,
   MARQUEE_SEPARATORS,
   PHOTO_FX,
   DIVIDER_HEIGHT,
   DIVIDER_SHAPES,
   type BlockArt,
+  type FormFieldType,
   type MarqueeSeparator,
   type BlockDivider,
   type BlockImage,
@@ -404,6 +406,34 @@ export function parseCustomBlock(raw: unknown, id: string): CustomSiteBlock | nu
     }
     case "spacer":
       return { ...base, type: "spacer", height: clampInt(r.height, 8, L.spacerMax, 48), line: r.line === true };
+    case "form": {
+      const seen = new Set<string>();
+      const fields = list(r.fields, L.formFields, (it) => {
+        const o = (it ?? {}) as Record<string, unknown>;
+        const type = (FORM_FIELD_TYPES as readonly string[]).includes(o.type as string) ? (o.type as FormFieldType) : null;
+        const label = cleanLine(o.label, L.formLabel);
+        if (!type || !label) return null;
+        let id = typeof o.id === "string" && /^[a-z0-9]{1,12}$/.test(o.id) ? o.id : "";
+        for (let n = seen.size + 1; !id || seen.has(id); n++) id = `f${n}`;
+        seen.add(id);
+        const options = type === "select" || type === "radio" || type === "checkboxes" ? list(o.options, L.formOptions, (x) => cleanLine(x, L.formOption) || null) : undefined;
+        if (options && !options.length) return null;
+        const placeholder = cleanLine(o.placeholder, L.formLabel);
+        return { id, type, label, required: o.required === true, ...(placeholder ? { placeholder } : {}), ...(options ? { options } : {}) };
+      });
+      // A form has to be able to reach the person: it needs an email or a phone question.
+      if (!fields.some((f) => f.type === "email" || f.type === "phone")) return null;
+      return {
+        ...base,
+        type: "form",
+        heading,
+        text: cleanText(r.text, L.text),
+        fields,
+        submitLabel: cleanLine(r.submitLabel, L.label) || "Send",
+        successMessage: cleanLine(r.successMessage, 200) || "Thanks, we got it. We'll be in touch soon.",
+        leadLabel: cleanLine(r.leadLabel, 120),
+      };
+    }
     case "accordion": {
       const items = list(r.items, L.accordionItems, (it) => {
         const o = (it ?? {}) as Record<string, unknown>;

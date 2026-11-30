@@ -28,6 +28,19 @@ export interface BlockRenderContext {
   /** The site's default scroll-in animation (design.animate). */
   animate?: string | null;
   icons: { phone: string; pin: string; clock: string };
+  /** Where the owner's own forms send (the "form" block). Without it a form only shows in the builder. */
+  form?: BlockFormContext;
+}
+
+export interface BlockFormContext {
+  /** The public lead endpoint (/api/public/forms/<key>), or null when the company has no active form key. */
+  endpoint: string | null;
+  /** On the business's own domain: forms load in a frame from here (<app>/s/<slug>/form-frame) so the bot check works. */
+  frameBase: string | null;
+  turnstileSiteKey: string | null;
+  preview: boolean;
+  /** The text message consent line (shown when the form asks for a phone number). */
+  consentText: string;
 }
 
 export const SOCIAL_LABELS: Record<SocialNetwork, string> = {
@@ -103,6 +116,121 @@ export function videoEmbedUrl(provider: "youtube" | "vimeo", videoId: string): s
 
 /** Sandbox for embed code: scripts and forms, popups that open un-sandboxed; never same-origin or top navigation. */
 export const EMBED_SANDBOX = "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox";
+
+type FormBlock = Extract<CustomSiteBlock, { type: "form" }>;
+
+/** One question of a form block: a wrapper the page script reads (data-type, data-label, data-req). */
+function formFieldHtml(block: FormBlock, field: FormBlock["fields"][number], i: number, ctx: BlockRenderContext): string {
+  const fid = `bf-${block.id}-${field.id}`;
+  const name = `f_${field.id}`;
+  const req = field.required ? ' data-req="1"' : "";
+  const star = field.required ? ' <span class="req" aria-hidden="true">*</span>' : "";
+  const label = `<span${editAttr(ctx, `block.${block.id}.fields.${i}.label`)}>${esc(field.label)}</span>${star}`;
+  const attrs = `data-type="${field.type}" data-label="${esc(field.label)}"${req}`;
+  const ph = field.placeholder ? ` placeholder="${esc(field.placeholder)}"` : "";
+  const aria = field.required ? ' aria-required="true"' : "";
+  if (field.type === "radio" || field.type === "checkboxes") {
+    const kind = field.type === "radio" ? "radio" : "checkbox";
+    const opts = (field.options ?? [])
+      .map((o, j) => `<label class="bf-opt"><input type="${kind}" name="${name}" id="${fid}-${j}" value="${esc(o)}"><span>${esc(o)}</span></label>`)
+      .join("");
+    return `<fieldset class="field bf bf-choices" ${attrs}><legend>${label}</legend>${opts}</fieldset>`;
+  }
+  let input: string;
+  switch (field.type) {
+    case "name":
+      input = `<input id="${fid}" name="${name}" autocomplete="name" maxlength="200"${ph}${aria}>`;
+      break;
+    case "email":
+      input = `<input id="${fid}" name="${name}" type="email" autocomplete="email" maxlength="320"${ph}${aria}>`;
+      break;
+    case "phone":
+      input = `<input id="${fid}" name="${name}" type="tel" autocomplete="tel" inputmode="tel" maxlength="40"${ph}${aria}>`;
+      break;
+    case "textarea":
+      input = `<textarea id="${fid}" name="${name}" rows="4" maxlength="2000"${ph}${aria}></textarea>`;
+      break;
+    case "number":
+      input = `<input id="${fid}" name="${name}" type="number" inputmode="decimal" step="any"${ph}${aria}>`;
+      break;
+    case "date":
+      input = `<input id="${fid}" name="${name}" type="date"${aria}>`;
+      break;
+    case "select":
+      input = `<select id="${fid}" name="${name}"${aria}><option value="">${esc(field.placeholder || "Choose one")}</option>${(field.options ?? []).map((o) => `<option value="${esc(o)}">${esc(o)}</option>`).join("")}</select>`;
+      break;
+    default:
+      input = `<input id="${fid}" name="${name}" maxlength="300"${ph}${aria}>`;
+  }
+  return `<div class="field bf" ${attrs}><label for="${fid}">${label}</label>${input}</div>`;
+}
+
+/**
+ * A form block's form and its thank-you box (also the whole body of the form frame). Sent by
+ * BLOCK_FORM_SCRIPT to the same public lead endpoint as the quote form, with the same bot checks.
+ * Null when there's nowhere to send it and this isn't the builder.
+ */
+export function blockFormHtml(block: FormBlock, ctx: BlockRenderContext): string | null {
+  const fc = ctx.form;
+  const live = Boolean(fc?.endpoint) && !ctx.editor && !fc?.preview;
+  if (!fc?.endpoint && !ctx.editor && !fc?.preview) return null;
+  const hasPhone = block.fields.some((f) => f.type === "phone");
+  const turnstile = live && fc?.turnstileSiteKey ? `<div class="cf-turnstile" data-sitekey="${esc(fc.turnstileSiteKey)}"></div>` : "";
+  return `<div class="bform-box"><form class="form bform" data-endpoint="${esc(fc?.endpoint ?? "")}" data-title="${esc(block.heading || "Form")}"${block.leadLabel ? ` data-lead="${esc(block.leadLabel)}"` : ""}${live ? "" : ' data-preview="1"'} novalidate>
+${block.fields.map((f, i) => formFieldHtml(block, f, i, ctx)).join("\n")}
+<div class="hp" aria-hidden="true"><label for="bf-${block.id}-website">Leave this empty</label><input id="bf-${block.id}-website" name="website" tabindex="-1" autocomplete="off"></div>
+${hasPhone ? `<label class="consent"><input type="checkbox" name="smsConsent" value="1"><span>${esc(fc?.consentText ?? "")}</span></label>` : ""}${turnstile}
+<p class="form-error" role="alert" hidden></p>
+<button class="btn btn-accent btn-big" type="submit"${editAttr(ctx, `block.${block.id}.submitLabel`)}>${esc(block.submitLabel)}</button>
+</form><div class="form-done" hidden role="status" tabindex="-1"><p>${esc(block.successMessage)}</p></div></div>`;
+}
+
+/** True when a page has a form block that sends from the page itself (not in a frame). */
+export function usesBlockForm(html: string): boolean {
+  return html.includes('class="form bform"');
+}
+
+/** True when a page has form blocks in frames (the business's own domain). */
+export function usesFormFrame(html: string): boolean {
+  return html.includes("data-bform=");
+}
+
+/**
+ * Sends form blocks. Reads each question's wrapper, checks required answers and that there's a
+ * phone or an email, then posts the same body as the quote form: the first name, email and phone
+ * answers in their own fields, every other answer as "Question: answer" lines in the message,
+ * and the form's name (or its lead label) as the service. Inside the form frame it also says it
+ * is framed and where it's embedded, and takes the page address from ?ref=.
+ */
+export const BLOCK_FORM_SCRIPT = `(function(){var pg=location.href,framed=false,anc="";try{framed=window.top!==window}catch(e){framed=true}
+try{var rp=new URLSearchParams(location.search).get("ref");if(framed&&rp&&/^https?:/.test(rp))pg=rp}catch(e){}
+try{anc=location.ancestorOrigins&&location.ancestorOrigins.length?location.ancestorOrigins[0]:""}catch(e){}if(!anc&&framed&&document.referrer){try{anc=new URL(document.referrer).origin}catch(e){}}
+var utm={};try{var q=new URL(pg).searchParams;["utm_source","utm_medium","utm_campaign","utm_term","utm_content","gclid","fbclid"].forEach(function(k){var x=q.get(k);if(x)utm[k]=x.slice(0,200)})}catch(e){}
+document.querySelectorAll("form.bform").forEach(function(f){var t0=Date.now(),err=f.querySelector(".form-error"),b=f.querySelector("button[type=submit]"),bl=b?b.textContent:"";
+function fail(m,el){err.textContent=m;err.hidden=false;if(el&&el.focus)el.focus()}
+f.addEventListener("submit",function(e){e.preventDefault();err.hidden=true;
+if(f.getAttribute("data-preview")){fail("This is a preview. The form sends once the page is published.");return}
+var out={},lines=[],ws=f.querySelectorAll(".bf");
+for(var i=0;i<ws.length;i++){var w=ws[i],ty=w.getAttribute("data-type"),lb=w.getAttribute("data-label")||"",val="",el=w.querySelector("input,select,textarea");
+if(ty==="checkboxes"){var c=[];w.querySelectorAll("input:checked").forEach(function(x){c.push(x.value)});val=c.join(", ")}else if(ty==="radio"){var r=w.querySelector("input:checked");val=r?r.value:""}else{val=el&&el.value?el.value.trim():""}
+if(!val&&w.getAttribute("data-req")){fail("Please fill in: "+lb,el);return}
+if(val&&ty==="email"&&!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(val)){fail("Please check the email address.",el);return}
+if((ty==="name"||ty==="email"||ty==="phone")&&!(ty in out)){out[ty]=val;continue}
+if(val)lines.push(lb+": "+val)}
+if(!out.phone&&!out.email){fail("Please enter a phone number or an email so we can reach you.");return}
+var ts=f.querySelector("[name=cf-turnstile-response]"),cs=f.querySelector("[name=smsConsent]"),hp=f.querySelector("[name=website]"),ti=f.getAttribute("data-title")||"Form";
+var body={name:out.name||undefined,phone:out.phone||undefined,email:out.email||undefined,service:(f.getAttribute("data-lead")||ti).slice(0,120),message:("Form: "+ti+(lines.length?"\\n"+lines.join("\\n"):"")).slice(0,4000),smsConsent:out.phone&&cs?cs.checked:undefined,page:pg.slice(0,2000),utm:Object.keys(utm).length?utm:undefined,website:hp&&hp.value?hp.value:undefined,formStartedAt:t0,turnstileToken:ts&&ts.value?ts.value:undefined,framed:framed||undefined,embedOrigin:anc||undefined};
+b.disabled=true;b.textContent="Sending\u2026";
+fetch(f.getAttribute("data-endpoint"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){return r.json().catch(function(){return {}}).then(function(j){if(!r.ok)throw new Error(j&&j.error||"Couldn't send. Please try again.")})})
+.then(function(){f.hidden=true;var d=f.parentNode.querySelector(".form-done");d.hidden=false;d.focus()})
+.catch(function(x){fail(x.message||"Couldn't send. Please try again.");b.disabled=false;b.textContent=bl;if(window.turnstile&&ts)try{window.turnstile.reset()}catch(e){}})})})})();`;
+
+/** On the business's own domain: loads each form frame (with this page's address) and sizes it to its form. */
+export const FORM_FRAME_PARENT_SCRIPT = `(function(){var fs=document.querySelectorAll("iframe[data-bform]");fs.forEach(function(i){i.src=i.getAttribute("data-bform")+"?ref="+encodeURIComponent(location.href.slice(0,1500))});
+window.addEventListener("message",function(e){var d=e.data;if(!d||d.evdForm!==1)return;fs.forEach(function(i){if(i.contentWindow===e.source){var h=+d.h;if(h>60&&h<6000)i.style.height=Math.ceil(h)+"px"}})})})();`;
+
+/** Inside the form frame: tells the page around it how tall the form is. */
+export const FORM_FRAME_CHILD_SCRIPT = `(function(){if(window.parent===window)return;var last=0;function s(){var h=document.documentElement.scrollHeight;if(h!==last){last=h;parent.postMessage({evdForm:1,h:h},"*")}}s();if(window.ResizeObserver)new ResizeObserver(s).observe(document.body);else setInterval(s,500)})();`;
 
 export function renderCustomBlock(block: CustomSiteBlock, ctx: BlockRenderContext): string {
   if (block.hidden) return "";
@@ -264,6 +392,21 @@ function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): strin
       );
     case "spacer":
       return wrap(block, `<div class="spacer${block.line ? " spacer-line" : ""}" style="height:${block.height}px" aria-hidden="true"></div>`, ctx);
+    case "form": {
+      const textP = block.text || ctx.editor ? `<p${editAttr(ctx, t("text"))}>${esc(block.text)}</p>` : "";
+      const intro = block.heading || textP ? `<div class="section-head bform-head">${h2(block.heading)}${textP}</div>` : "";
+      const fc = ctx.form;
+      // The business's own domain: the form lives in a frame on the app (Turnstile only verifies there).
+      if (fc?.frameBase && !ctx.editor && !fc.preview && fc.endpoint) {
+        return wrap(
+          block,
+          `${intro}<div class="bform-frame"><iframe data-bform="${esc(`${fc.frameBase}/${block.id}`)}" title="${esc(block.heading || "Form")}" loading="lazy"></iframe></div>`,
+          ctx,
+        );
+      }
+      const form = blockFormHtml(block, ctx);
+      return form ? wrap(block, `${intro}${form}`, ctx) : "";
+    }
     case "accordion":
       return wrap(
         block,
@@ -901,4 +1044,15 @@ footer.foot.foot.ink-dark,footer.foot.foot.ink-dark :is(a,.foot-name,p){color:#1
 @media (max-width:720px){:is(.cols-3,.cols-4) :is(.stats,.team,.feats){grid-template-columns:repeat(2,minmax(0,1fr))}:is(.cols-2,.cols-3,.cols-4) .plans{grid-template-columns:1fr}}
 @media (max-width:720px){.hide-phone{display:none!important}}
 @media (min-width:721px){.hide-computer{display:none!important}}
+/* form block */
+.bform-box{max-width:620px}.bform-box .form-done{background:var(--card);color:var(--ink);border:1px solid var(--rule);border-left:4px solid var(--p);font-weight:600}.bform-box .form-done p{margin:0}.blk--form .section-head{margin-bottom:22px}
+.bform fieldset{border:0;margin:0;padding:0;min-width:0}
+.bform legend{font-weight:600;font-size:15px;padding:0;margin-bottom:6px}
+.bform .req{color:#b42318}
+.bf-opt{display:flex;gap:10px;align-items:center;font-weight:400;padding:4px 0;cursor:pointer}
+.bf-opt input{width:18px;height:18px;flex:none;margin:0}
+.bform-frame iframe{display:block;width:100%;max-width:620px;height:560px;border:0;background:transparent}
+html:has(>body.bform-body),body.bform-body{background:transparent!important}body.bform-body{margin:0;padding:2px}
+.bform-head{display:block}.bform-head p{margin:10px 0 0;max-width:36em;color:var(--ink-2)}
+body.bform-body .bform-box{max-width:none}
 `;

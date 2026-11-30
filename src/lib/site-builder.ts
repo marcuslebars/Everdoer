@@ -11,6 +11,7 @@ import {
   pageSlug,
   parseVideoUrl,
   revealClasses,
+  SITE_BLOCK_LIMITS,
   type BlockLayout,
   type CustomBlockType,
   type SiteBlock,
@@ -102,6 +103,11 @@ export function blockProblem(block: SiteBlock): string | null {
       return block.address?.trim() ? null : "Type an address or place.";
     case "spacer":
       return null;
+    case "form": {
+      const fields = (block.fields ?? []).filter((f) => f.label?.trim());
+      if (!fields.some((f) => f.type === "email" || f.type === "phone")) return "Add an Email or a Phone question so you can get back to people.";
+      return null;
+    }
   }
 }
 
@@ -392,6 +398,16 @@ export function applyTextEdit<D extends TextDraft>(
       const v = clip(raw, MAX.label, false);
       if (!v) return null;
       patch = { button: { ...(block.button as object), label: v } };
+    } else if (block.type === "form" && path.length === 1 && path[0] === "submitLabel") {
+      const v = clip(raw, MAX.label, false);
+      if (!v) return null;
+      patch = { submitLabel: v };
+    } else if (block.type === "form" && path.length === 3 && path[0] === "fields" && path[2] === "label" && Array.isArray(block.fields)) {
+      const v = clip(raw, SITE_BLOCK_LIMITS.formLabel, false);
+      if (!v) return null;
+      const fields = setIn(block.fields as Array<Record<string, unknown>>, Number(path[1]), { label: v });
+      if (!fields) return null;
+      patch = { fields };
     } else if (path.length === 3 && path[0] === "items" && Array.isArray(block.items)) {
       const field = path[2];
       const allowed =

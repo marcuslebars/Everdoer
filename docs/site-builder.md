@@ -35,6 +35,7 @@ Settings survive a regenerate, so blocks do too.
 | `buttons` | A row of buttons | up to 6, primary or secondary |
 | `contact` | Phone, area/address and hours from the facts, social links, a map | which facts to show, a map place/address (Google Maps keyless embed), social links |
 | `embed` | The owner's HTML/widget code | code (≤ 20 KB), height 80–2000 px |
+| `form` | The owner's own form, sent to Everdoer as a lead | heading, text, up to 20 questions, button, thank-you message, lead name (see "Forms") |
 
 Each custom block also has `hidden` and a `tone` (`plain`, `tinted` = the soft brand colour,
 `brand` = the main colour with light text).
@@ -399,6 +400,44 @@ block list, or click them in the preview: `@header`, `@footer`). Stored in `part
 
 Numbers, pricing, team and features take 2–4 columns (Layout), stagger and tilt. List fields
 (values, labels, names, prices, titles) are editable on the page.
+
+### Forms
+
+A **Form** block (`form`) is the owner's own form: a sign-up, a booking request, a survey.
+Up to 20 questions (`fields`), each with a kind, a label (≤ 80), "must be answered" and, for
+the three choice kinds, up to 12 choices (≤ 60 each):
+
+| Kind | Input |
+|---|---|
+| `name`, `email`, `phone` | text / email / tel with autocomplete |
+| `text`, `textarea` | short and long answers |
+| `number`, `date` | number and date pickers |
+| `select`, `radio`, `checkboxes` | dropdown, one choice, tick boxes |
+
+The parser drops questions with an unknown kind or no label, and choice questions with no
+choices. A form needs an `email` or a `phone` question (else the whole block is dropped, and
+the builder says so), because every answer becomes a lead someone has to reply to.
+
+**Where answers go.** No new endpoint: `BLOCK_FORM_SCRIPT` posts to the company's public form
+(`/api/public/forms/<key>`, the same one as the quote form) with the same bot checks (honeypot,
+fill time, Turnstile, rate limits, allowed origins). The first `name`, `email` and `phone`
+answers fill the lead's contact fields; every other answer is a "Question: answer" line in the
+message, under "Form: <heading>"; the service is the owner's lead name, else the heading. A
+`phone` question adds the text message consent box. The script checks required answers, the
+email's shape and that there's a phone or an email before sending, then shows the thank-you
+message in place of the form. Without an active form key the block shows only in the builder.
+
+**On the business's own domain** Turnstile can't verify (its site key lists our hosts only), so,
+like the quote form, the block there is the heading plus an iframe of
+`<app>/s/<slug>/form-frame/<blockId>` (`renderFormFrame`): the form alone in the site's look,
+noindex, posting from our host with `framed` and `embedOrigin` (the custom domain is already
+an allowed origin). `FORM_FRAME_PARENT_SCRIPT` gives each frame the page's address (`?ref=`,
+for the lead's page and UTM tags) and sizes it from the frame's height messages. The frame only
+renders a visible form block on a published site with a form key; anything else is the 404.
+`form-frame` is a reserved page address.
+
+In the builder the form is a non-sending preview (`data-preview`); question labels and the
+button are editable on the page.
 
 ### Editing comfort
 

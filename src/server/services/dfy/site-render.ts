@@ -16,7 +16,34 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
-import { applyLayout, SOCIAL_LABELS, ART_CSS, ART_SCRIPT, BLOCK_CSS, blockHref, fxLoaderScript, BLOCKS_SCRIPT, usesBlocksScript, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, TILT_SCRIPT, usesArt, usesFx, usesReveal, usesTilt, type BlockRenderContext } from "./site-render-blocks";
+import {
+  applyLayout,
+  SOCIAL_LABELS,
+  ART_CSS,
+  ART_SCRIPT,
+  BLOCK_CSS,
+  BLOCK_FORM_SCRIPT,
+  blockFormHtml,
+  blockHref,
+  FORM_FRAME_CHILD_SCRIPT,
+  FORM_FRAME_PARENT_SCRIPT,
+  fxLoaderScript,
+  BLOCKS_SCRIPT,
+  usesBlocksScript,
+  usesBlockForm,
+  usesFormFrame,
+  renderCustomBlock,
+  REVEAL_SCRIPT,
+  stitchDividers,
+  TILT_SCRIPT,
+  usesArt,
+  usesFx,
+  usesReveal,
+  usesTilt,
+  type BlockFormContext,
+  type BlockRenderContext,
+} from "./site-render-blocks";
+import type { CustomSiteBlock } from "./site-blocks";
 import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
@@ -55,6 +82,11 @@ export interface SiteRenderOptions {
    * from this origin), because the bot check only runs on our own hosts. Null → inline form.
    */
   embedFormOrigin?: string | null;
+  /**
+   * Served on the business's own domain: the owner's form blocks load in a frame from here
+   * (<app>/s/<slug>/form-frame), for the same reason. Null → forms on the page itself.
+   */
+  formFrameBase?: string | null;
   /**
    * Where links to the site's own pages go (null = the home page). Defaults to the public
    * address; the owner preview points them at the preview instead.
@@ -525,7 +557,7 @@ a.rating:hover span:last-child{text-decoration:underline}
 .quote-wrap{display:grid;gap:28px}
 .quote-intro p{margin:12px 0 0;color:var(--ink-2);max-width:30em}
 .quote-call{font-weight:600}
-.form{display:grid;gap:16px;max-width:620px}
+.form{display:grid;gap:16px;max-width:620px}.form[hidden]{display:none}
 .field{display:grid;gap:6px}.field-row{display:grid;gap:16px}
 .field label{font-weight:600;font-size:15px}
 input,select,textarea{font:inherit;font-size:16px;width:100%;padding:12px 14px;border:1.5px solid #b9c3cc;border-radius:6px;background:#fff;color:var(--ink)}
@@ -913,7 +945,7 @@ export function renderSitePage(content: SiteContent, opts: SiteRenderOptions): s
   // between follow the owner's order, minus the ones they hid. A price page has no steps.
   // The middle is the builder's block list (else the built-in sections in the owner's order).
   const byId: Record<SiteSectionId, string> = { services, steps: isPricePage ? "" : steps, photos: gallery, about, reviews, faqs };
-  const blockCtx: BlockRenderContext = { facts: f, tel, hasQuote: hasForm || Boolean(tel), editor: opts.editor, icons: ICON, animate: content.settings.design?.animate ?? null };
+  const blockCtx: BlockRenderContext = { facts: f, tel, hasQuote: hasForm || Boolean(tel), editor: opts.editor, icons: ICON, animate: content.settings.design?.animate ?? null, form: blockFormContext(content, opts) };
   const middle = siteBlocks(content).map((block) => {
     if (block.type !== "section") return renderCustomBlock(block, blockCtx);
     if (block.hidden) return "";
@@ -1095,8 +1127,10 @@ ${art ? `<style>${ART_CSS}</style>\n` : ""}${main}
 </main>
 ${footer}
 ${bar}
-${hasForm && !embedForm && opts.turnstileSiteKey ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' : ""}
+${((hasForm && !embedForm) || (usesBlockForm(main) && !opts.preview && !opts.editor)) && opts.turnstileSiteKey ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' : ""}
 ${hasForm && !embedForm ? `<script>${FORM_JS}</script>` : ""}
+${usesBlockForm(main) ? `<script>${BLOCK_FORM_SCRIPT}</script>` : ""}
+${usesFormFrame(main) ? `<script>${FORM_FRAME_PARENT_SCRIPT}</script>` : ""}
 ${!opts.editor && usesReveal(main) ? `<script>${REVEAL_SCRIPT}</script>` : ""}
 ${art ? `<script>${ART_SCRIPT}</script>` : ""}
 ${usesFx(main) ? `<script>${fxLoaderScript(opts.fxScriptUrl ?? null)}</script>` : ""}
@@ -1313,9 +1347,48 @@ export function renderCustomPage(content: SiteContent, opts: SiteRenderOptions, 
   </div>
 </header>`;
   // "#quote" on a page without the form goes to the home page's form.
-  const ctx: BlockRenderContext = { facts: f, tel, hasQuote: Boolean(quote), editor: opts.editor, icons: ICON, homeHref: pageHref(opts, null), animate: content.settings.design?.animate ?? null };
+  const ctx: BlockRenderContext = { facts: f, tel, hasQuote: Boolean(quote), editor: opts.editor, icons: ICON, homeHref: pageHref(opts, null), animate: content.settings.design?.animate ?? null, form: blockFormContext(content, opts) };
   const blocks = page.blocks.map((b) => renderCustomBlock(b, ctx));
   return documentHtml(content, opts, theme, look, subpageMeta(content, opts, entry), [hero, ...blocks, quote], { home: false, path: entry.path });
+}
+
+/** Where the owner's form blocks send, for this render. */
+function blockFormContext(content: SiteContent, opts: SiteRenderOptions): BlockFormContext {
+  return {
+    endpoint: opts.formKey ? `/api/public/forms/${encodeURIComponent(opts.formKey)}` : null,
+    frameBase: safeHref(opts.formFrameBase ?? null)?.replace(/\/+$/, "") ?? null,
+    turnstileSiteKey: opts.turnstileSiteKey,
+    preview: Boolean(opts.preview),
+    consentText: smsConsentText(content.facts.name),
+  };
+}
+
+/**
+ * The form frame: one form block alone, for the business's own domain to show in an iframe
+ * (<app>/s/<slug>/form-frame/<blockId>). Same look and fonts as the site; noindex; tells the
+ * page around it its height. Null when the block isn't a visible form or there's no form key.
+ */
+export function renderFormFrame(content: SiteContent, opts: SiteRenderOptions, block: CustomSiteBlock): string | null {
+  if (block.type !== "form" || block.hidden || !opts.formKey) return null;
+  const f = content.facts;
+  const theme = siteTheme(f, content.settings.color, content.settings.design?.accent ?? null);
+  const look = resolveSiteTheme(content.settings.theme, f.tradeId);
+  const ctx: BlockRenderContext = { facts: f, tel: telHref(f.phoneE164), hasQuote: true, icons: ICON, form: { ...blockFormContext(content, opts), frameBase: null } };
+  const form = blockFormHtml(block, ctx);
+  if (!form) return null;
+  const meta: PageMeta = { title: `${block.heading || "Form"} | ${f.name}`, description: block.text || block.heading || f.name, url: "", jsonLd: [], noindex: true };
+  return `<!doctype html>
+<html lang="en-CA">
+<head>
+${head(content, { ...opts, faviconUrl: null }, theme, look, meta)}
+</head>
+<body class="look-${look} bform-body">
+${form}
+${opts.turnstileSiteKey ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' : ""}
+<script>${BLOCK_FORM_SCRIPT}</script>
+<script>${FORM_FRAME_CHILD_SCRIPT}</script>
+</body>
+</html>`;
 }
 
 /** Neutral not-found page (unknown, draft and unpublished slugs all look the same). */

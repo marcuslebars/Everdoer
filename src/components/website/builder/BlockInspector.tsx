@@ -4,7 +4,11 @@ import { Switch } from "@/components/ui/switch";
 import { blockKind, blockProblem, blockTitle, mergeLayout } from "@/lib/site-builder";
 import {
   BLOCK_TONES,
+  FORM_FIELD_LABELS,
+  FORM_FIELD_TYPES,
   type BlockAnimation,
+  type FormField,
+  type FormFieldType,
   parseVideoUrl,
   SITE_BLOCK_LIMITS,
   MARQUEE_SEPARATORS,
@@ -113,6 +117,122 @@ function Area({ value, onChange, max, rows = 5, placeholder, mono, ai }: { value
       spellCheck={!mono}
       onChange={(e) => onChange(e.target.value)}
     />
+  );
+}
+
+// ── Forms ────────────────────────────────────────────────────────────────────
+
+const CHOICE_TYPES: FormFieldType[] = ["select", "radio", "checkboxes"];
+
+function nextFieldId(fields: FormField[]): string {
+  const used = new Set(fields.map((f) => f.id));
+  let n = fields.length + 1;
+  while (used.has(`f${n}`)) n++;
+  return `f${n}`;
+}
+
+function FormEditor({
+  block,
+  onChange,
+  type,
+}: {
+  block: Extract<SiteBlock, { type: "form" }>;
+  onChange: InspectorProps["onChange"];
+  type: (key: string) => (v: string) => void;
+}) {
+  const L = SITE_BLOCK_LIMITS;
+  const fields = block.fields;
+  const setFields = (next: FormField[], typing = false) => onChange({ fields: next }, typing);
+  const setField = (i: number, patch: Partial<FormField>, typing = false) => setFields(fields.map((f, j) => (j === i ? { ...f, ...patch } : f)), typing);
+  const changeType = (i: number, t: FormFieldType) => {
+    const f = fields[i];
+    const keepLabel = f.label && f.label !== FORM_FIELD_LABELS[f.type];
+    const options = CHOICE_TYPES.includes(t) ? (f.options?.length ? f.options : ["Option 1", "Option 2"]) : undefined;
+    setField(i, { type: t, label: keepLabel ? f.label : FORM_FIELD_LABELS[t], options });
+  };
+  return (
+    <>
+      <Field label="Heading">
+        <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
+      </Field>
+      <Field label="Text above the form (optional)">
+        <Area value={block.text} max={L.text} rows={2} onChange={type("text")} ai="line" />
+      </Field>
+      <div className="space-y-2">
+        <span className={labelCls}>
+          Questions ({fields.length}/{L.formFields})
+        </span>
+        {fields.map((f, i) => (
+          <div key={f.id} className="space-y-1.5 rounded-md border border-border p-2">
+            <div className="flex items-center gap-1.5">
+              <select className={cn(inputCls, "w-auto")} value={f.type} aria-label="Kind of question" onChange={(e) => changeType(i, e.target.value as FormFieldType)}>
+                {FORM_FIELD_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {FORM_FIELD_LABELS[t]}
+                  </option>
+                ))}
+              </select>
+              <span className="ml-auto flex gap-1">
+                <button type="button" className={smallBtn} disabled={i === 0} onClick={() => setFields(swap(fields, i, i - 1))} aria-label="Move up">
+                  <ArrowUp className="h-3 w-3" />
+                </button>
+                <button type="button" className={smallBtn} disabled={i === fields.length - 1} onClick={() => setFields(swap(fields, i, i + 1))} aria-label="Move down">
+                  <ArrowDown className="h-3 w-3" />
+                </button>
+                <button type="button" className={smallBtn} onClick={() => setFields(fields.filter((_, j) => j !== i))} aria-label="Remove question">
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            </div>
+            <input className={inputCls} value={f.label} maxLength={L.formLabel} placeholder="The question" aria-label="Question" onChange={(e) => setField(i, { label: e.target.value }, true)} />
+            {CHOICE_TYPES.includes(f.type) ? (
+              <Field label="Choices, one per line">
+                <textarea
+                  className={cn(inputCls, "resize-y")}
+                  rows={Math.min(6, Math.max(2, (f.options ?? []).length))}
+                  value={(f.options ?? []).join("\n")}
+                  onChange={(e) =>
+                    setField(
+                      i,
+                      {
+                        options: e.target.value
+                          .split("\n")
+                          .map((o) => o.slice(0, L.formOption))
+                          .slice(0, L.formOptions),
+                      },
+                      true,
+                    )
+                  }
+                />
+              </Field>
+            ) : f.type !== "date" ? (
+              <input className={inputCls} value={f.placeholder ?? ""} maxLength={L.formLabel} placeholder="Hint inside the box (optional)" aria-label="Hint inside the box" onChange={(e) => setField(i, { placeholder: e.target.value || undefined }, true)} />
+            ) : null}
+            <div className="flex items-center justify-between text-sm">
+              <span>Must be answered</span>
+              <Switch checked={f.required} onCheckedChange={(on) => setField(i, { required: on })} aria-label="Must be answered" />
+            </div>
+          </div>
+        ))}
+        {fields.length < L.formFields ? (
+          <button type="button" className={smallBtn} onClick={() => setFields([...fields, { id: nextFieldId(fields), type: "text", label: "", required: false }])}>
+            <Plus className="h-3.5 w-3.5" /> Add a question
+          </button>
+        ) : null}
+      </div>
+      <Field label="Button">
+        <Text value={block.submitLabel} max={L.label} onChange={type("submitLabel")} />
+      </Field>
+      <Field label="Thank-you message" hint="Shows in place of the form once it's sent.">
+        <Area value={block.successMessage} max={200} rows={2} onChange={type("successMessage")} />
+      </Field>
+      <Field label="Name in your leads (optional)" hint="What the lead is for in Everdoer, e.g. Spring clean-up sign-up. Blank uses the heading.">
+        <Text value={block.leadLabel} max={120} onChange={type("leadLabel")} />
+      </Field>
+      <p className={hintCls}>
+        Answers arrive in Everdoer as a lead, with the same spam and bot checks as your quote form. The first Name, Email and Phone questions fill in the lead&apos;s contact details; every other answer goes in its notes.
+      </p>
+    </>
   );
 }
 
@@ -760,6 +880,9 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
           <p className={hintCls}>All items show open here so you can edit them; visitors click to open.</p>
         </>
       );
+      break;
+    case "form":
+      body = <FormEditor block={block} onChange={onChange} type={type} />;
       break;
     case "embed":
       body = (
