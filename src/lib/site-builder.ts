@@ -282,6 +282,20 @@ export function applyTextEdit<D extends TextDraft>(
     const v = clip(raw, MAX[target], false);
     return edits({ ...e, [target]: v || null });
   }
+  if (target === "footer.text" || target === "header.announcement.text") {
+    const footer = target === "footer.text";
+    const v = clip(raw, footer ? SITE_PART_LIMITS.footerText : SITE_PART_LIMITS.announcement, footer);
+    const p = draft.parts ?? {};
+    if (footer) {
+      const next = { ...(p.footer ?? {}) };
+      if (v) next.text = v;
+      else delete next.text;
+      return { ...draft, parts: { ...p, footer: next } };
+    }
+    // An announcement can't be empty: clearing it on the page is refused (remove it in the panel).
+    if (!v || !p.header?.announcement) return null;
+    return { ...draft, parts: { ...p, header: { ...p.header, announcement: { ...p.header.announcement, text: v } } } };
+  }
   if (target === "hero.kicker") {
     const v = clip(raw, SITE_PART_LIMITS.kicker, false);
     const hero = { ...(draft.parts?.hero ?? {}) };

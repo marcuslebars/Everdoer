@@ -14,6 +14,16 @@ export const BLOCK_TONES = ["plain", "tinted", "brand"] as const;
 export type BlockTone = (typeof BLOCK_TONES)[number];
 
 export const SOCIAL_NETWORKS = ["facebook", "instagram", "tiktok", "youtube", "linkedin", "x", "google", "nextdoor"] as const;
+export const SOCIAL_NETWORK_LABELS: Record<SocialNetwork, string> = {
+  facebook: "Facebook",
+  instagram: "Instagram",
+  tiktok: "TikTok",
+  youtube: "YouTube",
+  linkedin: "LinkedIn",
+  x: "X",
+  google: "Google",
+  nextdoor: "Nextdoor",
+};
 export type SocialNetwork = (typeof SOCIAL_NETWORKS)[number];
 
 export const SITE_BLOCK_LIMITS = {

@@ -16,7 +16,7 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
-import { applyLayout, ART_CSS, ART_SCRIPT, BLOCK_CSS, blockHref, fxLoaderScript, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, TILT_SCRIPT, usesArt, usesFx, usesReveal, usesTilt, type BlockRenderContext } from "./site-render-blocks";
+import { applyLayout, SOCIAL_LABELS, ART_CSS, ART_SCRIPT, BLOCK_CSS, blockHref, fxLoaderScript, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, TILT_SCRIPT, usesArt, usesFx, usesReveal, usesTilt, type BlockRenderContext } from "./site-render-blocks";
 import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
@@ -1005,15 +1005,36 @@ function documentHtml(
   const stockCredit = stock
     ? `Top photo by <a href="${safeHref(stock.photographerUrl) ?? "https://unsplash.com/"}" rel="noopener nofollow" target="_blank">${esc(stock.photographer)}</a> on <a href="${safeHref(stock.pageUrl) ?? "https://unsplash.com/"}" rel="noopener nofollow" target="_blank">Unsplash</a>`
     : "";
-  const footer = `<footer class="foot">
+  // The owner's header and footer settings (src/lib/site-parts.ts); without them, as before.
+  const hd = content.settings.parts?.header;
+  const ft = content.settings.parts?.footer;
+  const partData = (id: string) => (opts.editor ? ` data-block="${id}"` : "");
+  const inkFor = (bg: string | undefined) => (bg ? (luminance(bg) < 0.4 ? " ink-light" : " ink-dark") : "");
+  const footLinks = (ft?.links ?? [])
+    .map((l) => {
+      const href = blockHref(l.href, hasForm);
+      return href ? `<li><a href="${href}"${/^https?:/.test(l.href) ? ' rel="noopener"' : ""}>${esc(l.label)}</a></li>` : "";
+    })
+    .join("");
+  const footSocials = (ft?.socials ?? [])
+    .map((x) => {
+      const href = safeHref(x.url);
+      return href ? `<li><a href="${href}" rel="noopener me" target="_blank">${esc(SOCIAL_LABELS[x.network])}</a></li>` : "";
+    })
+    .join("");
+  const footer = `<footer${partData(PART_IDS.footer)} class="foot${inkFor(ft?.bgColor)}"${ft?.bgColor ? ` style="background:${ft.bgColor}"` : ""}>
   <div class="wrap">
     <div>
       <p class="foot-name">${esc(f.name)}</p>
-      ${tel ? `<p><a href="${esc(tel)}" class="phone-num">${esc(f.phoneDisplay)}</a></p>` : ""}
-      ${f.serviceArea ? `<p>${esc(f.serviceArea)}</p>` : ""}
-      ${website ? `<p><a href="${website}" rel="noopener">${isPricePage ? "Visit our main site" : "Our website"}</a></p>` : ""}
+      ${ft?.text ? `<div class="foot-text"${editAttr(opts, "footer.text", true)}>${ft.text.split(/\n{2,}/).map((p) => `<p>${p.split("\n").map(rich).join("<br>")}</p>`).join("")}</div>` : ""}
+      ${!ft?.hideContact && tel ? `<p><a href="${esc(tel)}" class="phone-num">${esc(f.phoneDisplay)}</a></p>` : ""}
+      ${!ft?.hideContact && f.serviceArea ? `<p>${esc(f.serviceArea)}</p>` : ""}
+      ${!ft?.hideContact && website ? `<p><a href="${website}" rel="noopener">${isPricePage ? "Visit our main site" : "Our website"}</a></p>` : ""}
+      ${footSocials ? `<ul class="foot-social" aria-label="Find us online">${footSocials}</ul>` : ""}
     </div>
-    ${areas ? `<nav class="foot-areas" aria-label="Areas we serve"><p class="foot-name">Areas we serve</p><ul>${areas}</ul></nav>` : ""}
+    ${footLinks ? `<nav class="foot-links" aria-label="More links"><ul>${footLinks}</ul></nav>` : ""}
+    ${areas && !ft?.hideAreas ? `<nav class="foot-areas" aria-label="Areas we serve"><p class="foot-name">Areas we serve</p><ul>${areas}</ul></nav>` : ""}
+    ${ft?.copyright ? `<p class="credit foot-copy">© ${new Date().getFullYear()} ${esc(f.name)}</p>` : ""}
     ${stockCredit ? `<p class="credit photo-credit">${stockCredit}</p>` : ""}
     ${credit ? `<p class="credit"><a href="${credit}" rel="noopener">Powered by Everdoer</a></p>` : ""}
   </div>
@@ -1027,6 +1048,21 @@ function documentHtml(
   const art = usesArt(main);
   const homeLink = extra.home ? "#main" : esc(pageHref(opts, null));
   const menu = menuHtml(content, opts, extra.home ? null : (extra.path ?? null));
+  const headerLogo = hd?.logo ? safeHref(hd.logo.url) : logo;
+  const brandMode = hd?.brand ?? (headerLogo ? "logo" : "name");
+  const logoImg = headerLogo ? `<img src="${headerLogo}" alt="${esc(f.name)} logo"${hd?.logoHeight ? ` style="max-height:${hd.logoHeight}px;max-width:${hd.logoHeight * 4}px"` : ""}>` : "";
+  const brandHtml = brandMode === "name" || !logoImg ? `<span class="wordmark">${esc(f.name)}</span>` : brandMode === "both" ? `${logoImg}<span class="wordmark">${esc(f.name)}</span>` : logoImg;
+  const headerBtnHref = hd?.button ? blockHref(hd.button.href, hasForm) : null;
+  // The phone link sits in topLinks (each page builds its own); the owner can hide it and add a button.
+  const topLinks = [
+    hd?.hidePhone ? (extra.topLinks ?? "").replace(/<a class="top-phone"[\s\S]*?<\/a>/, "") : (extra.topLinks ?? ""),
+    hd?.button && headerBtnHref ? `<a class="btn btn-accent top-btn" href="${headerBtnHref}"${/^https?:/.test(hd.button.href) ? ' rel="noopener"' : ""}>${esc(hd.button.label)}</a>` : "",
+  ].join("");
+  const ann = hd?.announcement;
+  const annHref = ann?.href ? blockHref(ann.href, hasForm) : null;
+  const announce = ann
+    ? `<div class="announce${inkFor(ann.bgColor ?? undefined) || " ink-light"}"${ann.bgColor ? ` style="background:${ann.bgColor}"` : ""}>${annHref ? `<a href="${annHref}"${editAttr(opts, "header.announcement.text")}>${rich(ann.text)}</a>` : `<span${editAttr(opts, "header.announcement.text")}>${rich(ann.text)}</span>`}</div>`
+    : "";
   return `<!doctype html>
 <html lang="en-CA">
 <head>
@@ -1035,10 +1071,10 @@ ${head(content, opts, theme, look, meta)}
 <body class="look-${look}">
 <a class="skip" href="#main">Skip to content</a>
 ${opts.preview ? '<div class="preview">Preview. Only you can see this until the page is published.</div>' : ""}
-<div class="top"><div class="wrap">
-  <a class="brand" href="${homeLink}" aria-label="${esc(f.name)}${extra.home ? "" : " home page"}">${logo ? `<img src="${logo}" alt="${esc(f.name)} logo">` : `<span class="wordmark">${esc(f.name)}</span>`}</a>
+${announce}<div${partData(PART_IDS.header)} class="top${hd?.sticky ? " top-sticky" : ""}${inkFor(hd?.bgColor)}"${hd?.bgColor ? ` style="background:${hd.bgColor}"` : ""}><div class="wrap">
+  <a class="brand" href="${homeLink}" aria-label="${esc(f.name)}${extra.home ? "" : " home page"}">${brandHtml}</a>
   ${menu}
-  ${extra.topLinks ? `<div class="top-links">${extra.topLinks}</div>` : ""}
+  ${topLinks ? `<div class="top-links">${topLinks}</div>` : ""}
 </div></div>
 <main id="main">
 ${art ? `<style>${ART_CSS}</style>\n` : ""}${main}

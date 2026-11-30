@@ -1,8 +1,11 @@
-import { HERO_PHOTO_PLACES, SITE_PART_LIMITS, type HeroPhotoPlace, type SiteHero, type SiteParts } from "@/lib/site-parts";
+import { HERO_PHOTO_PLACES, SITE_PART_LIMITS, type HeroPhotoPlace, type SiteFooter, type SiteHeader, type SiteHero, type SiteParts } from "@/lib/site-parts";
 
 import { cleanLine, PHOTO_FX, type BlockLayout } from "@/lib/site-blocks";
 
-import { cleanImage, cleanLink, parseBlockLayout } from "./site-blocks";
+import { cleanBlockHref, cleanImage, cleanLink, cleanSocial, cleanText, parseBlockLayout } from "./site-blocks";
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const hex = (v: unknown) => (typeof v === "string" && HEX.test(v) ? v.toLowerCase() : undefined);
 
 /** The builder's parts (hero…), untrusted: unknown fields dropped, every value checked. Undefined when empty. */
 export function parseSiteParts(raw: unknown): SiteParts | undefined {
@@ -11,6 +14,51 @@ export function parseSiteParts(raw: unknown): SiteParts | undefined {
   const out: SiteParts = {};
   const hero = parseHero(r.hero);
   if (hero) out.hero = hero;
+  const header = parseHeader(r.header);
+  if (header) out.header = header;
+  const footer = parseFooter(r.footer);
+  if (footer) out.footer = footer;
+  return Object.keys(out).length ? out : undefined;
+}
+
+function parseHeader(raw: unknown): SiteHeader | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: SiteHeader = {};
+  const logo = cleanImage(r.logo);
+  if (logo) out.logo = logo;
+  const [min, max] = SITE_PART_LIMITS.logoHeight;
+  if (typeof r.logoHeight === "number" && Number.isFinite(r.logoHeight)) out.logoHeight = Math.min(max, Math.max(min, Math.round(r.logoHeight)));
+  if (r.brand === "logo" || r.brand === "name" || r.brand === "both") out.brand = r.brand;
+  if (r.sticky === true) out.sticky = true;
+  if (r.hidePhone === true) out.hidePhone = true;
+  const bg = hex(r.bgColor);
+  if (bg) out.bgColor = bg;
+  const button = cleanLink(r.button);
+  if (button) out.button = button;
+  const a = r.announcement as Record<string, unknown> | null | undefined;
+  const text = a && typeof a === "object" ? cleanLine(a.text, SITE_PART_LIMITS.announcement) : "";
+  if (text) {
+    const href = cleanBlockHref(a!.href);
+    const abg = hex(a!.bgColor);
+    out.announcement = { text, ...(href ? { href } : {}), ...(abg ? { bgColor: abg } : {}) };
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function parseFooter(raw: unknown): SiteFooter | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const out: SiteFooter = {};
+  const text = cleanText(r.text, SITE_PART_LIMITS.footerText);
+  if (text) out.text = text;
+  const links = (Array.isArray(r.links) ? r.links : []).map(cleanLink).filter((l): l is NonNullable<typeof l> => Boolean(l)).slice(0, SITE_PART_LIMITS.footerLinks);
+  if (links.length) out.links = links;
+  const socials = (Array.isArray(r.socials) ? r.socials : []).map(cleanSocial).filter((x): x is NonNullable<typeof x> => Boolean(x)).slice(0, SITE_PART_LIMITS.socials);
+  if (socials.length) out.socials = socials;
+  for (const k of ["hideContact", "hideAreas", "copyright"] as const) if (r[k] === true) out[k] = true;
+  const bg = hex(r.bgColor);
+  if (bg) out.bgColor = bg;
   return Object.keys(out).length ? out : undefined;
 }
 

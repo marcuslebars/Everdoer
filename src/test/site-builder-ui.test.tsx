@@ -1,4 +1,5 @@
 /** The drag-and-drop site builder screen (docs/site-builder.md): helpers, editing, preview, saving. */
+import type { SiteParts } from "@/lib/site-parts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -483,5 +484,15 @@ describe("top of page", () => {
     const where = { pageId: null, faqs: [], steps: [] };
     expect(applyTextEdit(base, "hero.kicker", "  Since   2009 ", where)!.parts).toEqual({ hero: { kicker: "Since 2009" } });
     expect(applyTextEdit({ ...base, parts: { hero: { kicker: "x", hideCall: true } } }, "hero.kicker", "  ", where)!.parts).toEqual({ hero: { hideCall: true } });
+  });
+});
+
+describe("header and footer text on the page", () => {
+  const where = { pageId: null, faqs: [], steps: [] };
+  const base = { blocks: [] as SiteBlock[], customPages: [], menu: null, edits: {} as SiteEditsDraft, parts: { header: { announcement: { text: "Old", href: "#quote" } } } as SiteParts };
+  it("edits the footer text and the announcement, refusing an empty announcement", () => {
+    expect(applyTextEdit(base, "footer.text", "Family run\n\nInsured", where)!.parts!.footer).toEqual({ text: "Family run\n\nInsured" });
+    expect(applyTextEdit(base, "header.announcement.text", " New  deal ", where)!.parts!.header).toEqual({ announcement: { text: "New deal", href: "#quote" } });
+    expect(applyTextEdit(base, "header.announcement.text", "  ", where)).toBeNull();
   });
 });

@@ -931,3 +931,53 @@ describe("top of page (hero)", () => {
     expect(hero).toContain("has-art");
   });
 });
+
+describe("header and footer", () => {
+  const withParts = (parts: unknown) => {
+    const c = content([]);
+    return { ...c, facts: { ...c.facts, logoUrl: "https://img.example/company-logo.png" }, settings: { ...c.settings, parts: parseSiteParts(parts) } } as typeof c;
+  };
+
+  it("parses the header and footer, keeping only checked values", () => {
+    expect(
+      parseSiteParts({
+        header: { logo: { url: "https://img.example/l.png", alt: "" }, logoHeight: 500, brand: "both", sticky: true, bgColor: "#0F172A", hidePhone: true, button: { label: "Quote", href: "#quote" }, announcement: { text: " Spring ", href: "javascript:x", bgColor: "red" } },
+        footer: { text: "Line one\nLine two", links: [{ label: "Privacy", href: "https://example.com/p" }, { label: "Bad", href: "javascript:x" }], socials: [{ network: "facebook", url: "https://facebook.com/x" }, { network: "myspace", url: "https://x" }], hideAreas: true, copyright: true, bgColor: "#111827" },
+      }),
+    ).toEqual({
+      header: { logo: { url: "https://img.example/l.png", alt: "" }, logoHeight: 96, brand: "both", sticky: true, hidePhone: true, bgColor: "#0f172a", button: { label: "Quote", href: "#quote" }, announcement: { text: "Spring" } },
+      footer: { text: "Line one\nLine two", links: [{ label: "Privacy", href: "https://example.com/p" }], socials: [{ network: "facebook", url: "https://facebook.com/x" }], hideAreas: true, copyright: true, bgColor: "#111827" },
+    });
+    expect(parseSiteParts({ header: { announcement: { text: "  " } } })).toBeUndefined();
+  });
+
+  it("draws the header: strip, logo and name, size, sticky, colour, button, no phone", () => {
+    const html = renderSitePage(
+      withParts({ header: { logo: { url: "https://img.example/mine.png", alt: "" }, brand: "both", logoHeight: 60, sticky: true, bgColor: "#0f172a", hidePhone: true, button: { label: "Get <a> quote", href: "#quote" }, announcement: { text: "Spring ==10% off==", href: "#quote" } } }),
+      opts,
+    );
+    expect(html).toContain('<div class="announce ink-light"><a href="#quote">Spring <mark class="hl">10% off</mark></a></div><div class="top top-sticky ink-light" style="background:#0f172a">');
+    expect(html).toContain('<img src="https://img.example/mine.png" alt="Northshore Snow &amp; Property logo" style="max-height:60px;max-width:240px"><span class="wordmark">');
+    expect(html).not.toContain('class="top-phone"');
+    expect(html).toContain('<a class="btn btn-accent top-btn" href="#quote">Get &lt;a&gt; quote</a>');
+    const plain = renderSitePage(withParts(undefined), opts);
+    expect(plain).toContain('<div class="top"><div class="wrap">');
+    expect(plain).toContain('<img src="https://img.example/company-logo.png" alt="Northshore Snow &amp; Property logo">');
+  });
+
+  it("draws the footer: text, links, social pages, what shows, colour, and is selectable in the builder", () => {
+    const parts = { footer: { text: "Family run.\n<b>Insured</b>", links: [{ label: "Privacy", href: "https://example.com/p" }], socials: [{ network: "instagram", url: "https://instagram.com/x" }], hideContact: true, copyright: true, bgColor: "#fef3c7" } };
+    const html = renderSitePage(withParts(parts), opts);
+    const foot = /<footer[\s\S]*?<\/footer>/.exec(html)?.[0] ?? "";
+    expect(foot).toContain('<footer class="foot ink-dark" style="background:#fef3c7">');
+    expect(foot).toContain('<div class="foot-text"><p>Family run.<br>&lt;b&gt;Insured&lt;/b&gt;</p></div>');
+    expect(foot).toContain('<nav class="foot-links" aria-label="More links"><ul><li><a href="https://example.com/p" rel="noopener">Privacy</a></li></ul></nav>');
+    expect(foot).toContain('<ul class="foot-social" aria-label="Find us online"><li><a href="https://instagram.com/x" rel="noopener me" target="_blank">Instagram</a></li></ul>');
+    expect(foot).not.toContain('class="phone-num"');
+    expect(foot).toContain(`© ${new Date().getFullYear()} Northshore Snow &amp; Property`);
+    const ed = renderSitePage(withParts(parts), { ...opts, editor: true });
+    expect(ed).toContain('<footer data-block="@footer" class="foot');
+    expect(ed).toContain('<div data-block="@header" class="top"');
+    expect(ed).toContain('data-edit="footer.text"');
+  });
+});
