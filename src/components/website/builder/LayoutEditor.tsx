@@ -115,11 +115,11 @@ export function LayoutEditor({
       />
       <p className="-mt-2 text-[11px] text-muted-foreground">Tip: drag the handle at the bottom of the block on the page, or its sides for the width.</p>
 
-      {type === "gallery" || type === "testimonials" ? (
+      {type === "gallery" || type === "testimonials" || type === "stats" || type === "pricing" || type === "team" || type === "features" ? (
         <div>
           <span className={labelCls}>Columns</span>
           <div className="flex gap-1">
-            {(type === "gallery" ? [2, 3, 4, 5, 6] : [1, 2, 3]).map((n) => (
+            {(type === "gallery" ? [2, 3, 4, 5, 6] : type === "testimonials" ? [1, 2, 3] : [2, 3, 4]).map((n) => (
               <button key={n} type="button" className={cn(smallBtn, l.columns === n && on)} aria-pressed={l.columns === n} onClick={() => onChange({ columns: l.columns === n ? undefined : n })}>
                 {n}
               </button>

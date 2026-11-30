@@ -159,6 +159,9 @@ describe("parsing the block list", () => {
       video: { url: "https://youtu.be/dQw4w9WgXcQ" },
       testimonials: { items: [{ quote: "Great job.", name: "Pat" }] },
       embed: { html: "<p>hi</p>" },
+      beforeafter: { before: { url: "https://img.example/b.jpg", alt: "" }, after: { url: "https://img.example/a.jpg", alt: "" } },
+      logos: { images: [{ url: "https://img.example/l.png", alt: "WSIB" }] },
+      map: { address: "Barrie, ON" },
     };
     for (const type of CUSTOM_BLOCK_TYPES) {
       const [b] = parseSiteBlocks([{ ...blockTemplate(type, `new-${type.replace("_", "-")}`), ...filled[type] }])!;
@@ -1023,5 +1026,55 @@ describe("search and sharing", () => {
     expect(d.title).not.toBe("Mine");
     expect(d.title).toContain("Northshore");
     expect(d.description.length).toBeGreaterThan(20);
+  });
+});
+
+describe("more blocks", () => {
+  const img = (n: string) => ({ url: `https://img.example/${n}.jpg`, alt: n });
+  it("parses each new block, dropping what can't show", () => {
+    const parsed = parseSiteBlocks([
+      { id: "bfa", type: "beforeafter", before: img("b"), after: img("a"), caption: "Driveway" },
+      { id: "bfx", type: "beforeafter", before: { url: "javascript:x" }, after: null },
+      { id: "sts", type: "stats", items: [{ value: "1,200+", label: "Jobs" }, { value: "", label: "x" }], count: false },
+      { id: "prc", type: "pricing", heading: "Plans", items: [{ name: "Season", price: "$450", period: "per season", features: ["Salt", "", "Walkway"], button: { label: "Go", href: "javascript:x" }, featured: true }] },
+      { id: "tea", type: "team", items: [{ name: "Alex", role: "Owner", bio: "Hi", photo: img("alex") }, { role: "no name" }] },
+      { id: "fea", type: "features", items: [{ icon: "<svg>", title: "Insured", text: "Yes" }] },
+      { id: "lgs", type: "logos", images: [img("wsib")], grayscale: false },
+      { id: "mpx", type: "map", address: "Barrie, ON", height: 9999 },
+      { id: "spc", type: "spacer", height: 2, line: true },
+    ]).filter((b) => b.type !== "section");
+    expect(parsed.map((b) => b.id)).toEqual(["bfa", "sts", "prc", "tea", "fea", "lgs", "mpx", "spc"]);
+    const by = Object.fromEntries(parsed.map((b) => [b.id, b])) as unknown as Record<string, Record<string, unknown>>;
+    expect(by.sts).toMatchObject({ items: [{ value: "1,200+", label: "Jobs" }], count: false });
+    expect(by.prc).toMatchObject({ items: [{ name: "Season", features: ["Salt", "Walkway"], button: null, featured: true }] });
+    expect(by.tea).toMatchObject({ items: [{ name: "Alex", role: "Owner", bio: "Hi", photo: img("alex") }] });
+    expect(by.fea).toMatchObject({ items: [{ icon: "check", title: "Insured" }] });
+    expect(by.mpx).toMatchObject({ height: 800 });
+    expect(by.spc).toMatchObject({ height: 8, line: true });
+  });
+
+  it("draws them with escaped text, and adds the slider and counting script only when needed", () => {
+    const html = renderSitePage(
+      content([
+        { id: "bfa", type: "beforeafter", before: img("b"), after: img("a"), caption: "<b>Driveway</b>" },
+        { id: "sts", type: "stats", items: [{ value: "1,200+", label: "Jobs <done>" }] },
+        { id: "prc", type: "pricing", heading: "Plans", items: [{ name: "Season", price: "$450", period: "per season", features: ["Salt <incl>"], button: { label: "Quote", href: "#quote" }, featured: true }] },
+        { id: "tea", type: "team", items: [{ name: "Sam Ray", role: "Crew", bio: "", photo: null }] },
+        { id: "fea", type: "features", items: [{ icon: "shield_check", title: "Insured", text: "" }] },
+        { id: "mpx", type: "map", address: "Barrie & area", height: 400 },
+      ]),
+      opts,
+    );
+    expect(html).toContain('<input class="ba-range" type="range" min="0" max="100" value="50" aria-label="Slide to compare before and after">');
+    expect(html).toContain("<figcaption>&lt;b&gt;Driveway&lt;/b&gt;</figcaption>");
+    expect(html).toContain('<strong class="stat-num" data-count>1,200+</strong><span>Jobs &lt;done&gt;</span>');
+    expect(html).toContain('<li class="plan plan-featured"><span class="plan-badge">Most popular</span>');
+    expect(html).toContain("<span>Salt &lt;incl&gt;</span>");
+    expect(html).toContain('<div class="team-photo"><span aria-hidden="true">SR</span></div>');
+    expect(html).toMatch(/<span class="feat-icon"><svg [^>]*aria-hidden="true">/);
+    expect(html).toContain('src="https://www.google.com/maps?q=Barrie%20%26%20area&amp;output=embed"');
+    expect(html).toContain('querySelectorAll(".ba")');
+    const plain = renderSitePage(content([{ id: "fea", type: "features", items: [{ icon: "star", title: "Good" }] }]), opts);
+    expect(plain).not.toContain('querySelectorAll(".ba")');
   });
 });

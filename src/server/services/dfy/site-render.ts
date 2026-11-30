@@ -16,7 +16,7 @@ import {
   type SiteFacts,
   type SiteService,
 } from "./site-content";
-import { applyLayout, SOCIAL_LABELS, ART_CSS, ART_SCRIPT, BLOCK_CSS, blockHref, fxLoaderScript, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, TILT_SCRIPT, usesArt, usesFx, usesReveal, usesTilt, type BlockRenderContext } from "./site-render-blocks";
+import { applyLayout, SOCIAL_LABELS, ART_CSS, ART_SCRIPT, BLOCK_CSS, blockHref, fxLoaderScript, BLOCKS_SCRIPT, usesBlocksScript, renderCustomBlock, REVEAL_SCRIPT, stitchDividers, TILT_SCRIPT, usesArt, usesFx, usesReveal, usesTilt, type BlockRenderContext } from "./site-render-blocks";
 import { customPagePaths, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SiteServicePage } from "./site-pages";
 
 /**
@@ -1101,6 +1101,7 @@ ${!opts.editor && usesReveal(main) ? `<script>${REVEAL_SCRIPT}</script>` : ""}
 ${art ? `<script>${ART_SCRIPT}</script>` : ""}
 ${usesFx(main) ? `<script>${fxLoaderScript(opts.fxScriptUrl ?? null)}</script>` : ""}
 ${usesTilt(main) ? `<script>${TILT_SCRIPT}</script>` : ""}
+${usesBlocksScript(main) ? `<script>${BLOCKS_SCRIPT}</script>` : ""}
 ${statsScript(opts, extra.path ?? "")}
 </body>
 </html>`;

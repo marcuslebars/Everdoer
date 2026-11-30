@@ -17,6 +17,7 @@ import {
   type SiteBlock,
   type SocialNetwork,
 } from "@/lib/site-blocks";
+import { FEATURE_ICON_LABELS, FEATURE_ICONS, featureIconSvg } from "@/lib/site-feature-icons";
 import { cn } from "@/lib/utils";
 
 import { ArtEditor } from "./ArtEditor";
@@ -424,6 +425,237 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onClose
                 <Plus className="h-3.5 w-3.5" /> Add a link
               </button>
             ) : null}
+          </div>
+        </>
+      );
+      break;
+    case "beforeafter":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          {(["before", "after"] as const).map((side) => (
+            <div key={side}>
+              <span className={labelCls}>{side === "before" ? "Before photo" : "After photo"}</span>
+              {block[side] ? (
+                <ImageRow image={block[side]!} onChange={(img) => onChange({ [side]: img }, true)} onRemove={() => onChange({ [side]: null })} />
+              ) : (
+                <ImagePicker label={side === "before" ? "Add the before photo" : "Add the after photo"} onPick={(img) => onChange({ [side]: img })} uploadImage={uploadImage} photos={photos} />
+              )}
+            </div>
+          ))}
+          <Field label="Caption">
+            <Text value={block.caption} max={L.short} placeholder="Driveway sealing in Barrie" onChange={type("caption")} />
+          </Field>
+          <p className={hintCls}>Visitors drag the line (or use the arrow keys) to compare. Photos the same shape and angle work best.</p>
+        </>
+      );
+      break;
+    case "stats":
+      body = (
+        <>
+          <Field label="Heading (optional)">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          {block.items.map((it, i) => (
+            <div key={i} className="flex gap-1.5">
+              <input className={cn(inputCls, "w-28 flex-none")} value={it.value} maxLength={16} placeholder="1,200+" onChange={(e) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) }, true)} />
+              <input className={inputCls} value={it.label} maxLength={60} placeholder="Jobs done" onChange={(e) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)) }, true)} />
+              <button type="button" className={smallBtn} onClick={() => onChange({ items: block.items.filter((_, j) => j !== i) })} aria-label="Remove">
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+          {block.items.length < L.statsItems ? (
+            <button type="button" className={smallBtn} onClick={() => onChange({ items: [...block.items, { value: "", label: "" }] })}>
+              <Plus className="h-3.5 w-3.5" /> Add a number
+            </button>
+          ) : null}
+          <div className="flex items-center justify-between text-sm">
+            <span>Count up as they scroll into view</span>
+            <Switch checked={block.count} onCheckedChange={(on) => onChange({ count: on })} aria-label="Count up" />
+          </div>
+        </>
+      );
+      break;
+    case "pricing":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <Field label="Line under the heading (optional)">
+            <Text value={block.text} max={L.short} onChange={type("text")} />
+          </Field>
+          {block.items.map((it, i) => {
+            const setPlan = (patch: Partial<typeof it>, typing = true) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, ...patch } : x)) }, typing);
+            return (
+              <div key={i} className="space-y-1.5 rounded-md border border-border p-2">
+                <input className={inputCls} value={it.name} maxLength={40} placeholder="Plan name" onChange={(e) => setPlan({ name: e.target.value })} />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input className={inputCls} value={it.price} maxLength={20} placeholder="$450" onChange={(e) => setPlan({ price: e.target.value })} />
+                  <input className={inputCls} value={it.period} maxLength={30} placeholder="per season" onChange={(e) => setPlan({ period: e.target.value })} />
+                </div>
+                <Area value={it.features.join("\n")} max={900} rows={3} placeholder={"One per line\nSalt included"} onChange={(v) => setPlan({ features: v.split("\n").slice(0, L.pricingFeatures) })} />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input className={inputCls} value={it.button?.label ?? ""} maxLength={L.label} placeholder="Button: Get a quote" onChange={(e) => setPlan({ button: e.target.value || it.button?.href ? { label: e.target.value, href: it.button?.href ?? "#quote" } : null })} />
+                  <input className={inputCls} value={it.button?.href ?? ""} placeholder="#quote" onChange={(e) => setPlan({ button: { label: it.button?.label ?? "", href: e.target.value.trim() } })} />
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span>Most popular</span>
+                  <Switch checked={it.featured} onCheckedChange={(on) => setPlan({ featured: on }, false)} aria-label="Most popular" />
+                </div>
+                <button type="button" className={smallBtn} onClick={() => onChange({ items: block.items.filter((_, j) => j !== i) })}>
+                  <X className="h-3 w-3" /> Remove plan
+                </button>
+              </div>
+            );
+          })}
+          {block.items.length < L.pricingItems ? (
+            <button type="button" className={smallBtn} onClick={() => onChange({ items: [...block.items, { name: "", price: "", period: "", features: [], button: { label: "Get a quote", href: "#quote" }, featured: false }] })}>
+              <Plus className="h-3.5 w-3.5" /> Add a plan
+            </button>
+          ) : null}
+        </>
+      );
+      break;
+    case "team":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          {block.items.map((it, i) => {
+            const setPerson = (patch: Partial<typeof it>, typing = true) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, ...patch } : x)) }, typing);
+            return (
+              <div key={i} className="space-y-1.5 rounded-md border border-border p-2">
+                {it.photo ? (
+                  <ImageRow image={it.photo} onChange={(img) => setPerson({ photo: img })} onRemove={() => setPerson({ photo: null }, false)} />
+                ) : (
+                  <ImagePicker label="Add a photo" onPick={(img) => setPerson({ photo: img }, false)} uploadImage={uploadImage} photos={photos} />
+                )}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input className={inputCls} value={it.name} maxLength={60} placeholder="Name" onChange={(e) => setPerson({ name: e.target.value })} />
+                  <input className={inputCls} value={it.role} maxLength={60} placeholder="Role" onChange={(e) => setPerson({ role: e.target.value })} />
+                </div>
+                <Area value={it.bio} max={300} rows={2} placeholder="A line about them (optional)" onChange={(v) => setPerson({ bio: v })} />
+                <button type="button" className={smallBtn} onClick={() => onChange({ items: block.items.filter((_, j) => j !== i) })}>
+                  <X className="h-3 w-3" /> Remove
+                </button>
+              </div>
+            );
+          })}
+          {block.items.length < L.teamItems ? (
+            <button type="button" className={smallBtn} onClick={() => onChange({ items: [...block.items, { name: "", role: "", bio: "", photo: null }] })}>
+              <Plus className="h-3.5 w-3.5" /> Add a person
+            </button>
+          ) : null}
+        </>
+      );
+      break;
+    case "features":
+      body = (
+        <>
+          <Field label="Heading">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          {block.items.map((it, i) => {
+            const setItem = (patch: Partial<typeof it>, typing = true) => onChange({ items: block.items.map((x, j) => (j === i ? { ...x, ...patch } : x)) }, typing);
+            return (
+              <div key={i} className="space-y-1.5 rounded-md border border-border p-2">
+                <div className="flex flex-wrap gap-1" role="group" aria-label="Icon">
+                  {FEATURE_ICONS.map((icon) => (
+                    <button
+                      key={icon}
+                      type="button"
+                      title={FEATURE_ICON_LABELS[icon]}
+                      aria-label={FEATURE_ICON_LABELS[icon]}
+                      aria-pressed={it.icon === icon}
+                      className={cn("grid h-7 w-7 place-items-center rounded border border-border hover:bg-secondary [&_svg]:h-4 [&_svg]:w-4", it.icon === icon && "border-primary bg-primary/10 text-primary")}
+                      onClick={() => setItem({ icon }, false)}
+                      dangerouslySetInnerHTML={{ __html: featureIconSvg(icon) }}
+                    />
+                  ))}
+                </div>
+                <input className={inputCls} value={it.title} maxLength={60} placeholder="Fully insured" onChange={(e) => setItem({ title: e.target.value })} />
+                <Area value={it.text} max={240} rows={2} placeholder="A short line" onChange={(v) => setItem({ text: v })} />
+                <button type="button" className={smallBtn} onClick={() => onChange({ items: block.items.filter((_, j) => j !== i) })}>
+                  <X className="h-3 w-3" /> Remove
+                </button>
+              </div>
+            );
+          })}
+          {block.items.length < L.featureItems ? (
+            <button type="button" className={smallBtn} onClick={() => onChange({ items: [...block.items, { icon: "check", title: "", text: "" }] })}>
+              <Plus className="h-3.5 w-3.5" /> Add a point
+            </button>
+          ) : null}
+        </>
+      );
+      break;
+    case "logos":
+      body = (
+        <>
+          <Field label="Heading (optional)">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <div className="space-y-2">
+            <span className={labelCls}>
+              Logos ({block.images.length}/{L.logoImages})
+            </span>
+            {block.images.map((im, i) => (
+              <ImageRow
+                key={`${im.url}-${i}`}
+                image={im}
+                onChange={(next) => onChange({ images: block.images.map((x, j) => (j === i ? next : x)) }, true)}
+                onRemove={() => onChange({ images: block.images.filter((_, j) => j !== i) })}
+                onUp={i > 0 ? () => onChange({ images: swap(block.images, i, i - 1) }) : undefined}
+                onDown={i < block.images.length - 1 ? () => onChange({ images: swap(block.images, i, i + 1) }) : undefined}
+              />
+            ))}
+            {block.images.length < L.logoImages ? <ImagePicker label="Add a logo" onPick={(img) => onChange({ images: [...block.images, img] })} uploadImage={uploadImage} photos={photos} /> : null}
+          </div>
+          <div className="flex items-center justify-between text-sm">
+            <span>Grey until the pointer is over them</span>
+            <Switch checked={block.grayscale} onCheckedChange={(on) => onChange({ grayscale: on })} aria-label="Grey logos" />
+          </div>
+          <p className={hintCls}>Describe each logo (WSIB, BBB…) so screen readers and Google know what it is.</p>
+        </>
+      );
+      break;
+    case "map":
+      body = (
+        <>
+          <Field label="Heading (optional)">
+            <Text value={block.heading} max={L.heading} onChange={type("heading")} />
+          </Field>
+          <Field label="Address or place" hint="Anything Google Maps understands: a street address, a town, a business name.">
+            <Text value={block.address} max={160} placeholder="123 Main St, Barrie, ON" onChange={type("address")} />
+          </Field>
+          <div>
+            <div className="mb-1 flex items-center justify-between text-xs">
+              <span className="font-medium text-foreground">Height</span>
+              <span className="text-muted-foreground">{block.height}px</span>
+            </div>
+            <input type="range" aria-label="Map height" className="w-full accent-[hsl(var(--primary))]" min={200} max={800} step={20} value={block.height} onChange={(e) => onChange({ height: Number(e.target.value) }, true)} />
+          </div>
+        </>
+      );
+      break;
+    case "spacer":
+      body = (
+        <>
+          <div>
+            <div className="mb-1 flex items-center justify-between text-xs">
+              <span className="font-medium text-foreground">Space</span>
+              <span className="text-muted-foreground">{block.height}px</span>
+            </div>
+            <input type="range" aria-label="Space" className="w-full accent-[hsl(var(--primary))]" min={8} max={L.spacerMax} step={4} value={block.height} onChange={(e) => onChange({ height: Number(e.target.value) }, true)} />
+          </div>
+          <div className="flex items-center justify-between text-sm">
+            <span>A thin line across</span>
+            <Switch checked={block.line} onCheckedChange={(on) => onChange({ line: on })} aria-label="Line" />
           </div>
         </>
       );

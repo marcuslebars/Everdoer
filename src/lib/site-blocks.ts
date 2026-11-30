@@ -4,9 +4,11 @@
  * src/server/services/dfy/site-blocks.ts) and the builder screen alike. No I/O.
  */
 
+import type { FeatureIcon } from "./site-feature-icons";
+
 export type SiteBlockSectionId = "services" | "steps" | "photos" | "about" | "reviews" | "faqs";
 
-export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion"] as const;
+export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion", "beforeafter", "stats", "pricing", "team", "features", "logos", "map", "spacer"] as const;
 export type CustomBlockType = (typeof CUSTOM_BLOCK_TYPES)[number];
 export type SiteBlockType = "section" | CustomBlockType;
 
@@ -49,6 +51,13 @@ export const SITE_BLOCK_LIMITS = {
   accordionItems: 20,
   accordionTitle: 140,
   accordionBody: 2000,
+  statsItems: 6,
+  pricingItems: 4,
+  pricingFeatures: 10,
+  teamItems: 12,
+  featureItems: 12,
+  logoImages: 12,
+  spacerMax: 240,
 } as const;
 
 export interface BlockLink {
@@ -252,7 +261,26 @@ export type SiteBlock =
       size: "small" | "large";
       separator: MarqueeSeparator;
     })
-  | (CustomBase & { type: "accordion"; heading: string; items: Array<{ title: string; body: string }>; openFirst: boolean });
+  | (CustomBase & { type: "accordion"; heading: string; items: Array<{ title: string; body: string }>; openFirst: boolean })
+  | (CustomBase & { type: "beforeafter"; heading: string; before: BlockImage | null; after: BlockImage | null; caption: string })
+  | (CustomBase & { type: "stats"; heading: string; items: Array<{ value: string; label: string }>; /** Numbers count up as they scroll into view. */ count: boolean })
+  | (CustomBase & { type: "pricing"; heading: string; text: string; items: PricingPlan[] })
+  | (CustomBase & { type: "team"; heading: string; items: Array<{ name: string; role: string; bio: string; photo: BlockImage | null }> })
+  | (CustomBase & { type: "features"; heading: string; items: Array<{ icon: FeatureIcon; title: string; text: string }> })
+  | (CustomBase & { type: "logos"; heading: string; images: BlockImage[]; /** Grey until hovered. */ grayscale: boolean })
+  | (CustomBase & { type: "map"; heading: string; /** What to show on the map: an address or place. */ address: string; height: number })
+  | (CustomBase & { type: "spacer"; height: number; /** A thin line across the middle. */ line: boolean });
+
+export interface PricingPlan {
+  name: string;
+  price: string;
+  /** "per visit", "/month"… */
+  period: string;
+  features: string[];
+  button: BlockLink | null;
+  /** Stands out ("Most popular"). */
+  featured: boolean;
+}
 
 export const MARQUEE_SEPARATORS = { dot: "•", star: "✦", slash: "/", none: "" } as const;
 export type MarqueeSeparator = keyof typeof MARQUEE_SEPARATORS;
@@ -316,6 +344,14 @@ export const BLOCK_TYPE_LABELS: Record<SiteBlockType, string> = {
   embed: "Custom code",
   marquee: "Scrolling text",
   accordion: "Accordion",
+  beforeafter: "Before and after",
+  stats: "Numbers",
+  pricing: "Pricing",
+  team: "Team",
+  features: "Features",
+  logos: "Logos",
+  map: "Map",
+  spacer: "Space",
 };
 
 /** One line of text: whitespace collapsed, control characters dropped, trimmed, capped. */
@@ -391,5 +427,37 @@ export function blockTemplate(type: CustomBlockType, id: string): Record<string,
       return { ...base, tone: "brand", heading: "", items: [{ text: "Free estimates" }, { text: "Fully insured" }, { text: "Locally owned" }], speed: "normal", reverse: false, size: "large", separator: "star" };
     case "accordion":
       return { ...base, heading: "Good to know", items: [{ title: "A question customers ask", body: "The answer." }], openFirst: false };
+    case "beforeafter":
+      return { ...base, heading: "Before and after", before: null, after: null, caption: "" };
+    case "stats":
+      return { ...base, tone: "tinted", heading: "", items: [{ value: "1,200+", label: "Jobs done" }, { value: "15", label: "Years in business" }, { value: "4.9★", label: "Google rating" }], count: true };
+    case "pricing":
+      return {
+        ...base,
+        heading: "Simple pricing",
+        text: "",
+        items: [
+          { name: "Basic", price: "$45", period: "per visit", features: ["Driveway", "Walkway"], button: { label: "Get a quote", href: "#quote" }, featured: false },
+          { name: "Season", price: "$450", period: "per season", features: ["Every snowfall over 5 cm", "Driveway and walkway", "Salt included"], button: { label: "Get a quote", href: "#quote" }, featured: true },
+        ],
+      };
+    case "team":
+      return { ...base, heading: "Meet the team", items: [{ name: "Your name", role: "Owner", bio: "", photo: null }] };
+    case "features":
+      return {
+        ...base,
+        heading: "Why choose us",
+        items: [
+          { icon: "shield_check", title: "Fully insured", text: "Covered on every job." },
+          { icon: "clock", title: "On time", text: "We show up when we say." },
+          { icon: "thumbs_up", title: "Guaranteed", text: "Not happy? We come back." },
+        ],
+      };
+    case "logos":
+      return { ...base, heading: "Certified and trusted", images: [], grayscale: true };
+    case "map":
+      return { ...base, heading: "Where we are", address: "", height: 380 };
+    case "spacer":
+      return { ...base, height: 48, line: false };
   }
 }

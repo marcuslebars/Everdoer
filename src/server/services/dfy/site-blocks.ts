@@ -1,3 +1,4 @@
+import { FEATURE_ICONS, type FeatureIcon } from "@/lib/site-feature-icons";
 import {
   BLOCK_TONES,
   cleanLine,
@@ -190,6 +191,9 @@ const L = SITE_BLOCK_LIMITS;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 
 /** A block's layout from untrusted JSON: only the fields that are valid, else undefined. */
+/** Newer blocks laid out as a grid of cards (2–4 columns; missing = as many as fit). */
+const GRID_TYPES = new Set(["stats", "pricing", "team", "features"]);
+
 export function parseBlockLayout(raw: unknown, type: string): BlockLayout | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
@@ -210,6 +214,10 @@ export function parseBlockLayout(raw: unknown, type: string): BlockLayout | unde
   if (r.ink === "light" || r.ink === "dark") out.ink = r.ink;
   if (type === "gallery" || type === "testimonials") {
     const columns = int(r.columns, type === "gallery" ? [2, 6] : [1, 3]);
+    if (columns) out.columns = columns;
+  }
+  if (GRID_TYPES.has(type)) {
+    const columns = int(r.columns, [2, 4]);
     if (columns) out.columns = columns;
   }
   if (type === "image_text" || type === "contact") {
@@ -338,6 +346,63 @@ export function parseCustomBlock(raw: unknown, id: string): CustomSiteBlock | nu
         separator,
       };
     }
+    case "beforeafter": {
+      const before = cleanImage(r.before);
+      const after = cleanImage(r.after);
+      return before || after ? { ...base, type: "beforeafter", heading, before, after, caption: cleanLine(r.caption, L.short) } : null;
+    }
+    case "stats": {
+      const items = list(r.items, L.statsItems, (it) => {
+        const o = (it ?? {}) as Record<string, unknown>;
+        const value = cleanLine(o.value, 16);
+        return value ? { value, label: cleanLine(o.label, 60) } : null;
+      });
+      return items.length ? { ...base, type: "stats", heading, items, count: r.count !== false } : null;
+    }
+    case "pricing": {
+      const items = list(r.items, L.pricingItems, (it) => {
+        const o = (it ?? {}) as Record<string, unknown>;
+        const name = cleanLine(o.name, 40);
+        if (!name) return null;
+        return {
+          name,
+          price: cleanLine(o.price, 20),
+          period: cleanLine(o.period, 30),
+          features: list(o.features, L.pricingFeatures, (f) => cleanLine(f, 80) || null),
+          button: cleanLink(o.button),
+          featured: o.featured === true,
+        };
+      });
+      return items.length ? { ...base, type: "pricing", heading, text: cleanText(r.text, L.text), items } : null;
+    }
+    case "team": {
+      const items = list(r.items, L.teamItems, (it) => {
+        const o = (it ?? {}) as Record<string, unknown>;
+        const name = cleanLine(o.name, 60);
+        return name ? { name, role: cleanLine(o.role, 60), bio: cleanText(o.bio, 300), photo: cleanImage(o.photo) } : null;
+      });
+      return items.length ? { ...base, type: "team", heading, items } : null;
+    }
+    case "features": {
+      const items = list(r.items, L.featureItems, (it) => {
+        const o = (it ?? {}) as Record<string, unknown>;
+        const title = cleanLine(o.title, 60);
+        if (!title) return null;
+        const icon = (FEATURE_ICONS as readonly string[]).includes(o.icon as string) ? (o.icon as FeatureIcon) : "check";
+        return { icon, title, text: cleanText(o.text, 240) };
+      });
+      return items.length ? { ...base, type: "features", heading, items } : null;
+    }
+    case "logos": {
+      const images = list(r.images, L.logoImages, cleanImage);
+      return images.length ? { ...base, type: "logos", heading, images, grayscale: r.grayscale !== false } : null;
+    }
+    case "map": {
+      const address = cleanLine(r.address, 160);
+      return address ? { ...base, type: "map", heading, address, height: clampInt(r.height, 200, 800, 380) } : null;
+    }
+    case "spacer":
+      return { ...base, type: "spacer", height: clampInt(r.height, 8, L.spacerMax, 48), line: r.line === true };
     case "accordion": {
       const items = list(r.items, L.accordionItems, (it) => {
         const o = (it ?? {}) as Record<string, unknown>;
