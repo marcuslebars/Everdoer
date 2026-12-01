@@ -3,8 +3,12 @@ import { ArrowDown, ArrowUp, ClipboardCopy, Copy, Crosshair, EyeOff, Plus, Trash
 
 import { Switch } from "@/components/ui/switch";
 import { blockKind, blockProblem, blockTitle, mergeLayout } from "@/lib/site-builder";
+import { calcEstimate, formatEstimate } from "@/lib/site-calc";
 import {
   BLOCK_TONES,
+  CALC_ITEM_LABELS,
+  type CalcItem,
+  type CalcItemKind,
   FORM_FIELD_LABELS,
   FORM_FIELD_TYPES,
   GALLERY_STYLE_LABELS,
@@ -236,6 +240,239 @@ function FormEditor({
       <p className={hintCls}>
         Answers arrive in Everdoer as a lead, with the same spam and bot checks as your quote form. The first Name, Email and Phone questions fill in the lead&apos;s contact details; every other answer goes in its notes.
       </p>
+    </>
+  );
+}
+
+// ── Price calculator ─────────────────────────────────────────────────────────
+
+const CALC_RANGES: Array<[number, string]> = [
+  [0, "One price"],
+  [5, "A range, 5% either way"],
+  [10, "A range, 10% either way"],
+  [15, "A range, 15% either way"],
+  [20, "A range, 20% either way"],
+  [25, "A range, 25% either way"],
+];
+
+function nextCalcId(items: CalcItem[]): string {
+  const used = new Set(items.map((it) => it.id));
+  let n = items.length + 1;
+  while (used.has(`c${n}`)) n++;
+  return `c${n}`;
+}
+
+function newCalcItem(kind: CalcItemKind, id: string, label = ""): CalcItem {
+  if (kind === "number") return { id, kind, label: label || "How many?", unit: "", price: 10, min: 1, max: 100, value: 1 };
+  if (kind === "choice") return { id, kind, label: label || "Pick one", times: false, options: [{ label: "Option 1", price: 0 }, { label: "Option 2", price: 50 }] };
+  return { id, kind, label: label || "An extra", price: 25 };
+}
+
+/** A number box for prices and amounts: keeps what's typed within [min, max]. */
+function Num({ value, onChange, min = 0, max = SITE_BLOCK_LIMITS.calcMax, step = 1, label, prefix }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; label: string; prefix?: string }) {
+  return (
+    <span className="flex items-center gap-1">
+      {prefix ? <span className="text-xs text-muted-foreground">{prefix}</span> : null}
+      <input
+        type="number"
+        className={inputCls}
+        value={Number.isFinite(value) ? value : 0}
+        min={min}
+        max={max}
+        step={step}
+        aria-label={label}
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          onChange(Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min);
+        }}
+      />
+    </span>
+  );
+}
+
+function CalcEditor({
+  block,
+  onChange,
+  type,
+}: {
+  block: Extract<SiteBlock, { type: "calculator" }>;
+  onChange: InspectorProps["onChange"];
+  type: (key: string) => (v: string) => void;
+}) {
+  const L = SITE_BLOCK_LIMITS;
+  const items = block.items;
+  const setItems = (next: CalcItem[], typing = false) => onChange({ items: next }, typing);
+  const setItem = (i: number, next: CalcItem, typing = false) => setItems(items.map((it, j) => (j === i ? next : it)), typing);
+  const est = formatEstimate(calcEstimate(block));
+  return (
+    <>
+      <Field label="Heading">
+        <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
+      </Field>
+      <Field label="Text above it (optional)">
+        <Area value={block.text} max={L.text} rows={2} onChange={type("text")} ai="line" />
+      </Field>
+      <div className="space-y-2">
+        <span className={labelCls}>
+          Questions ({items.length}/{L.calcItems})
+        </span>
+        {items.map((it, i) => (
+          <div key={it.id} className="space-y-1.5 rounded-md border border-border p-2">
+            <div className="flex items-center gap-1.5">
+              <select
+                className={cn(inputCls, "w-auto")}
+                value={it.kind}
+                aria-label="Kind of question"
+                onChange={(e) => setItem(i, newCalcItem(e.target.value as CalcItemKind, it.id, it.label))}
+              >
+                {(Object.keys(CALC_ITEM_LABELS) as CalcItemKind[]).map((k) => (
+                  <option key={k} value={k}>
+                    {CALC_ITEM_LABELS[k]}
+                  </option>
+                ))}
+              </select>
+              <span className="ml-auto flex gap-1">
+                <button type="button" className={smallBtn} disabled={i === 0} onClick={() => setItems(swap(items, i, i - 1))} aria-label="Move up">
+                  <ArrowUp className="h-3 w-3" />
+                </button>
+                <button type="button" className={smallBtn} disabled={i === items.length - 1} onClick={() => setItems(swap(items, i, i + 1))} aria-label="Move down">
+                  <ArrowDown className="h-3 w-3" />
+                </button>
+                <button type="button" className={smallBtn} disabled={items.length === 1} onClick={() => setItems(items.filter((_, j) => j !== i))} aria-label="Remove question">
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            </div>
+            <input className={inputCls} value={it.label} maxLength={L.calcLabel} placeholder="The question" aria-label="Question" onChange={(e) => setItem(i, { ...it, label: e.target.value }, true)} />
+            {it.kind === "number" ? (
+              <div className="grid grid-cols-2 gap-1.5 text-xs">
+                <label className="space-y-0.5">
+                  <span className="text-muted-foreground">Unit (optional)</span>
+                  <input className={inputCls} value={it.unit} maxLength={L.calcUnit} placeholder="ft, sq ft, hours" onChange={(e) => setItem(i, { ...it, unit: e.target.value }, true)} />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-muted-foreground">Price for each</span>
+                  <Num value={it.price} step={0.01} prefix="$" label="Price for each" onChange={(v) => setItem(i, { ...it, price: v }, true)} />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-muted-foreground">Lowest</span>
+                  <Num value={it.min} label="Lowest" onChange={(v) => setItem(i, { ...it, min: Math.round(v), max: Math.max(Math.round(v), it.max), value: Math.max(Math.round(v), it.value) }, true)} />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-muted-foreground">Highest</span>
+                  <Num value={it.max} label="Highest" onChange={(v) => setItem(i, { ...it, max: Math.round(v), min: Math.min(it.min, Math.round(v)), value: Math.min(Math.round(v), it.value) }, true)} />
+                </label>
+                <label className="col-span-2 space-y-0.5">
+                  <span className="text-muted-foreground">Starts at</span>
+                  <Num value={it.value} min={it.min} max={it.max} label="Starts at" onChange={(v) => setItem(i, { ...it, value: Math.round(v) }, true)} />
+                </label>
+              </div>
+            ) : it.kind === "choice" ? (
+              <div className="space-y-1.5">
+                {it.options.map((o, j) => (
+                  <div key={j} className="flex items-center gap-1.5">
+                    <input
+                      className={inputCls}
+                      value={o.label}
+                      maxLength={L.calcLabel}
+                      placeholder={`Choice ${j + 1}`}
+                      aria-label={`Choice ${j + 1}`}
+                      onChange={(e) => setItem(i, { ...it, options: it.options.map((x, k) => (k === j ? { ...x, label: e.target.value } : x)) }, true)}
+                    />
+                    <span className="w-28 flex-none">
+                      <Num
+                        value={o.price}
+                        min={it.times ? 0 : -L.calcMax}
+                        max={it.times ? L.calcTimesMax : L.calcMax}
+                        step={it.times ? 0.05 : 0.01}
+                        prefix={it.times ? "×" : "+$"}
+                        label={`Price for choice ${j + 1}`}
+                        onChange={(v) => setItem(i, { ...it, options: it.options.map((x, k) => (k === j ? { ...x, price: v } : x)) }, true)}
+                      />
+                    </span>
+                    <button type="button" className={smallBtn} disabled={it.options.length === 1} onClick={() => setItem(i, { ...it, options: it.options.filter((_, k) => k !== j) })} aria-label={`Remove choice ${j + 1}`}>
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+                {it.options.length < L.calcOptions ? (
+                  <button type="button" className={smallBtn} onClick={() => setItem(i, { ...it, options: [...it.options, { label: "", price: it.times ? 1 : 0 }] })}>
+                    <Plus className="h-3.5 w-3.5" /> Add a choice
+                  </button>
+                ) : null}
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <span>Choices multiply the price</span>
+                  <Switch
+                    checked={it.times}
+                    onCheckedChange={(on) => setItem(i, { ...it, times: on, options: it.options.map((o) => ({ ...o, price: on ? 1 : 0 })) })}
+                    aria-label="Choices multiply the price"
+                  />
+                </div>
+                <p className={hintCls}>{it.times ? "×1 keeps the price, ×1.5 is half as much again, ×12 for a year of monthly visits." : "Each choice adds its amount (0 for nothing extra)."}</p>
+              </div>
+            ) : (
+              <label className="block space-y-0.5 text-xs">
+                <span className="text-muted-foreground">Adds</span>
+                <Num value={it.price} min={-L.calcMax} step={0.01} prefix="$" label="Price of the extra" onChange={(v) => setItem(i, { ...it, price: v }, true)} />
+              </label>
+            )}
+          </div>
+        ))}
+        {items.length < L.calcItems ? (
+          <div className="flex flex-wrap gap-1.5">
+            {(Object.keys(CALC_ITEM_LABELS) as CalcItemKind[]).map((k) => (
+              <button key={k} type="button" className={smallBtn} onClick={() => setItems([...items, newCalcItem(k, nextCalcId(items))])}>
+                <Plus className="h-3.5 w-3.5" /> {CALC_ITEM_LABELS[k]}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Starting price">
+          <Num value={block.base} step={0.01} prefix="$" label="Starting price" onChange={(v) => onChange({ base: Math.max(0, v) }, true)} />
+        </Field>
+        <Field label="Minimum charge">
+          <Num value={block.minimum} step={0.01} prefix="$" label="Minimum charge" onChange={(v) => onChange({ minimum: Math.max(0, v) }, true)} />
+        </Field>
+      </div>
+      <Field label="Show the price as">
+        <select className={inputCls} value={block.range} onChange={(e) => onChange({ range: Number(e.target.value) })}>
+          {(CALC_RANGES.some(([v]) => v === block.range) ? CALC_RANGES : [...CALC_RANGES, [block.range, `A range, ${block.range}% either way`] as [number, string]]).map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <p className="rounded-md bg-secondary px-2.5 py-2 text-xs text-foreground">
+        With the starting answers: <strong>{est}</strong>
+      </p>
+      <div className="flex items-center justify-between text-sm">
+        <span>Show prices next to choices</span>
+        <Switch checked={block.showPrices} onCheckedChange={(on) => onChange({ showPrices: on })} aria-label="Show prices next to choices" />
+      </div>
+      <Field label="Small print (optional)" hint="Under the price, e.g. Plus HST. We confirm the price before we start.">
+        <Text value={block.note} max={L.short} onChange={type("note")} />
+      </Field>
+      <div className="flex items-center justify-between text-sm">
+        <span>Visitors can send it to you</span>
+        <Switch checked={block.send} onCheckedChange={(on) => onChange({ send: on })} aria-label="Visitors can send it to you" />
+      </div>
+      {block.send ? (
+        <>
+          <Field label="Button">
+            <Text value={block.submitLabel} max={L.label} onChange={type("submitLabel")} />
+          </Field>
+          <Field label="Thank-you message" hint="Shows in place of the calculator once it's sent.">
+            <Area value={block.successMessage} max={200} rows={2} onChange={type("successMessage")} />
+          </Field>
+          <Field label="Name in your leads (optional)" hint="Blank uses the heading.">
+            <Text value={block.leadLabel} max={120} onChange={type("leadLabel")} />
+          </Field>
+          <p className={hintCls}>They add their name and a phone or email. It arrives in Everdoer as a lead with their answers and the price they saw, with the same spam checks as your quote form.</p>
+        </>
+      ) : null}
     </>
   );
 }
@@ -936,6 +1173,9 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       break;
     case "form":
       body = <FormEditor block={block} onChange={onChange} type={type} />;
+      break;
+    case "calculator":
+      body = <CalcEditor block={block} onChange={onChange} type={type} />;
       break;
     case "embed":
       body = (

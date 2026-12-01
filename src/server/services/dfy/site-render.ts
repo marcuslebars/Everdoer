@@ -23,6 +23,9 @@ import {
   ART_SCRIPT,
   BLOCK_CSS,
   BLOCK_FORM_SCRIPT,
+  CALC_SCRIPT,
+  calcHtml,
+  usesCalc,
   blockFormHtml,
   blockHref,
   FORM_FRAME_CHILD_SCRIPT,
@@ -1156,6 +1159,7 @@ ${hasForm && !embedForm ? `<script>${FORM_JS}</script>` : ""}
 ${usesBlockForm(main) ? `<script>${BLOCK_FORM_SCRIPT}</script>` : ""}
 ${usesFormFrame(main) ? `<script>${FORM_FRAME_PARENT_SCRIPT}</script>` : ""}
 ${usesGallery(main) ? `<script>${GALLERY_SCRIPT}</script>` : ""}
+${usesCalc(main) ? `<script>${CALC_SCRIPT}</script>` : ""}
 ${!opts.editor && usesReveal(main) ? `<script>${REVEAL_SCRIPT}</script>` : ""}
 ${art ? `<script>${ART_SCRIPT}</script>` : ""}
 ${usesFx(main) ? `<script>${fxLoaderScript(opts.fxScriptUrl ?? null)}</script>` : ""}
@@ -1610,19 +1614,21 @@ function blockFormContext(content: SiteContent, opts: SiteRenderOptions): BlockF
 }
 
 /**
- * The form frame: one form block alone, for the business's own domain to show in an iframe
- * (<app>/s/<slug>/form-frame/<blockId>). Same look and fonts as the site; noindex; tells the
- * page around it its height. Null when the block isn't a visible form or there's no form key.
+ * The form frame: one form block (or a price calculator that sends) alone, for the business's own
+ * domain to show in an iframe (<app>/s/<slug>/form-frame/<blockId>). Same look and fonts as the
+ * site; noindex; tells the page around it its height. Null when the block isn't a visible form
+ * or sending calculator, or there's no form key.
  */
 export function renderFormFrame(content: SiteContent, opts: SiteRenderOptions, block: CustomSiteBlock): string | null {
-  if (block.type !== "form" || block.hidden || !opts.formKey) return null;
+  if (block.hidden || !opts.formKey) return null;
+  if (block.type !== "form" && !(block.type === "calculator" && block.send)) return null;
   const f = content.facts;
   const theme = siteTheme(f, content.settings.color, content.settings.design?.accent ?? null);
   const look = resolveSiteTheme(content.settings.theme, f.tradeId);
   const ctx: BlockRenderContext = { facts: f, tel: telHref(f.phoneE164), hasQuote: true, icons: ICON, form: { ...blockFormContext(content, opts), frameBase: null } };
-  const form = blockFormHtml(block, ctx);
+  const form = block.type === "calculator" ? calcHtml(block, ctx) : blockFormHtml(block, ctx);
   if (!form) return null;
-  const meta: PageMeta = { title: `${block.heading || "Form"} | ${f.name}`, description: block.text || block.heading || f.name, url: "", jsonLd: [], noindex: true };
+  const meta: PageMeta = { title: `${block.heading || (block.type === "calculator" ? "Price calculator" : "Form")} | ${f.name}`, description: block.text || block.heading || f.name, url: "", jsonLd: [], noindex: true };
   return `<!doctype html>
 <html lang="en-CA">
 <head>
@@ -1632,6 +1638,7 @@ ${head(content, { ...opts, faviconUrl: null }, theme, look, meta)}
 ${form}
 ${opts.turnstileSiteKey ? '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>' : ""}
 <script>${BLOCK_FORM_SCRIPT}</script>
+${block.type === "calculator" ? `<script>${CALC_SCRIPT}</script>` : ""}
 <script>${FORM_FRAME_CHILD_SCRIPT}</script>
 </body>
 </html>`;

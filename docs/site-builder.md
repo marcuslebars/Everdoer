@@ -37,6 +37,7 @@ Settings survive a regenerate, so blocks do too.
 | `embed` | The owner's HTML/widget code | code (≤ 20 KB), height 80–2000 px |
 | `posts` | The newest posts as cards ("Latest posts") | heading, how many (1–12), dates on/off, "All posts" button on/off (see "Posts") |
 | `form` | The owner's own form, sent to Everdoer as a lead | heading, text, up to 20 questions, button, thank-you message, lead name (see "Forms") |
+| `calculator` | A price calculator: visitors answer, the price updates, and they can send it as a lead | heading, text, up to 8 questions with prices, starting price, minimum, range, small print, sending on/off (see "Price calculator") |
 
 Each custom block also has `hidden` and a `tone` (`plain`, `tinted` = the soft brand colour,
 `brand` = the main colour with light text).
@@ -439,6 +440,37 @@ renders a visible form block on a published site with a form key; anything else 
 
 In the builder the form is a non-sending preview (`data-preview`); question labels and the
 button are editable on the page.
+
+### Price calculator
+
+A **Price calculator** block (`calculator`, "Instant estimate" in Ready-made) shows visitors a
+price as they answer a few questions: "Boat length 24 ft, cabin cruiser, stored indoors, vents"
+→ "$1,195 – $1,460". Up to 8 questions (`items`), each with a label (≤ 80):
+
+| Kind | Visitor sees | Owner sets |
+|---|---|---|
+| `number` | a number box | unit (≤ 16, "ft"), price for each, lowest, highest, where it starts (whole numbers) |
+| `choice` | one choice: radio buttons, or a dropdown past 4 options | up to 8 options with a price each; or "Choices multiply the price" (`times`: ×1, ×1.5, ×12) |
+| `extra` | a tick box | the amount it adds |
+
+**The sums** (`calcEstimate`, `src/lib/site-calc.ts`, PURE): starting price (`base`) + each
+number × its price (held to its lowest/highest) + each added choice + each ticked extra, then ×
+each multiplying choice, never below the `minimum`, rounded to the dollar. With a `range`
+(0–50 %), the price shows as low–high, each rounded to the nearest $5. The renderer works out
+the starting answers' price for the first paint (so it shows without script); `CALC_SCRIPT`
+redoes the same sums in the browser on every change. Prices are clamped to $1,000,000 (choices
+and extras can be negative, for a discount; multipliers 0–100); `showPrices` puts "+$45" or
+"×1.5" beside each option.
+
+**Sending** (`send`). The whole calculator is then one `BLOCK_FORM_SCRIPT` form (`form.bform`)
+with name, phone and email under the price: same endpoint, bot checks and text consent as a form
+block, at least a phone or an email. Each answer is a "Question: answer" line ("Boat length
+(ft): 24", "Vents: Yes") and the price they saw is an "Estimate: …" line; the lead's service is
+the owner's lead name, else the heading. On the business's own domain a sending calculator loads
+in the form frame, like a form block (`findFormBlock` / `renderFormFrame` accept it). Without a
+form key, or with sending off, it's just the calculator. In the builder it's a non-sending
+preview; question labels, the small print and the button are editable on the page, and the panel
+shows the price with the starting answers.
 
 ### Templates
 

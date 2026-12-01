@@ -17,6 +17,7 @@ import {
   DIVIDER_HEIGHT,
   DIVIDER_SHAPES,
   type BlockArt,
+  type CalcItem,
   type FormFieldType,
   type GalleryStyle,
   type ImageFocus,
@@ -195,6 +196,41 @@ function tone(raw: unknown): BlockTone {
 function clampInt(raw: unknown, min: number, max: number, fallback: number): number {
   const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+}
+
+/** A price or amount: finite, rounded to the cent, within [min, max]; else the fallback. */
+function clampMoney(raw: unknown, min: number, max: number, fallback: number): number {
+  const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.round(Math.min(max, Math.max(min, n)) * 100) / 100;
+}
+
+function parseCalcItems(raw: unknown): CalcItem[] {
+  const seen = new Set<string>();
+  return list(raw, L.calcItems, (it): CalcItem | null => {
+    const o = (it ?? {}) as Record<string, unknown>;
+    const label = cleanLine(o.label, L.calcLabel);
+    if (!label) return null;
+    let id = typeof o.id === "string" && /^[a-z0-9]{1,12}$/.test(o.id) ? o.id : "";
+    for (let n = seen.size + 1; !id || seen.has(id); n++) id = `c${n}`;
+    seen.add(id);
+    if (o.kind === "number") {
+      const min = clampInt(o.min, 0, L.calcMax, 0);
+      const max = Math.max(min, clampInt(o.max, 0, L.calcMax, Math.max(min, 100)));
+      return { id, kind: "number", label, unit: cleanLine(o.unit, L.calcUnit), price: clampMoney(o.price, 0, L.calcMax, 0), min, max, value: clampInt(o.value, min, max, min) };
+    }
+    if (o.kind === "choice") {
+      const times = o.times === true;
+      const options = list(o.options, L.calcOptions, (x) => {
+        const p = (x ?? {}) as Record<string, unknown>;
+        const optLabel = cleanLine(p.label, L.calcLabel);
+        return optLabel ? { label: optLabel, price: times ? clampMoney(p.price, 0, L.calcTimesMax, 1) : clampMoney(p.price, -L.calcMax, L.calcMax, 0) } : null;
+      });
+      return options.length ? { id, kind: "choice", label, times, options } : null;
+    }
+    if (o.kind === "extra") return { id, kind: "extra", label, price: clampMoney(o.price, -L.calcMax, L.calcMax, 0) };
+    return null;
+  });
 }
 
 function list<T>(raw: unknown, max: number, each: (item: unknown) => T | null): T[] {
@@ -457,6 +493,26 @@ export function parseCustomBlock(raw: unknown, id: string): CustomSiteBlock | nu
         text: cleanText(r.text, L.text),
         fields,
         submitLabel: cleanLine(r.submitLabel, L.label) || "Send",
+        successMessage: cleanLine(r.successMessage, 200) || "Thanks, we got it. We'll be in touch soon.",
+        leadLabel: cleanLine(r.leadLabel, 120),
+      };
+    }
+    case "calculator": {
+      const items = parseCalcItems(r.items);
+      if (!items.length) return null;
+      return {
+        ...base,
+        type: "calculator",
+        heading,
+        text: cleanText(r.text, L.text),
+        base: clampMoney(r.base, 0, L.calcMax, 0),
+        minimum: clampMoney(r.minimum, 0, L.calcMax, 0),
+        items,
+        range: clampInt(r.range, 0, L.calcRangeMax, 0),
+        note: cleanLine(r.note, L.short),
+        showPrices: r.showPrices !== false,
+        send: r.send === true,
+        submitLabel: cleanLine(r.submitLabel, L.label) || "Send me this quote",
         successMessage: cleanLine(r.successMessage, 200) || "Thanks, we got it. We'll be in touch soon.",
         leadLabel: cleanLine(r.leadLabel, 120),
       };

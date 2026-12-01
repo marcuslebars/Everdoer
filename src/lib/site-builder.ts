@@ -108,6 +108,8 @@ export function blockProblem(block: SiteBlock): string | null {
       if (!fields.some((f) => f.type === "email" || f.type === "phone")) return "Add an Email or a Phone question so you can get back to people.";
       return null;
     }
+    case "calculator":
+      return block.items?.some((it) => it.label?.trim() && (it.kind !== "choice" || it.options?.some((o) => o.label?.trim()))) ? null : "Add a question with a label.";
   }
 }
 
@@ -398,7 +400,15 @@ export function applyTextEdit<D extends TextDraft>(
       const v = clip(raw, MAX.label, false);
       if (!v) return null;
       patch = { button: { ...(block.button as object), label: v } };
-    } else if (block.type === "form" && path.length === 1 && path[0] === "submitLabel") {
+    } else if (block.type === "calculator" && path.length === 1 && path[0] === "note") {
+      patch = { note: clip(raw, SITE_BLOCK_LIMITS.short, false) };
+    } else if (block.type === "calculator" && path.length === 3 && path[0] === "items" && path[2] === "label" && Array.isArray(block.items)) {
+      const v = clip(raw, SITE_BLOCK_LIMITS.calcLabel, false);
+      if (!v) return null;
+      const items = setIn(block.items as Array<Record<string, unknown>>, Number(path[1]), { label: v });
+      if (!items) return null;
+      patch = { items };
+    } else if ((block.type === "form" || block.type === "calculator") && path.length === 1 && path[0] === "submitLabel") {
       const v = clip(raw, MAX.label, false);
       if (!v) return null;
       patch = { submitLabel: v };

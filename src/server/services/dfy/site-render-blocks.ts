@@ -4,6 +4,8 @@ import type { BlockImage, BlockLayout, BlockLink, CustomSiteBlock, SocialNetwork
 import type { SiteFacts } from "./site-content";
 import { editAttr, esc, rich, safeHref } from "./site-render";
 import { featureIconSvg } from "@/lib/site-feature-icons";
+import { calcEstimate, formatEstimate, priceTag } from "@/lib/site-calc";
+import type { CalcItem } from "@/lib/site-blocks";
 
 /**
  * Drawing the owner's own blocks (site-blocks.ts) as HTML. Same rules as site-render.ts:
@@ -244,19 +246,116 @@ export function blockFormHtml(block: FormBlock, ctx: BlockRenderContext): string
   const live = Boolean(fc?.endpoint) && !ctx.editor && !fc?.preview;
   if (!fc?.endpoint && !ctx.editor && !fc?.preview) return null;
   const hasPhone = block.fields.some((f) => f.type === "phone");
-  const turnstile = live && fc?.turnstileSiteKey ? `<div class="cf-turnstile" data-sitekey="${esc(fc.turnstileSiteKey)}"></div>` : "";
-  return `<div class="bform-box"><form class="form bform" data-endpoint="${esc(fc?.endpoint ?? "")}" data-title="${esc(block.heading || "Form")}"${block.leadLabel ? ` data-lead="${esc(block.leadLabel)}"` : ""}${live ? "" : ' data-preview="1"'} novalidate>
+  return `<div class="bform-box"><form class="form bform" ${bformAttrs(block.heading || "Form", block.leadLabel, live, ctx)} novalidate>
 ${block.fields.map((f, i) => formFieldHtml(block, f, i, ctx)).join("\n")}
-<div class="hp" aria-hidden="true"><label for="bf-${block.id}-website">Leave this empty</label><input id="bf-${block.id}-website" name="website" tabindex="-1" autocomplete="off"></div>
+${bformTail(block.id, block.submitLabel, hasPhone, live, ctx)}
+</form>${bformDone(block.successMessage)}</div>`;
+}
+
+/** The attributes BLOCK_FORM_SCRIPT reads off a form: where it sends, its name, its lead label, preview. */
+function bformAttrs(title: string, leadLabel: string, live: boolean, ctx: BlockRenderContext): string {
+  return `data-endpoint="${esc(ctx.form?.endpoint ?? "")}" data-title="${esc(title)}"${leadLabel ? ` data-lead="${esc(leadLabel)}"` : ""}${live ? "" : ' data-preview="1"'}`;
+}
+
+/** The end of a sending form: the bot trap, text consent (when it asks for a phone), Turnstile, the error line and the button. */
+function bformTail(blockId: string, submitLabel: string, hasPhone: boolean, live: boolean, ctx: BlockRenderContext): string {
+  const fc = ctx.form;
+  const turnstile = live && fc?.turnstileSiteKey ? `<div class="cf-turnstile" data-sitekey="${esc(fc.turnstileSiteKey)}"></div>` : "";
+  return `<div class="hp" aria-hidden="true"><label for="bf-${blockId}-website">Leave this empty</label><input id="bf-${blockId}-website" name="website" tabindex="-1" autocomplete="off"></div>
 ${hasPhone ? `<label class="consent"><input type="checkbox" name="smsConsent" value="1"><span>${esc(fc?.consentText ?? "")}</span></label>` : ""}${turnstile}
 <p class="form-error" role="alert" hidden></p>
-<button class="btn btn-accent btn-big" type="submit"${editAttr(ctx, `block.${block.id}.submitLabel`)}>${esc(block.submitLabel)}</button>
-</form><div class="form-done" hidden role="status" tabindex="-1"><p>${esc(block.successMessage)}</p></div></div>`;
+<button class="btn btn-accent btn-big" type="submit"${editAttr(ctx, `block.${blockId}.submitLabel`)}>${esc(submitLabel)}</button>`;
 }
+
+function bformDone(message: string): string {
+  return `<div class="form-done" hidden role="status" tabindex="-1"><p>${esc(message)}</p></div>`;
+}
+
+type CalcBlock = Extract<CustomSiteBlock, { type: "calculator" }>;
+
+/**
+ * One calculator question. CALC_SCRIPT reads data-kind and the data-price values for the price;
+ * the same wrappers carry data-type/data-label so BLOCK_FORM_SCRIPT sends the answers as lines.
+ */
+function calcItemHtml(block: CalcBlock, it: CalcItem, i: number, ctx: BlockRenderContext): string {
+  const fid = `bc-${block.id}-${it.id}`;
+  const name = `c_${it.id}`;
+  const label = `<span${editAttr(ctx, `block.${block.id}.items.${i}.label`)}>${esc(it.label)}</span>`;
+  const tag = (price: number, times = false) => {
+    const t = block.showPrices ? priceTag(price, times) : "";
+    return t ? `<span class="calc-tag">${esc(t)}</span>` : "";
+  };
+  if (it.kind === "number") {
+    const unit = it.unit ? ` <span class="calc-unit">(${esc(it.unit)})</span>` : "";
+    const dataLabel = it.unit ? `${it.label} (${it.unit})` : it.label;
+    return `<div class="field bf ci" data-kind="number" data-type="number" data-label="${esc(dataLabel)}" data-price="${it.price}"><label for="${fid}">${label}${unit}</label><input id="${fid}" name="${name}" type="number" inputmode="numeric" min="${it.min}" max="${it.max}" step="1" value="${it.value}"></div>`;
+  }
+  if (it.kind === "choice") {
+    const times = it.times ? ' data-times="1"' : "";
+    if (it.options.length <= 4) {
+      const opts = it.options
+        .map((o, j) => `<label class="bf-opt"><input type="radio" name="${name}" id="${fid}-${j}" value="${esc(o.label)}" data-price="${o.price}"${j === 0 ? " checked" : ""}><span>${esc(o.label)}</span>${tag(o.price, it.times)}</label>`)
+        .join("");
+      return `<fieldset class="field bf bf-choices ci" data-kind="choice" data-type="radio" data-label="${esc(it.label)}"${times}><legend>${label}</legend>${opts}</fieldset>`;
+    }
+    const opts = it.options
+      .map((o) => {
+        const t = block.showPrices ? priceTag(o.price, it.times) : "";
+        return `<option value="${esc(o.label)}" data-price="${o.price}">${esc(o.label)}${t ? ` (${esc(t)})` : ""}</option>`;
+      })
+      .join("");
+    return `<div class="field bf ci" data-kind="choice" data-type="select" data-label="${esc(it.label)}"${times}><label for="${fid}">${label}</label><select id="${fid}" name="${name}">${opts}</select></div>`;
+  }
+  return `<div class="field bf ci" data-kind="extra" data-type="checkboxes" data-label="${esc(it.label)}"><label class="bf-opt" for="${fid}"><input type="checkbox" id="${fid}" name="${name}" value="Yes" data-price="${it.price}"><span>${label}</span>${tag(it.price)}</label></div>`;
+}
+
+/**
+ * A price calculator: the questions, and the price (worked out here for the first paint and by
+ * CALC_SCRIPT as answers change). When it sends, the whole thing is one BLOCK_FORM_SCRIPT form
+ * with name, phone and email under the price, and the estimate rides along as its own line.
+ * It only sends where a form could (a form key, the builder or a preview); otherwise it's just
+ * the calculator.
+ */
+export function calcHtml(block: CalcBlock, ctx: BlockRenderContext): string {
+  const fc = ctx.form;
+  const live = Boolean(fc?.endpoint) && !ctx.editor && !fc?.preview;
+  const send = block.send && (Boolean(fc?.endpoint) || Boolean(ctx.editor) || Boolean(fc?.preview));
+  const est = formatEstimate(calcEstimate(block));
+  const t = (field: string) => `block.${block.id}.${field}`;
+  const note = block.note || ctx.editor ? `<p class="calc-note"${editAttr(ctx, t("note"))}>${esc(block.note)}</p>` : "";
+  const out = `<div class="calc-out"><span class="calc-lbl">${block.range ? "Estimated price range" : "Estimated price"}</span><strong class="calc-total" aria-live="polite" aria-atomic="true">${esc(est)}</strong>${note}</div>`;
+  const questions = `<div class="calc-qs">${block.items.map((it, i) => calcItemHtml(block, it, i, ctx)).join("")}</div>`;
+  const attrs = `data-calc="1" data-base="${block.base}" data-min="${block.minimum}" data-range="${block.range}"`;
+  if (!send) return `<div class="calc-box" ${attrs}><div class="calc-grid">${questions}<div class="calc-side">${out}</div></div></div>`;
+  const id = (f: string) => `bc-${block.id}-${f}`;
+  const contact = `<div class="calc-send"><p class="calc-send-h">Want this price? We'll get back to you.</p>
+<div class="bf" data-type="text" data-label="Estimate" hidden><input type="hidden" class="calc-est" name="c_estimate" value="${esc(est)}"></div>
+<div class="field bf" data-type="name" data-label="Name"><label for="${id("name")}">Your name</label><input id="${id("name")}" name="c_name" autocomplete="name" maxlength="200"></div>
+<div class="field bf" data-type="phone" data-label="Phone"><label for="${id("phone")}">Phone</label><input id="${id("phone")}" name="c_phone" type="tel" autocomplete="tel" inputmode="tel" maxlength="40"></div>
+<div class="field bf" data-type="email" data-label="Email"><label for="${id("email")}">Email</label><input id="${id("email")}" name="c_email" type="email" autocomplete="email" maxlength="320"></div>
+${bformTail(block.id, block.submitLabel, true, live, ctx)}</div>`;
+  return `<div class="calc-box" ${attrs}><form class="form bform calc-form" ${bformAttrs(block.heading || "Price estimate", block.leadLabel, live, ctx)} novalidate><div class="calc-grid">${questions}<div class="calc-side">${out}${contact}</div></div></form>${bformDone(block.successMessage)}</div>`;
+}
+
+/** True when a page has a price calculator (CALC_SCRIPT). */
+export function usesCalc(html: string): boolean {
+  return html.includes('data-calc="1"');
+}
+
+/** Works out each calculator's price as answers change. The same sums as calcEstimate (src/lib/site-calc.ts). */
+export const CALC_SCRIPT = `(function(){function money(n){return "$"+Math.round(n).toLocaleString("en-CA")}function r5(n){return Math.round(n/5)*5}
+document.querySelectorAll("[data-calc]").forEach(function(c){var base=+c.getAttribute("data-base")||0,min=+c.getAttribute("data-min")||0,rg=+c.getAttribute("data-range")||0,out=c.querySelector(".calc-total"),est=c.querySelector(".calc-est");
+function run(){var sum=base,f=1;c.querySelectorAll(".ci").forEach(function(w){var k=w.getAttribute("data-kind");
+if(k==="number"){var i=w.querySelector("input"),lo=+i.min||0,hi=+i.max||0,v=parseFloat(i.value);if(!isFinite(v))v=parseFloat(i.defaultValue)||lo;v=Math.min(hi,Math.max(lo,v));sum+=v*(+w.getAttribute("data-price")||0)}
+else if(k==="choice"){var s=w.querySelector("select"),o=s?s.options[s.selectedIndex]:w.querySelector("input:checked");if(!o)return;var p=+o.getAttribute("data-price")||0;if(w.hasAttribute("data-times"))f*=p;else sum+=p}
+else if(k==="extra"){var x=w.querySelector("input");if(x&&x.checked)sum+=+x.getAttribute("data-price")||0}});
+var t=Math.max(min,Math.round(sum*f)),lo2=t,hi2=t;if(rg){lo2=Math.max(0,r5(t*(1-rg/100)));hi2=r5(t*(1+rg/100))}
+var txt=lo2===hi2?money(t):money(lo2)+" \u2013 "+money(hi2);if(out&&out.textContent!==txt)out.textContent=txt;if(est)est.value=txt}
+c.addEventListener("input",run);c.addEventListener("change",run);run()})})();`;
 
 /** True when a page has a form block that sends from the page itself (not in a frame). */
 export function usesBlockForm(html: string): boolean {
-  return html.includes('class="form bform"');
+  return /class="form bform[" ]/.test(html);
 }
 
 /** True when a page has form blocks in frames (the business's own domain). */
@@ -598,6 +697,20 @@ function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): strin
       }
       const form = blockFormHtml(block, ctx);
       return form ? wrap(block, `${intro}${form}`, ctx) : "";
+    }
+    case "calculator": {
+      const textP = block.text || ctx.editor ? `<p${editAttr(ctx, t("text"))}>${esc(block.text)}</p>` : "";
+      const intro = block.heading || textP ? `<div class="section-head bform-head">${h2(block.heading)}${textP}</div>` : "";
+      const fc = ctx.form;
+      // Sending from the business's own domain: in a frame on the app, like a form block.
+      if (block.send && fc?.frameBase && !ctx.editor && !fc.preview && fc.endpoint) {
+        return wrap(
+          block,
+          `${intro}<div class="bform-frame calc-frame"><iframe data-bform="${esc(`${fc.frameBase}/${block.id}`)}" title="${esc(block.heading || "Price calculator")}" loading="lazy"></iframe></div>`,
+          ctx,
+        );
+      }
+      return wrap(block, `${intro}${calcHtml(block, ctx)}`, ctx);
     }
     case "accordion":
       return wrap(
@@ -1307,4 +1420,20 @@ footer.foot.foot.ink-dark,footer.foot.foot.ink-dark :is(a,.foot-name,p){color:#1
 html:has(>body.bform-body),body.bform-body{background:transparent!important}body.bform-body{margin:0;padding:2px}
 .bform-head{display:block}.bform-head p{margin:10px 0 0;max-width:36em;color:var(--ink-2)}
 body.bform-body .bform-box{max-width:none}
+/* price calculator */
+.calc-box{max-width:1000px}.calc-box .form-done{max-width:620px;background:var(--card);color:var(--ink);border:1px solid var(--rule);border-left:4px solid var(--p);font-weight:600}.calc-box .form-done p{margin:0}
+.calc-form.form{display:block;max-width:none}
+.calc-grid{display:grid;gap:28px;align-items:start}
+@media (min-width:821px){.calc-grid{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}.calc-side{position:sticky;top:96px}}
+.calc-qs,.calc-side,.calc-send{display:grid;gap:16px}
+.calc-box fieldset{border:0;margin:0;padding:0;min-width:0}.calc-box legend{font-weight:600;font-size:15px;padding:0;margin-bottom:6px}
+.calc-out{background:var(--card);color:var(--ink);border:1px solid var(--rule);border-radius:12px;padding:20px 22px;display:grid;gap:4px}
+.calc-lbl{font-size:13px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-2)}
+.calc-total{font-size:clamp(28px,4.4vw,40px);line-height:1.15;color:var(--p);font-variant-numeric:tabular-nums}
+.calc-note{margin:6px 0 0;font-size:14px;color:var(--ink-2)}
+.calc-tag{margin-left:auto;padding-left:12px;font-weight:600;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.calc-unit{font-weight:400;color:var(--ink-2)}
+.calc-send-h{margin:4px 0 0;font-weight:700}
+.calc-frame iframe{max-width:none;height:720px}
+.look-classic .calc-out{border-radius:2px}
 `;
