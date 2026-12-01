@@ -700,6 +700,27 @@ from the **Redirects** row.
   - **The Worker must be redeployed** (`npm run job:cloudflare-sites-setup`) for this on own
     domains.
 
+### Your uploads
+
+Images uploaded in the builder (`block-<uuid>.jpg` under the company's folder in the public
+`site-images` bucket) used to be one-offs: removing a photo from a block left the file behind,
+and the same photo had to be uploaded again for another block. Now:
+
+- **Reusing.** Every image picker (blocks, backgrounds, the top of the page, posts, the pop-up)
+  has **Your uploads** next to "Use one of your photos": a grid of everything uploaded, newest
+  first; one click puts it in. The list loads the first time a picker or the panel asks
+  (`GET …/site/images`, owners/admins) and the screen keeps it; a new upload joins the front.
+- **Tidying.** The **Your uploads** row opens a panel listing each upload as *On your site* (the
+  saved content uses it anywhere: draft, published, a post, the pop-up, or a saved version),
+  *In your changes* (only the unsaved draft does) or *Not used*. Only *Not used* ones can be
+  picked; "Delete N images" asks once more, then `PATCH …/site/images {action:"delete-uploads",
+  paths}` (≤ 100). The server (`deleteBlockImages`) only touches this company's own `block-`
+  files and re-checks the saved content (versions included) first, keeping anything it finds and
+  saying so; deleting is permanent.
+
+`listBlockImages` lists up to 500 (one storage page, newest first); logos, the business's photos
+and tab icons are managed in Settings and never listed here.
+
 ### Site checkup
 
 The **Checkup** button in the toolbar (`siteCheckup`, `src/lib/site-checkup.ts`) re-checks the

@@ -33,9 +33,11 @@ const upload = vi.fn();
 const aiText = vi.fn();
 const aiBlock = vi.fn();
 const aiPost = vi.fn();
+const listUploads = vi.fn();
+const removeUploads = vi.fn();
 let siteView: SiteView;
 
-vi.mock("@/components/ui/sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+vi.mock("@/components/ui/sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), message: vi.fn() }) }));
 vi.mock("@/lib/org-context", () => ({ useOrg: () => ({ organizationId: "org-1", companyId: "co-1" }) }));
 vi.mock("@/lib/api-hooks", () => ({ useCompanies: () => ({ data: [{ id: "co-1", name: "Northshore" }], isLoading: false }) }));
 vi.mock("@/lib/site-api", () => ({
@@ -46,6 +48,8 @@ vi.mock("@/lib/site-api", () => ({
   aiWriteText: (...args: unknown[]) => aiText(...args),
   aiWriteBlock: (...args: unknown[]) => aiBlock(...args),
   aiWritePost: (...args: unknown[]) => aiPost(...args),
+  fetchUploads: (...args: unknown[]) => listUploads(...args),
+  deleteUploads: (...args: unknown[]) => removeUploads(...args),
 }));
 
 import SiteBuilderPage from "@/screens/SiteBuilderPage";
@@ -790,5 +794,46 @@ describe("countdown", () => {
     await waitFor(() => expect(save).toHaveBeenCalled());
     const cd = (save.mock.calls[0][0].blocks as SiteBlock[]).find((b) => b.type === "countdown");
     expect(cd).toMatchObject({ ends: new Date("2099-12-24T09:30").toISOString(), seconds: false, after: "message", afterText: "See you next year" });
+  });
+});
+
+describe("your uploads", () => {
+  const S = "https://proj.supabase.co/storage/v1/object/public/site-images/org-1/co-1/";
+  const up = (n: number, onSite = false) => ({ url: `${S}block-${n}.jpg`, path: `org-1/co-1/block-${n}.jpg`, createdAt: null, bytes: 120_000, onSite });
+
+  it("reuses an earlier upload from a block's photo picker", async () => {
+    listUploads.mockReset().mockResolvedValue([up(1), up(2)]);
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Add block/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Photo gallery/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Your uploads" })[0]);
+    const picks = await screen.findAllByRole("button", { name: "Use this upload" });
+    expect(listUploads).toHaveBeenCalledTimes(1);
+    fireEvent.click(picks[1]);
+    expect(screen.getByText("Photos (1/24)")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const gallery = (save.mock.calls[0][0].blocks as SiteBlock[]).find((b) => b.type === "gallery") as unknown as { images: Array<{ url: string }> };
+    expect(gallery.images[0].url).toBe(`${S}block-2.jpg`);
+  });
+
+  it("lists uploads by where they're used and deletes the unused ones after asking", async () => {
+    const gallery = { id: "b-gal001", type: "gallery", hidden: false, tone: "plain", heading: "Our work", images: [{ url: `${S}block-2.jpg`, alt: "" }], style: "grid", lightbox: true, autoplay: false } as unknown as SiteBlock;
+    siteView = view([...sections, gallery]);
+    listUploads.mockReset().mockResolvedValue([up(1, true), up(2), up(3), up(4)]);
+    removeUploads.mockReset().mockResolvedValue({ deleted: ["org-1/co-1/block-3.jpg", "org-1/co-1/block-4.jpg"], kept: [] });
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Your uploads/ }));
+    expect(await screen.findByText("4 images, 2 not used")).toBeInTheDocument();
+    expect(screen.getByText("On your site")).toBeInTheDocument();
+    expect(screen.getByText("In your changes")).toBeInTheDocument();
+    // Only the unused ones can be picked.
+    expect(screen.getAllByRole("checkbox", { name: /Pick for deleting/ })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Pick all not used" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete 2 images" }));
+    expect(screen.getByText(/This can.t be undone/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
+    await waitFor(() => expect(removeUploads).toHaveBeenCalledWith("org-1", "co-1", ["org-1/co-1/block-3.jpg", "org-1/co-1/block-4.jpg"]));
+    expect(await screen.findByText("2 images, 0 not used")).toBeInTheDocument();
   });
 });
