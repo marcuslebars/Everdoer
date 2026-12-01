@@ -18,6 +18,8 @@ import {
   DIVIDER_SHAPES,
   type BlockArt,
   type CalcItem,
+  COUNTDOWN_AFTER,
+  type CountdownAfter,
   type FormFieldType,
   type GalleryStyle,
   type ImageFocus,
@@ -203,6 +205,17 @@ function clampMoney(raw: unknown, min: number, max: number, fallback: number): n
   const n = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim() ? Number(raw) : NaN;
   if (!Number.isFinite(n)) return fallback;
   return Math.round(Math.min(max, Math.max(min, n)) * 100) / 100;
+}
+
+/** An IANA time zone this runtime knows ("America/Toronto"), else Toronto's. */
+export function cleanZone(raw: unknown): string {
+  if (typeof raw !== "string" || !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(raw) || raw.length > 64) return "America/Toronto";
+  try {
+    new Intl.DateTimeFormat("en-CA", { timeZone: raw });
+    return raw;
+  } catch {
+    return "America/Toronto";
+  }
 }
 
 function parseCalcItems(raw: unknown): CalcItem[] {
@@ -495,6 +508,23 @@ export function parseCustomBlock(raw: unknown, id: string): CustomSiteBlock | nu
         submitLabel: cleanLine(r.submitLabel, L.label) || "Send",
         successMessage: cleanLine(r.successMessage, 200) || "Thanks, we got it. We'll be in touch soon.",
         leadLabel: cleanLine(r.leadLabel, 120),
+      };
+    }
+    case "countdown": {
+      const t = typeof r.ends === "string" && r.ends.length <= 40 ? Date.parse(r.ends) : NaN;
+      // Between 2000 and 2100: anything else is a typo, not a deadline.
+      if (!Number.isFinite(t) || t < 946_684_800_000 || t > 4_102_444_800_000) return null;
+      return {
+        ...base,
+        type: "countdown",
+        heading,
+        text: cleanText(r.text, L.short * 2),
+        ends: new Date(t).toISOString(),
+        zone: cleanZone(r.zone),
+        seconds: r.seconds !== false,
+        button: cleanLink(r.button),
+        after: (COUNTDOWN_AFTER as readonly string[]).includes(r.after as string) ? (r.after as CountdownAfter) : "hide",
+        afterText: cleanLine(r.afterText, L.countdownAfter),
       };
     }
     case "calculator": {

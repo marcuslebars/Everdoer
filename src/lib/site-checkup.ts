@@ -44,6 +44,8 @@ export interface CheckupInput {
   hasPhotos: boolean;
   /** There's a quote form or a phone number (#quote goes somewhere). */
   hasQuote: boolean;
+  /** For "this countdown has ended" (ms; default now). */
+  now?: number;
 }
 
 /** Built-in sections' anchors on the home page. */
@@ -69,6 +71,7 @@ function linksOf(block: SiteBlock): BlockLink[] {
   switch (block.type) {
     case "image_text":
     case "cta":
+    case "countdown":
       return block.button ? [block.button] : [];
     case "buttons":
       return block.items;
@@ -111,6 +114,9 @@ export function siteCheckup(input: CheckupInput): CheckupIssue[] {
       for (const link of linksOf(block)) {
         const why = anchorProblem(link.href, page.blocks, page.id === null, input.hasQuote, input.blocks);
         if (why) push({ id: `anchor:${block.id}:${link.href}`, level: "fix", place, message: `The "${link.label || "button"}" button ${why}.`, where });
+      }
+      if (block.type === "countdown" && Date.parse(block.ends) <= (input.now ?? Date.now())) {
+        push({ id: `ended:${block.id}`, level: "fix", place, message: block.after === "hide" ? "The countdown has ended, so visitors don't see it. Pick a new end time or remove it." : "The countdown has ended and shows its message. Pick a new end time or remove it.", where });
       }
       const missingAlt = imagesOf(block).filter((im): im is BlockImage => Boolean(im?.url) && !im!.alt.trim()).length;
       if (missingAlt) push({ id: `alt:${block.id}`, level: "tip", place, message: `${missingAlt === 1 ? "A photo has" : `${missingAlt} photos have`} no description. Descriptions help people using screen readers, and Google.`, where });

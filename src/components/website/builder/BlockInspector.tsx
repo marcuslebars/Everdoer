@@ -477,6 +477,89 @@ function CalcEditor({
   );
 }
 
+// ── Countdown ────────────────────────────────────────────────────────────────
+
+/** An ISO instant as a datetime-local value in this browser's time zone ("2026-12-12T17:00"). */
+function toLocalInput(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function browserZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Toronto";
+  } catch {
+    return "America/Toronto";
+  }
+}
+
+/** "in 6 days", "in 3 hours", "ended". */
+function timeLeft(iso: string, now = Date.now()): string {
+  const ms = Date.parse(iso) - now;
+  if (!Number.isFinite(ms)) return "";
+  if (ms <= 0) return "It has ended.";
+  const h = ms / 3_600_000;
+  if (h < 1) return `That's in ${Math.max(1, Math.round(ms / 60_000))} minutes.`;
+  if (h < 48) return `That's in ${Math.round(h)} hours.`;
+  return `That's in ${Math.round(h / 24)} days.`;
+}
+
+function CountdownEditor({
+  block,
+  onChange,
+  type,
+  set,
+}: {
+  block: Extract<SiteBlock, { type: "countdown" }>;
+  onChange: InspectorProps["onChange"];
+  type: (key: string) => (v: string) => void;
+  set: (key: string) => (v: unknown) => void;
+}) {
+  const L = SITE_BLOCK_LIMITS;
+  return (
+    <>
+      <Field label="Heading">
+        <Text value={block.heading} max={L.heading} onChange={type("heading")} ai="heading" />
+      </Field>
+      <Field label="Text">
+        <Area value={block.text} max={L.short * 2} rows={2} onChange={type("text")} ai="line" />
+      </Field>
+      <Field label="Ends" hint={timeLeft(block.ends)}>
+        <input
+          type="datetime-local"
+          className={inputCls}
+          value={toLocalInput(block.ends)}
+          onChange={(e) => {
+            const d = new Date(e.target.value);
+            if (Number.isFinite(d.getTime())) onChange({ ends: d.toISOString(), zone: browserZone() });
+          }}
+        />
+      </Field>
+      <div className="flex items-center justify-between text-sm">
+        <span>Show seconds</span>
+        <Switch checked={block.seconds} onCheckedChange={(on) => onChange({ seconds: on })} aria-label="Show seconds" />
+      </div>
+      <LinkEditor link={block.button} onChange={set("button")} />
+      <Choice
+        label="When it reaches zero"
+        value={block.after}
+        options={[
+          ["hide", "Take it off the page"],
+          ["message", "Show a message"],
+        ]}
+        onChange={(v) => onChange({ after: v })}
+      />
+      {block.after === "message" ? (
+        <Field label="Message">
+          <Text value={block.afterText} max={L.countdownAfter} onChange={type("afterText")} placeholder="This offer has ended." />
+        </Field>
+      ) : null}
+    </>
+  );
+}
+
 // ── Links ────────────────────────────────────────────────────────────────────
 
 type LinkKind = "quote" | "phone" | "web" | "email" | "anchor";
@@ -1176,6 +1259,9 @@ export function BlockInspector({ block, onChange, onRemove, onDuplicate, onCopy,
       break;
     case "calculator":
       body = <CalcEditor block={block} onChange={onChange} type={type} />;
+      break;
+    case "countdown":
+      body = <CountdownEditor block={block} onChange={onChange} type={type} set={set} />;
       break;
     case "embed":
       body = (

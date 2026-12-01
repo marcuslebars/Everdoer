@@ -24,6 +24,8 @@ import {
   BLOCK_CSS,
   BLOCK_FORM_SCRIPT,
   CALC_SCRIPT,
+  COUNTDOWN_SCRIPT,
+  usesCountdown,
   calcHtml,
   usesCalc,
   blockFormHtml,
@@ -1160,6 +1162,7 @@ ${usesBlockForm(main) ? `<script>${BLOCK_FORM_SCRIPT}</script>` : ""}
 ${usesFormFrame(main) ? `<script>${FORM_FRAME_PARENT_SCRIPT}</script>` : ""}
 ${usesGallery(main) ? `<script>${GALLERY_SCRIPT}</script>` : ""}
 ${usesCalc(main) ? `<script>${CALC_SCRIPT}</script>` : ""}
+${usesCountdown(main) ? `<script>${COUNTDOWN_SCRIPT}</script>` : ""}
 ${!opts.editor && usesReveal(main) ? `<script>${REVEAL_SCRIPT}</script>` : ""}
 ${art ? `<script>${ART_SCRIPT}</script>` : ""}
 ${usesFx(main) ? `<script>${fxLoaderScript(opts.fxScriptUrl ?? null)}</script>` : ""}
