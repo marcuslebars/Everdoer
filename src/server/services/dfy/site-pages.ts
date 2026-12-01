@@ -1,5 +1,5 @@
 import { pageSlug, type SiteCustomPage } from "@/lib/site-blocks";
-import { DEFAULT_BLOG, livePosts, type SitePost } from "@/lib/site-posts";
+import { DEFAULT_BLOG, livePosts, postStatus, todayInZone, type SitePost } from "@/lib/site-posts";
 
 import { defaultSitePagesSettings, MAX_AREA_PAGES, tradeProfile, uniqueTowns, type SiteContent, type SitePagesSettings, type SiteService } from "./site-content";
 
@@ -90,7 +90,9 @@ export type SitePage = SiteServicePage | SiteAreaPage | SiteCustomPageEntry | Si
  * owner's preview).
  */
 export function postPages(content: SiteContent, drafts = false): Array<SitePostsPage | SitePostPage> {
-  const posts = drafts ? [...livePosts(content.settings.posts), ...(content.settings.posts ?? []).filter((p) => p.draft)] : livePosts(content.settings.posts);
+  // The builder's preview also shows drafts and scheduled posts (marked); the site only live ones.
+  const today = todayInZone();
+  const posts = drafts ? [...livePosts(content.settings.posts, today), ...(content.settings.posts ?? []).filter((p) => postStatus(p, today) !== "live")] : livePosts(content.settings.posts, today);
   if (!posts.length) return [];
   const label = (content.settings.blog ?? DEFAULT_BLOG).title;
   return [{ kind: "posts", path: "posts", label }, ...posts.map((post) => ({ kind: "post" as const, path: `posts/${post.slug}`, label: post.title.replace(/==/g, ""), post }))];

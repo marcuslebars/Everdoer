@@ -44,7 +44,10 @@ export interface BlockPostCard {
   excerpt: string;
   cover: BlockImage | null;
   href: string;
+  /** Not on the site yet (a draft or scheduled post, in the builder's preview). */
   draft: boolean;
+  /** Published with a date still to come. */
+  scheduled?: boolean;
 }
 
 /** Posts as a grid of cards (photo, date, title, a line, "Read more"). */
@@ -53,7 +56,7 @@ export function postCardsHtml(cards: BlockPostCard[], heading: "h2" | "h3", show
   return `<ul class="post-cards">${cards
     .map((c) => {
       const pic = c.cover ? img(c.cover) : "";
-      return `<li class="post-card"><a href="${esc(c.href)}">${pic ? `<span class="post-card-img">${pic}</span>` : ""}<span class="post-card-body">${showDates ? `<span class="post-date"><time datetime="${esc(c.date)}">${esc(c.dateLabel)}</time>${c.draft ? ' · <span class="post-draft">Draft</span>' : ""}</span>` : ""}<${heading} class="post-card-title">${rich(c.title)}</${heading}>${c.excerpt ? `<span class="post-excerpt">${esc(c.excerpt)}</span>` : ""}<span class="post-read">Read more <span aria-hidden="true">&rarr;</span></span></span></a></li>`;
+      return `<li class="post-card"><a href="${esc(c.href)}">${pic ? `<span class="post-card-img">${pic}</span>` : ""}<span class="post-card-body">${showDates ? `<span class="post-date"><time datetime="${esc(c.date)}">${esc(c.dateLabel)}</time>${c.draft ? ` · <span class="post-draft">${c.scheduled ? "Scheduled" : "Draft"}</span>` : ""}</span>` : ""}<${heading} class="post-card-title">${rich(c.title)}</${heading}>${c.excerpt ? `<span class="post-excerpt">${esc(c.excerpt)}</span>` : ""}<span class="post-read">Read more <span aria-hidden="true">&rarr;</span></span></span></a></li>`;
     })
     .join("")}</ul>`;
 }

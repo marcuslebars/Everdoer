@@ -58,7 +58,7 @@ import {
   type BlockRenderContext,
 } from "./site-render-blocks";
 import type { CustomSiteBlock } from "./site-blocks";
-import { DEFAULT_BLOG, formatPostDate } from "@/lib/site-posts";
+import { DEFAULT_BLOG, formatPostDate, postStatus } from "@/lib/site-posts";
 import { DEFAULT_NOT_FOUND } from "@/lib/site-redirects";
 import { postPlainText, readingMinutes, renderPostBody } from "./site-posts";
 import { customPagePaths, postPages, sitePages, sitePageUrl, siteTowns, tradeNoun, type SiteAreaPage, type SiteCustomPageEntry, type SitePage, type SitePostPage, type SitePostsPage, type SiteServicePage } from "./site-pages";
@@ -1394,7 +1394,7 @@ export function renderCustomPage(content: SiteContent, opts: SiteRenderOptions, 
 /** The posts this render shows (drafts too in previews, marked), newest first, with their links. */
 function postCards(content: SiteContent, opts: SiteRenderOptions): BlockPostCard[] {
   return postPages(content, Boolean(opts.preview)).flatMap((p) =>
-    p.kind === "post" ? [{ title: p.post.title, date: p.post.date, dateLabel: formatPostDate(p.post.date), excerpt: p.post.excerpt || postPlainText(p.post.body).slice(0, 200), cover: p.post.cover ?? null, href: pageHref(opts, p.path), draft: Boolean(p.post.draft) }] : [],
+    p.kind === "post" ? [{ title: p.post.title, date: p.post.date, dateLabel: formatPostDate(p.post.date), excerpt: p.post.excerpt || postPlainText(p.post.body).slice(0, 200), cover: p.post.cover ?? null, href: pageHref(opts, p.path), draft: postStatus(p.post) !== "live", scheduled: postStatus(p.post) === "scheduled" }] : [],
   );
 }
 
@@ -1463,7 +1463,7 @@ function renderPost(content: SiteContent, opts: SiteRenderOptions, entry: SitePo
   const blog = content.settings.blog ?? DEFAULT_BLOG;
   const post = entry.post;
   const listHref = pageHref(opts, "posts");
-  const sub = `<span class="post-meta"><time datetime="${esc(post.date)}">${esc(formatPostDate(post.date))}</time> · ${readingMinutes(post.body)} min read${post.draft ? ' · <span class="post-draft">Draft</span>' : ""}</span>`;
+  const sub = `<span class="post-meta"><time datetime="${esc(post.date)}">${esc(formatPostDate(post.date))}</time> · ${readingMinutes(post.body)} min read${post.draft ? ' · <span class="post-draft">Draft</span>' : postStatus(post) === "scheduled" ? ' · <span class="post-draft">Scheduled</span>' : ""}</span>`;
   const hero = postHero(content, opts, look, theme, [{ label: f.name, href: pageHref(opts, null) }, { label: plainText(blog.title), href: listHref }, { label: plainText(post.title), href: null }], post.title, sub);
   const cover = post.cover ? safeHref(post.cover.url) : null;
   const more = postCards(content, opts).filter((c) => c.href !== pageHref(opts, entry.path) && !c.draft).slice(0, 2);
@@ -1500,7 +1500,7 @@ function renderPost(content: SiteContent, opts: SiteRenderOptions, entry: SitePo
     url,
     jsonLd: [ld, breadcrumbLd(opts, f.name, entry)],
     image: post.cover?.url ?? null,
-    noindex: Boolean(post.draft),
+    noindex: postStatus(post) !== "live",
     feed: sitePageUrl(opts.url, "posts/feed.xml"),
   };
   return documentHtml(content, opts, theme, look, meta, [hero, article, moreHtml, quoteForm(content, opts)], { home: false, path: entry.path });
