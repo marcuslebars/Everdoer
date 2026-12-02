@@ -3,7 +3,14 @@ import { ArrowLeft, Bold, Heading2, Heading3, Italic, Link2, List, ListOrdered, 
 import { toast } from "sonner";
 
 import { Switch } from "@/components/ui/switch";
-import { applyPostFormat, DEFAULT_BLOG, formatPostDate, POST_FORMAT_HELP, POST_SLUG_RE, postSlug, SITE_POST_LIMITS as L, type PostFormat, type SiteBlog, type SitePost } from "@/lib/site-posts";
+import { applyPostFormat, DEFAULT_BLOG, formatPostDate, POST_FORMAT_HELP, POST_SLUG_RE, postSlug, postStatus, SITE_POST_LIMITS as L, todayInZone, type PostFormat, type SiteBlog, type SitePost } from "@/lib/site-posts";
+
+const STATUS_LABEL = { draft: "Draft", scheduled: "Scheduled", live: "Live" } as const;
+const STATUS_CLS = {
+  draft: "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200",
+  scheduled: "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-200",
+  live: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200",
+} as const;
 import { cn } from "@/lib/utils";
 
 import { FocusPicker } from "./FocusPicker";
@@ -60,6 +67,7 @@ export function PostsPanel({
 }) {
   const b = blog ?? DEFAULT_BLOG;
   const sorted = [...posts].sort((x, y) => (x.date === y.date ? 0 : x.date < y.date ? 1 : -1));
+  const today = todayInZone();
   const setBlog = (patch: Partial<SiteBlog>, typing = false) => {
     const next = { ...b, ...patch };
     onBlog(next.title === DEFAULT_BLOG.title && !next.intro ? null : next, typing);
@@ -78,9 +86,7 @@ export function PostsPanel({
                   <span className="block truncate text-sm font-medium text-foreground">{p.title.replace(/==/g, "") || "Untitled"}</span>
                   <span className="block text-[11px] text-muted-foreground">{formatPostDate(p.date)}</span>
                 </span>
-                <span className={cn("flex-none rounded-full px-2 py-0.5 text-[11px] font-medium", p.draft ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200" : "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200")}>
-                  {p.draft ? "Draft" : "Live"}
-                </span>
+                <span className={cn("flex-none rounded-full px-2 py-0.5 text-[11px] font-medium", STATUS_CLS[postStatus(p, today)])}>{STATUS_LABEL[postStatus(p, today)]}</span>
               </button>
             </li>
           ))}
@@ -193,7 +199,7 @@ export function PostEditor({
   return (
     <Shell kicker="Post" title={post.title.replace(/==/g, "") || "Untitled"} onClose={onClose} onBack={onBack}>
       <div className="flex items-center justify-between rounded-md border border-border p-2.5 text-sm">
-        <span>{post.draft ? "Draft: only you can see it" : "Published on your site"}</span>
+        <span>{post.draft ? "Draft: only you can see it" : postStatus(post) === "scheduled" ? `Scheduled: goes live ${formatPostDate(post.date)}` : "Published on your site"}</span>
         <Switch checked={!post.draft} onCheckedChange={(on) => set({ draft: on ? undefined : true })} aria-label="Published" />
       </div>
       <label className="block">
@@ -224,6 +230,7 @@ export function PostEditor({
           <input type="date" className={inputCls} value={post.date} onChange={(e) => e.target.value && set({ date: e.target.value })} />
         </label>
       </div>
+      <p className="-mt-2 text-[11px] text-muted-foreground">Pick a date still to come and publish it to schedule it: it goes live that morning (midnight Eastern time).</p>
       {!post.draft ? <p className="-mt-2 text-[11px] text-muted-foreground">Changing the address of a published post breaks links people already have.</p> : null}
 
       {writePost ? (

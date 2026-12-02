@@ -72,9 +72,29 @@ export function newPost(posts: SitePost[], now: Date = new Date(), title = "New 
   return { id, slug: postSlug(title, posts.map((p) => p.slug)), title, date: todayIso(now), excerpt: "", body: "", draft: true };
 }
 
-/** Posts on the site (not drafts), newest first. */
-export function livePosts(posts: SitePost[] | undefined): SitePost[] {
-  return (posts ?? []).filter((p) => !p.draft).sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
+/**
+ * Today's date (YYYY-MM-DD) where the business is. Posts go live on their date at midnight there;
+ * Ontario by default, since that's where the businesses are.
+ */
+export function todayInZone(now: Date = new Date(), zone = "America/Toronto"): string {
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+    return `${get("year")}-${get("month")}-${get("day")}`;
+  } catch {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+/** A post's state: a draft, published with a date still to come (scheduled), or live on the site. */
+export function postStatus(post: Pick<SitePost, "draft" | "date">, today: string = todayInZone()): "draft" | "scheduled" | "live" {
+  if (post.draft) return "draft";
+  return post.date > today ? "scheduled" : "live";
+}
+
+/** Posts on the site (published, dated today or before), newest first. */
+export function livePosts(posts: SitePost[] | undefined, today: string = todayInZone()): SitePost[] {
+  return (posts ?? []).filter((p) => postStatus(p, today) === "live").sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
 }
 
 /** "2026-03-14" → "March 14, 2026" (the date as written, no time-zone shift). */

@@ -641,6 +641,12 @@ cleaned by `parsePosts`). The posts list page's title and intro are in `settings
   button.
 - **Pages** (`postPages`). These exist once a post is published; drafts only show in the
   owner's previews, marked and noindex.
+- **Scheduling.** A published post dated in the future is *scheduled* (`postStatus`): it stays
+  off the list, its page, the feed, the sitemap, the Latest posts block and the menu's Posts
+  link until midnight Eastern time on its date (`todayInZone`, America/Toronto), then goes live
+  by itself on the next page load. Nothing runs on a timer: every render compares the date with
+  today there. In the builder it's marked Scheduled (the list, the post's switch line and the
+  Posts row's counts) and the preview shows it like a draft.
   - `/posts`: cards and the quote form. Blog JSON-LD, and the RSS feed advertised.
   - `/posts/<post>`: date, reading time, cover, text, a link back to the list, "More posts"
     and the quote form. BlogPosting JSON-LD, with the cover as the share picture.

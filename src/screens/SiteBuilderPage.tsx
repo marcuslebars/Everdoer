@@ -61,7 +61,7 @@ import {
   pasteBlock,
 } from "@/lib/site-builder";
 import { FLOAT_KIND_LABELS, PART_IDS, POPUP_PREVIEW_ID, type SiteTracking } from "@/lib/site-parts";
-import { newPost } from "@/lib/site-posts";
+import { newPost, postStatus, todayInZone, type SitePost } from "@/lib/site-posts";
 import { blockFromDraft, pageFromTemplate, type PageTemplate, type SectionPreset, type TemplateContext } from "@/lib/site-templates";
 import { cn } from "@/lib/utils";
 
@@ -73,6 +73,15 @@ const SETTINGS_HREF = "/settings?section=website";
 type Panel = { kind: "block"; id: string } | { kind: "page" } | { kind: "menu" } | { kind: "style" } | { kind: "hero" } | { kind: "header" } | { kind: "footer" } | { kind: "home" } | { kind: "popup" } | { kind: "float" } | { kind: "tracking" } | { kind: "posts" } | { kind: "post"; id: string } | { kind: "redirects" } | { kind: "checkup" } | { kind: "images" } | null;
 
 /** The Tracking row's hint: what's connected. */
+/** "3 live, 1 scheduled, 2 draft" for the Posts row. */
+function postsHint(posts: SitePost[]): string {
+  if (!posts.length) return "Write one";
+  const today = todayInZone();
+  const n = { live: 0, scheduled: 0, draft: 0 };
+  for (const p of posts) n[postStatus(p, today)]++;
+  return [`${n.live} live`, n.scheduled ? `${n.scheduled} scheduled` : "", n.draft ? `${n.draft} draft` : ""].filter(Boolean).join(", ");
+}
+
 function trackingHint(t: SiteTracking | undefined): string {
   const names = [t?.ga4 && "Analytics", t?.gtm && "Tag Manager", t?.metaPixel && "Pixel"].filter(Boolean);
   return names.length ? names.join(", ") : "Google, Meta";
@@ -1016,7 +1025,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {partRow("float", "Floating button", draft.parts?.float ? (draft.parts.float.off ? "Off" : FLOAT_KIND_LABELS[draft.parts.float.kind]) : "Add one")}
               {partRow("tracking", "Tracking", trackingHint(draft.parts?.tracking))}
               {partRow("redirects", "Redirects", draft.redirects.length ? `${draft.redirects.length} old address${draft.redirects.length === 1 ? "" : "es"}` : draft.notFound ? "Not-found page" : "From an old site")}
-              {partRow("posts", "Posts", draft.posts.length ? `${draft.posts.filter((p) => !p.draft).length} live${draft.posts.some((p) => p.draft) ? `, ${draft.posts.filter((p) => p.draft).length} draft` : ""}` : "Write one")}
+              {partRow("posts", "Posts", postsHint(draft.posts))}
               {partRow("images", "Your uploads", uploadList ? `${uploadList.length} image${uploadList.length === 1 ? "" : "s"}` : "Images you've added")}
             </div>
           ) : (
@@ -1165,7 +1174,7 @@ function Builder({ orgId, companyId, wide }: { orgId: string; companyId: string;
               {partRow("float", "Floating button", draft.parts?.float ? (draft.parts.float.off ? "Off" : FLOAT_KIND_LABELS[draft.parts.float.kind]) : "Add one")}
               {partRow("tracking", "Tracking", trackingHint(draft.parts?.tracking))}
               {partRow("redirects", "Redirects", draft.redirects.length ? `${draft.redirects.length} old address${draft.redirects.length === 1 ? "" : "es"}` : draft.notFound ? "Not-found page" : "From an old site")}
-              {partRow("posts", "Posts", draft.posts.length ? `${draft.posts.filter((p) => !p.draft).length} live${draft.posts.some((p) => p.draft) ? `, ${draft.posts.filter((p) => p.draft).length} draft` : ""}` : "Write one")}
+              {partRow("posts", "Posts", postsHint(draft.posts))}
               {partRow("images", "Your uploads", uploadList ? `${uploadList.length} image${uploadList.length === 1 ? "" : "s"}` : "Images you've added")}
             </div>
           </div>

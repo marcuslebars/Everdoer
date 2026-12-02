@@ -10,7 +10,7 @@
 import { blockProblem, blockTitle } from "./site-builder";
 import type { BlockImage, BlockLink, SiteBlock, SiteCustomPage, SiteMenuItem } from "./site-blocks";
 import type { SiteParts } from "./site-parts";
-import type { SitePost } from "./site-posts";
+import { livePosts, postStatus, todayInZone, type SitePost } from "./site-posts";
 import type { SiteRedirect } from "./site-redirects";
 
 export type CheckupWhere =
@@ -98,6 +98,7 @@ function anchorProblem(href: string, blocks: SiteBlock[], home: boolean, hasQuot
 /** Everything worth fixing on the draft, "fix" first, in page order. */
 export function siteCheckup(input: CheckupInput): CheckupIssue[] {
   const out: CheckupIssue[] = [];
+  const today = todayInZone(new Date(input.now ?? Date.now()));
   const push = (issue: CheckupIssue) => out.push(issue);
 
   const pages: Array<{ id: string | null; name: string; blocks: SiteBlock[] }> = [
@@ -141,7 +142,7 @@ export function siteCheckup(input: CheckupInput): CheckupIssue[] {
   const hiddenPages = new Map(input.customPages.filter((p) => p.hidden).map((p) => [p.id, p.title]));
   for (const item of input.menu ?? []) {
     if (item.kind === "page" && hiddenPages.has(item.pageId)) push({ id: `menuhidden:${item.id}`, level: "fix", place: "Menu", message: `"${item.label}" goes to a hidden page, so it's left out of the menu.`, where: { kind: "panel", panel: "menu" } });
-    if (item.kind === "posts" && !input.posts.some((p) => !p.draft)) push({ id: `menuposts:${item.id}`, level: "tip", place: "Menu", message: `"${item.label}" shows once a post is published.`, where: { kind: "panel", panel: "menu" } });
+    if (item.kind === "posts" && !livePosts(input.posts, today).length) push({ id: `menuposts:${item.id}`, level: "tip", place: "Menu", message: `"${item.label}" shows once a post is published.`, where: { kind: "panel", panel: "menu" } });
     if (item.kind === "link") {
       const why = anchorProblem(item.href, input.blocks, true, input.hasQuote, input.blocks);
       if (why) push({ id: `menuanchor:${item.id}`, level: "fix", place: "Menu", message: `"${item.label}" ${why}.`, where: { kind: "panel", panel: "menu" } });
@@ -150,7 +151,7 @@ export function siteCheckup(input: CheckupInput): CheckupIssue[] {
 
   for (const post of input.posts) {
     const place = `Post · ${post.title.replace(/==/g, "") || "Untitled"}`;
-    if (!post.draft && !post.body.trim()) push({ id: `postbody:${post.id}`, level: "fix", place, message: "It's published but has no text.", where: { kind: "post", id: post.id } });
+    if (!post.draft && !post.body.trim()) push({ id: `postbody:${post.id}`, level: "fix", place, message: postStatus(post, today) === "scheduled" ? "It's scheduled but has no text." : "It's published but has no text.", where: { kind: "post", id: post.id } });
     if (!post.draft && !post.excerpt.trim()) push({ id: `postexcerpt:${post.id}`, level: "tip", place, message: "No summary. It shows on the list of posts and in Google.", where: { kind: "post", id: post.id } });
     if (post.cover && !post.cover.alt.trim()) push({ id: `postalt:${post.id}`, level: "tip", place, message: "The cover photo has no description.", where: { kind: "post", id: post.id } });
   }

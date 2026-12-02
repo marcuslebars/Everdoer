@@ -6,7 +6,8 @@ import { createFakeDb, type FakeDb } from "@/test/helpers/fake-supabase";
 let db: FakeDb;
 vi.mock("@/server/supabase/admin", () => ({ createSupabaseAdminClient: () => db.client }));
 
-import { applyPostFormat, formatPostDate, livePosts, newPost, postSlug, SITE_POST_LIMITS, type SitePost } from "@/lib/site-posts";
+import { applyPostFormat, formatPostDate, livePosts, newPost, postSlug, postStatus, SITE_POST_LIMITS, todayInZone, type SitePost } from "@/lib/site-posts";
+import { siteCheckup } from "@/lib/site-checkup";
 import { snowCompany } from "@/server/services/dfy/__fixtures__/sample-sites";
 import { parseSiteBlocks, parseSiteMenu } from "@/server/services/dfy/site-blocks";
 import { buildSiteFacts, defaultSitePagesSettings, factsUsed, parseSiteContent, parseSiteSections, SITE_CONTENT_VERSION, templateSiteCopy, type SiteContent } from "@/server/services/dfy/site-content";
@@ -226,6 +227,48 @@ describe("posts pages", () => {
     expect(menu).toEqual([{ id: "m-blog", label: "Tips", kind: "posts" }]);
     expect(renderSitePage(content([post()], { menu }), opts)).toContain('href="https://pages.crankleads.com/northshore/posts">Tips</a>');
     expect(renderSitePage(content([post({ draft: true })], { menu }), opts)).not.toContain(">Tips</a>");
+  });
+});
+
+describe("scheduled posts", () => {
+  it("go live on their date at midnight Eastern time", () => {
+    // 11 p.m. on Dec 11 in Toronto is already Dec 12 in UTC.
+    expect(todayInZone(new Date("2026-12-12T04:00:00Z"))).toBe("2026-12-11");
+    expect(todayInZone(new Date("2026-12-12T05:00:00Z"))).toBe("2026-12-12");
+    expect(todayInZone(new Date("2026-12-12T05:00:00Z"), "America/Vancouver")).toBe("2026-12-11");
+    const later = post({ id: "p-later", slug: "winter-tips", title: "Winter tips", date: "2026-12-12" });
+    expect(postStatus(later, "2026-12-11")).toBe("scheduled");
+    expect(postStatus(later, "2026-12-12")).toBe("live");
+    expect(postStatus({ ...later, draft: true }, "2027-01-01")).toBe("draft");
+    expect(livePosts([post(), later], "2026-12-11").map((p) => p.id)).toEqual(["p-spring1"]);
+    expect(livePosts([post(), later], "2026-12-12").map((p) => p.id)).toEqual(["p-later", "p-spring1"]);
+  });
+
+  it("stay off the site (list, page, feed, sitemap) until then, but show in the builder's preview, marked", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-11T15:00:00Z"));
+    try {
+      const later = post({ id: "p-later", slug: "winter-tips", title: "Winter tips", date: "2026-12-12" });
+      const c = content([post(), later]);
+      expect(findSitePage(c, "posts/winter-tips")).toBeNull();
+      expect(postPages(c).map((p) => p.path)).toEqual(["posts", "posts/spring-checklist"]);
+      expect(postsFeedXml(c.settings.posts, { name: "Acme", homeUrl: "https://x.example/" })).not.toContain("Winter tips");
+      expect(siteSitemapXml(c, "https://x.example/", null)).not.toContain("winter-tips");
+      const preview = findSitePage(c, "posts/winter-tips", { drafts: true });
+      expect(preview).not.toBeNull();
+      const html = renderSiteSubpage(c, { ...opts, preview: true, editor: true }, preview!);
+      expect(html).toContain('<span class="post-draft">Scheduled</span>');
+      expect(html).toContain('<meta name="robots" content="noindex">');
+      const input = { blocks: [], customPages: [], menu: [{ id: "m1", label: "Blog", kind: "posts" as const }], parts: null, posts: [{ ...later, body: "" }], redirects: [], targets: [""], hasLogo: true, hasPhotos: true, hasQuote: true, now: Date.now() };
+      const issues = siteCheckup(input);
+      expect(issues.find((i) => i.id === "postbody:p-later")?.message).toBe("It's scheduled but has no text.");
+      expect(issues.find((i) => i.id === "menuposts:m1")).toBeTruthy();
+      // The next morning it's live.
+      vi.setSystemTime(new Date("2026-12-12T06:00:00Z"));
+      expect(findSitePage(c, "posts/winter-tips")).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
