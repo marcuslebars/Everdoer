@@ -434,3 +434,23 @@ export async function uploadBlockImage(orgId: string, companyId: string, file: F
   const saved = await apiFetch<{ url: string }>(imagesPath(orgId, companyId), { method: "PATCH", body: JSON.stringify({ action: "save", kind: "block", path: upload.path }) });
   return saved.url;
 }
+
+/** One image uploaded in the builder, for its library ("Your uploads"). */
+export interface UploadedImage {
+  url: string;
+  path: string;
+  createdAt: string | null;
+  bytes: number | null;
+  /** The saved site (or one of its saved versions) still uses it. */
+  onSite: boolean;
+}
+
+/** The builder's uploaded images, newest first. */
+export async function fetchUploads(orgId: string, companyId: string): Promise<UploadedImage[]> {
+  return apiFetch<UploadedImage[]>(imagesPath(orgId, companyId));
+}
+
+/** Delete uploaded images; any the saved site still uses are kept (and listed back). */
+export async function deleteUploads(orgId: string, companyId: string, paths: string[]): Promise<{ deleted: string[]; kept: string[] }> {
+  return apiFetch<{ deleted: string[]; kept: string[] }>(imagesPath(orgId, companyId), { method: "PATCH", body: JSON.stringify({ action: "delete-uploads", paths }) });
+}

@@ -198,6 +198,69 @@ export async function saveSiteImage(admin: AdminClient, scope: Scope, kind: Site
   return url;
 }
 
+// ── The builder's uploads ────────────────────────────────────────────────────
+
+/** One image uploaded in the builder (a block image), for its library. */
+export interface UploadedImage {
+  url: string;
+  path: string;
+  createdAt: string | null;
+  bytes: number | null;
+  /** The published site, its draft or one of its saved versions still uses it. */
+  onSite: boolean;
+}
+
+/** Everything the company's saved site holds (draft, published, versions, posts, parts) as text, to look for an image in. */
+async function savedSiteText(admin: AdminClient, scope: Scope): Promise<string> {
+  const { data, error } = await admin.from("company_sites").select("content").eq("organization_id", scope.organizationId).eq("company_id", scope.companyId).maybeSingle();
+  if (error) throw error;
+  return data ? JSON.stringify((data as { content: unknown }).content ?? null) : "";
+}
+
+/**
+ * The builder's uploaded images for one company, newest first (up to 500), each marked when the
+ * saved site still uses it anywhere: a block, a post, the pop-up, a page, or a saved version.
+ */
+export async function listBlockImages(admin: AdminClient, scope: Scope): Promise<UploadedImage[]> {
+  const folder = siteImagePrefix(scope).slice(0, -1);
+  const [{ data, error }, saved] = await Promise.all([
+    admin.storage.from(SITE_IMAGES_BUCKET).list(folder, { limit: 1000, sortBy: { column: "created_at", order: "desc" } }),
+    savedSiteText(admin, scope),
+  ]);
+  if (error) throw error;
+  const out: UploadedImage[] = [];
+  for (const o of (data ?? []) as Array<{ name: string; created_at?: string | null; metadata?: { size?: number } | null }>) {
+    const path = `${folder}/${o.name}`;
+    if (!ownImagePath(scope, "block", path)) continue;
+    out.push({
+      url: admin.storage.from(SITE_IMAGES_BUCKET).getPublicUrl(path).data.publicUrl,
+      path,
+      createdAt: o.created_at ?? null,
+      bytes: typeof o.metadata?.size === "number" ? o.metadata.size : null,
+      onSite: saved.includes(path),
+    });
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+
+/**
+ * Delete uploaded block images the saved site doesn't use. Each path must be one of this company's
+ * block uploads; any the saved site (or a saved version) still uses is kept. Returns what went.
+ */
+export async function deleteBlockImages(admin: AdminClient, scope: Scope, paths: string[]): Promise<{ deleted: string[]; kept: string[] }> {
+  const own = [...new Set(paths)].filter((p) => ownImagePath(scope, "block", p));
+  if (!own.length) return { deleted: [], kept: [] };
+  const saved = await savedSiteText(admin, scope);
+  const kept = own.filter((p) => saved.includes(p));
+  const deleted = own.filter((p) => !saved.includes(p));
+  if (deleted.length) {
+    const { error } = await admin.storage.from(SITE_IMAGES_BUCKET).remove(deleted);
+    if (error) throw error;
+  }
+  return { deleted, kept };
+}
+
 /** Remove the logo, the tab icon, or one photo (by URL). */
 export async function removeSiteImage(admin: AdminClient, scope: Scope, kind: SiteImageKind, url?: string): Promise<void> {
   if (kind === "favicon") {

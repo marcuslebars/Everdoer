@@ -11,6 +11,8 @@ import {
   SITE_IMAGE_KINDS,
   addJobPhotoToSite,
   createSiteImageUpload,
+  deleteBlockImages,
+  listBlockImages,
   makeCoverPhoto,
   removeSiteImage,
   saveSiteImage,
@@ -22,6 +24,20 @@ export const dynamic = "force-dynamic";
 
 interface RouteContext {
   params: { organizationId: string; companyId: string };
+}
+
+/** The builder's uploaded images (newest first), each marked when the saved site still uses it. */
+export async function GET(_request: Request, context: RouteContext): Promise<NextResponse> {
+  const { organizationId, companyId } = context.params;
+  return siteRoute(
+    organizationId,
+    companyId,
+    async () => {
+      const data = await listBlockImages(createSupabaseAdminClient(), { organizationId, companyId });
+      return NextResponse.json({ data }, { headers: { "cache-control": "private, no-store" } });
+    },
+    { manage: true },
+  );
 }
 
 const uploadSchema = z.object({ kind: z.enum(SITE_IMAGE_KINDS) }).strict();
@@ -52,6 +68,8 @@ const changeSchema = z.union([
     .strict(),
   /** Put one of the company's job photos on the page ("Our work"). */
   z.object({ action: z.literal("from-job"), jobPhotoId: z.string().uuid() }).strict(),
+  /** Delete uploaded block images the saved site doesn't use. */
+  z.object({ action: z.literal("delete-uploads"), paths: z.array(z.string().max(300)).min(1).max(100) }).strict(),
 ]);
 
 /** save (after the upload), remove, make a photo the cover, or add a job photo. Returns the refreshed view. */
@@ -65,6 +83,7 @@ export async function PATCH(request: Request, context: RouteContext): Promise<Ne
       const admin = createSupabaseAdminClient();
       const scope = { organizationId, companyId };
       // A block image only comes back as its URL; the builder puts it in the block.
+      if (body.action === "delete-uploads") return NextResponse.json({ data: await deleteBlockImages(admin, scope, body.paths) });
       if (body.action === "save" && body.kind === "block") return NextResponse.json({ data: { url: await saveSiteImage(admin, scope, "block", body.path ?? "") } });
       if (body.action === "from-job") await addJobPhotoToSite(admin, scope, body.jobPhotoId);
       else if (body.action === "save") await saveSiteImage(admin, scope, body.kind, body.path ?? "");
