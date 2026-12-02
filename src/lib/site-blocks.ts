@@ -8,7 +8,7 @@ import type { FeatureIcon } from "./site-feature-icons";
 
 export type SiteBlockSectionId = "services" | "steps" | "photos" | "about" | "reviews" | "faqs";
 
-export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion", "beforeafter", "stats", "pricing", "team", "features", "logos", "map", "spacer", "form", "posts"] as const;
+export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion", "beforeafter", "stats", "pricing", "team", "features", "logos", "map", "spacer", "form", "posts", "calculator"] as const;
 export type CustomBlockType = (typeof CUSTOM_BLOCK_TYPES)[number];
 export type SiteBlockType = "section" | CustomBlockType;
 
@@ -63,6 +63,15 @@ export const SITE_BLOCK_LIMITS = {
   formLabel: 80,
   formOption: 60,
   imageCaption: 140,
+  calcItems: 8,
+  calcOptions: 8,
+  calcLabel: 80,
+  calcUnit: 16,
+  /** The most any price (or a number question's top value) can be. */
+  calcMax: 1_000_000,
+  /** The most a "multiplies the price" choice can multiply by. */
+  calcTimesMax: 100,
+  calcRangeMax: 50,
 } as const;
 
 export interface BlockLink {
@@ -315,7 +324,43 @@ export type SiteBlock =
       successMessage: string;
       /** What the lead is about in Everdoer ("Job application"); empty = the heading. */
       leadLabel: string;
+    })
+  | (CustomBase & {
+      type: "calculator";
+      heading: string;
+      text: string;
+      /** The starting price, before anything is picked (0 = none). */
+      base: number;
+      /** The lowest price ever shown (a minimum charge; 0 = none). */
+      minimum: number;
+      items: CalcItem[];
+      /** Show a range this many percent either side of the price ("$540 – $660"); 0 = one price. */
+      range: number;
+      /** Small print under the price ("Plus HST. Final price after a quick look."). */
+      note: string;
+      /** "+$45" next to each choice and extra. */
+      showPrices: boolean;
+      /** Visitors can send their estimate with their name and phone or email (a lead). */
+      send: boolean;
+      submitLabel: string;
+      /** Shown after it's sent. */
+      successMessage: string;
+      /** What the lead is about in Everdoer; empty = the heading. */
+      leadLabel: string;
     });
+
+/**
+ * One question in a price calculator (docs/site-builder.md → "Price calculator"):
+ *   number  a quantity × a price per unit ("Boat length", 24 ft × $22),
+ *   choice  pick one; each option adds an amount, or (times) multiplies the whole price,
+ *   extra   a tick box that adds an amount.
+ */
+export type CalcItem =
+  | { id: string; kind: "number"; label: string; /** "ft", "sq ft"… */ unit: string; /** Per unit. */ price: number; min: number; max: number; /** Where it starts. */ value: number }
+  | { id: string; kind: "choice"; label: string; /** Options multiply the price (1.5 = half as much again) instead of adding to it. */ times: boolean; options: Array<{ label: string; price: number }> }
+  | { id: string; kind: "extra"; label: string; price: number };
+export type CalcItemKind = CalcItem["kind"];
+export const CALC_ITEM_LABELS: Record<CalcItemKind, string> = { number: "Number", choice: "Choice", extra: "Extra" };
 
 /** Kinds of question a form block can ask; name, email and phone fill the lead's own fields. */
 export const FORM_FIELD_TYPES = ["name", "email", "phone", "text", "textarea", "number", "date", "select", "radio", "checkboxes"] as const;
@@ -428,6 +473,7 @@ export const BLOCK_TYPE_LABELS: Record<SiteBlockType, string> = {
   spacer: "Space",
   form: "Form",
   posts: "Latest posts",
+  calculator: "Price calculator",
 };
 
 /** One line of text: whitespace collapsed, control characters dropped, trimmed, capped. */
@@ -549,6 +595,27 @@ export function blockTemplate(type: CustomBlockType, id: string): Record<string,
           { id: "f4", type: "textarea", label: "How can we help?", required: false },
         ],
         submitLabel: "Send",
+        successMessage: "Thanks, we got it. We'll be in touch soon.",
+        leadLabel: "",
+      };
+    case "calculator":
+      return {
+        ...base,
+        tone: "tinted",
+        heading: "What will it cost?",
+        text: "Pick what you need for a quick estimate.",
+        base: 0,
+        minimum: 0,
+        items: [
+          { id: "c1", kind: "number", label: "Size", unit: "sq ft", price: 2, min: 100, max: 5000, value: 500 },
+          { id: "c2", kind: "choice", label: "Type of job", times: false, options: [{ label: "Standard", price: 0 }, { label: "Premium", price: 250 }] },
+          { id: "c3", kind: "extra", label: "Clean-up and haul away", price: 75 },
+        ],
+        range: 10,
+        note: "An estimate only. We confirm the price before we start.",
+        showPrices: true,
+        send: true,
+        submitLabel: "Send me this quote",
         successMessage: "Thanks, we got it. We'll be in touch soon.",
         leadLabel: "",
       };

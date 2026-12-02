@@ -281,6 +281,28 @@ export const SECTION_PRESETS: readonly SectionPreset[] = [
     build: (ctx) => ({ ...contactForm(ctx, "Send us a message", ""), fields: { ...contactForm(ctx, "Send us a message", "").fields, tone: "tinted" } }),
   },
   {
+    id: "price-calculator",
+    label: "Instant estimate",
+    description: "Visitors pick options and see a price, then send it to you",
+    type: "calculator",
+    missing: () => null,
+    build: (ctx) => ({
+      type: "calculator",
+      fields: {
+        heading: "Get an instant estimate",
+        ...(ctx.services.length >= 2
+          ? {
+              items: [
+                { id: "c1", kind: "choice", label: "What do you need?", times: false, options: ctx.services.slice(0, L.calcOptions).map((s, i) => ({ label: clip(s.label, L.calcLabel), price: i === 0 ? 0 : 100 })) },
+                { id: "c2", kind: "number", label: "Size", unit: "sq ft", price: 1, min: 100, max: 5000, value: 500 },
+                { id: "c3", kind: "extra", label: "Rush job (this week)", price: 75 },
+              ],
+            }
+          : {}),
+      },
+    }),
+  },
+  {
     id: "find-us",
     label: "Find us",
     description: "Phone, hours and your area with a map",

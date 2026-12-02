@@ -107,8 +107,9 @@ export type SiteRequest = { kind: "home" } | { kind: "page"; path: string } | { 
 export function findFormBlock(content: SiteContent, blockId: string): CustomSiteBlock | null {
   const pageBlocks = sitePages(content).flatMap((p) => (p.kind === "custom" ? p.page.blocks : []));
   const all = [...siteBlocks(content), ...pageBlocks];
-  const hit = all.find((b) => b.type === "form" && b.id === blockId && !b.hidden);
-  return hit && hit.type === "form" ? hit : null;
+  // Form blocks, and price calculators that send (both load in a frame on the business's own domain).
+  const hit = all.find((b) => (b.type === "form" || (b.type === "calculator" && b.send)) && b.id === blockId && !b.hidden);
+  return hit && hit.type !== "section" ? hit : null;
 }
 const HOME: SiteRequest = { kind: "home" };
 type PublicSiteRow = Pick<

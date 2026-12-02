@@ -748,3 +748,30 @@ describe("checkup", () => {
     expect(await screen.findByText(/Add a heading or some text. It won.t show until then/)).toBeInTheDocument();
   });
 });
+
+describe("price calculator", () => {
+  it("adds a calculator, changes its questions and prices, and saves it", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Add block/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Price calculator Visitors pick options/ }));
+    expect(screen.getByText(/With the starting answers:/)).toHaveTextContent("$900 – $1,100");
+    fireEvent.change(screen.getAllByLabelText("Question")[0], { target: { value: "Boat length" } });
+    fireEvent.change(screen.getAllByLabelText("Price for each")[0], { target: { value: "20" } });
+    fireEvent.change(screen.getByLabelText("Price for choice 2"), { target: { value: "150" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Choices multiply the price" }));
+    expect(screen.getByLabelText("Price for choice 2")).toHaveValue(1);
+    fireEvent.click(screen.getByRole("button", { name: /^Extra$/ }));
+    expect(screen.getByText("Questions (4/8)")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Minimum charge"), { target: { value: "300" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Show the price as" }), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Visitors can send it to you" }));
+    expect(screen.queryByText("Thank-you message")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const calc = (save.mock.calls[0][0].blocks as SiteBlock[]).find((b) => b.type === "calculator") as unknown as { items: Array<Record<string, unknown>>; minimum: number; range: number; send: boolean };
+    expect(calc).toMatchObject({ minimum: 300, range: 0, send: false });
+    expect(calc.items.map((it) => it.kind)).toEqual(["number", "choice", "extra", "extra"]);
+    expect(calc.items[0]).toMatchObject({ label: "Boat length", price: 20 });
+    expect(calc.items[1]).toMatchObject({ times: true, options: [{ label: "Standard", price: 1 }, { label: "Premium", price: 1 }] });
+  });
+});
