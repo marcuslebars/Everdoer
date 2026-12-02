@@ -775,3 +775,20 @@ describe("price calculator", () => {
     expect(calc.items[1]).toMatchObject({ times: true, options: [{ label: "Standard", price: 1 }, { label: "Premium", price: 1 }] });
   });
 });
+
+describe("countdown", () => {
+  it("adds a countdown, sets when it ends and what happens then, and saves it", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: /Add block/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Countdown A clock ticking down/ }));
+    expect(screen.getByText(/That's in \d+ (days|hours)\./)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Ends/), { target: { value: "2099-12-24T09:30" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Show seconds" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show a message" }));
+    fireEvent.change(screen.getByPlaceholderText("This offer has ended."), { target: { value: "See you next year" } });
+    fireEvent.click(screen.getByRole("button", { name: "Publish changes" }));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const cd = (save.mock.calls[0][0].blocks as SiteBlock[]).find((b) => b.type === "countdown");
+    expect(cd).toMatchObject({ ends: new Date("2099-12-24T09:30").toISOString(), seconds: false, after: "message", afterText: "See you next year" });
+  });
+});

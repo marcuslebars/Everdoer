@@ -8,7 +8,7 @@ import type { FeatureIcon } from "./site-feature-icons";
 
 export type SiteBlockSectionId = "services" | "steps" | "photos" | "about" | "reviews" | "faqs";
 
-export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion", "beforeafter", "stats", "pricing", "team", "features", "logos", "map", "spacer", "form", "posts", "calculator"] as const;
+export const CUSTOM_BLOCK_TYPES = ["text", "image_text", "gallery", "video", "cta", "testimonials", "buttons", "contact", "embed", "marquee", "accordion", "beforeafter", "stats", "pricing", "team", "features", "logos", "map", "spacer", "form", "posts", "calculator", "countdown"] as const;
 export type CustomBlockType = (typeof CUSTOM_BLOCK_TYPES)[number];
 export type SiteBlockType = "section" | CustomBlockType;
 
@@ -72,6 +72,7 @@ export const SITE_BLOCK_LIMITS = {
   /** The most a "multiplies the price" choice can multiply by. */
   calcTimesMax: 100,
   calcRangeMax: 50,
+  countdownAfter: 200,
 } as const;
 
 export interface BlockLink {
@@ -347,7 +348,26 @@ export type SiteBlock =
       successMessage: string;
       /** What the lead is about in Everdoer; empty = the heading. */
       leadLabel: string;
+    })
+  | (CustomBase & {
+      type: "countdown";
+      heading: string;
+      text: string;
+      /** When it reaches zero: an ISO instant ("2026-12-12T22:00:00.000Z"). */
+      ends: string;
+      /** The owner's time zone, for "Ends Friday, December 12 at 5:00 p.m." on the page. */
+      zone: string;
+      /** Show the seconds ticking. */
+      seconds: boolean;
+      button: BlockLink | null;
+      /** At zero: take the block off the page, or show `afterText` instead of the clock. */
+      after: CountdownAfter;
+      afterText: string;
     });
+
+/** What a countdown does once it reaches zero. */
+export const COUNTDOWN_AFTER = ["hide", "message"] as const;
+export type CountdownAfter = (typeof COUNTDOWN_AFTER)[number];
 
 /**
  * One question in a price calculator (docs/site-builder.md → "Price calculator"):
@@ -474,6 +494,7 @@ export const BLOCK_TYPE_LABELS: Record<SiteBlockType, string> = {
   form: "Form",
   posts: "Latest posts",
   calculator: "Price calculator",
+  countdown: "Countdown",
 };
 
 /** One line of text: whitespace collapsed, control characters dropped, trimmed, capped. */
@@ -619,5 +640,28 @@ export function blockTemplate(type: CustomBlockType, id: string): Record<string,
         successMessage: "Thanks, we got it. We'll be in touch soon.",
         leadLabel: "",
       };
+    case "countdown": {
+      // A week from now, at 5 p.m. in the owner's browser.
+      const end = new Date(Date.now() + 7 * 86_400_000);
+      end.setHours(17, 0, 0, 0);
+      let zone = "America/Toronto";
+      try {
+        zone = Intl.DateTimeFormat().resolvedOptions().timeZone || zone;
+      } catch {
+        /* keep the default */
+      }
+      return {
+        ...base,
+        tone: "brand",
+        heading: "Early-bird pricing ends soon",
+        text: "Book before the deadline to save.",
+        ends: end.toISOString(),
+        zone,
+        seconds: true,
+        button: { label: "Book now", href: "#quote" },
+        after: "hide",
+        afterText: "This offer has ended.",
+      };
+    }
   }
 }

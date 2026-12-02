@@ -32,6 +32,7 @@ const DESCRIPTIONS: Record<CustomBlockType, string> = {
   form: "Your own questions, sent to Everdoer as a lead",
   posts: "Your newest posts as cards",
   calculator: "Visitors pick options and see a price",
+  countdown: "A clock ticking down to a deadline",
 };
 
 function TypeGrid({ onPick, onWrite }: { onPick: (type: CustomBlockType) => void; onWrite?: () => void }) {

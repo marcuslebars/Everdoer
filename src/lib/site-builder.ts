@@ -108,6 +108,8 @@ export function blockProblem(block: SiteBlock): string | null {
       if (!fields.some((f) => f.type === "email" || f.type === "phone")) return "Add an Email or a Phone question so you can get back to people.";
       return null;
     }
+    case "countdown":
+      return block.ends && Number.isFinite(Date.parse(block.ends)) ? null : "Pick when it ends.";
     case "calculator":
       return block.items?.some((it) => it.label?.trim() && (it.kind !== "choice" || it.options?.some((o) => o.label?.trim()))) ? null : "Add a question with a label.";
   }

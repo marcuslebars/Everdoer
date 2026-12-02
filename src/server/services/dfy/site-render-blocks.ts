@@ -337,6 +337,57 @@ ${bformTail(block.id, block.submitLabel, true, live, ctx)}</div>`;
   return `<div class="calc-box" ${attrs}><form class="form bform calc-form" ${bformAttrs(block.heading || "Price estimate", block.leadLabel, live, ctx)} novalidate><div class="calc-grid">${questions}<div class="calc-side">${out}${contact}</div></div></form>${bformDone(block.successMessage)}</div>`;
 }
 
+type CountdownBlock = Extract<CustomSiteBlock, { type: "countdown" }>;
+
+/** "Friday, December 12 at 5:00 p.m." in the owner's time zone. */
+export function countdownWhen(ends: string, zone: string): string {
+  const d = new Date(ends);
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: zone, weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }).format(d);
+  } catch {
+    return d.toUTCString();
+  }
+}
+
+/**
+ * A countdown: the heading and text, the clock (days, hours, minutes and maybe seconds, filled in
+ * and ticked by COUNTDOWN_SCRIPT; hidden until it runs, so no script means no "--:--"), "Ends …"
+ * in words, and the button. Past its end when the page is drawn, it's gone ("hide") or shows the
+ * owner's message; COUNTDOWN_SCRIPT does the same when it reaches zero on an open page. The
+ * builder always shows it, marked.
+ */
+function countdownHtml(block: CountdownBlock, ctx: BlockRenderContext): string {
+  const ended = Date.parse(block.ends) <= Date.now();
+  if (ended && block.after === "hide" && !ctx.editor) return "";
+  const id = `b-${block.id}`;
+  const t = (field: string) => `block.${block.id}.${field}`;
+  const h2 = block.heading ? `<h2 id="${id}-title"${editAttr(ctx, t("heading"))}>${rich(block.heading)}</h2>` : "";
+  const text = block.text || ctx.editor ? `<div class="blk-body"${editAttr(ctx, t("text"), true)}>${paragraphs(block.text)}</div>` : "";
+  // Short labels on small phones (Hrs, Min, Sec) so four boxes fit.
+  const unit = (u: string, label: string, short: string) => `<div class="cd-u"><span class="cd-n" data-u="${u}">--</span><span class="cd-l"><span class="cd-lf">${label}</span><span class="cd-ls">${short}</span></span></div>`;
+  const clock = `<div class="cd" data-cd="${esc(block.ends)}" data-after="${block.after}"${ctx.editor ? " data-editor" : ""} aria-hidden="true" hidden>${unit("d", "Days", "Days")}${unit("h", "Hours", "Hrs")}${unit("m", "Minutes", "Min")}${block.seconds ? unit("s", "Seconds", "Sec") : ""}</div>`;
+  const when = `<p class="cd-when"${ended ? " hidden" : ""}>Ends ${esc(countdownWhen(block.ends, block.zone))}</p>`;
+  const afterMsg = block.after === "message" ? `<p class="cd-after"${ended ? "" : " hidden"}>${esc(block.afterText || "This offer has ended.")}</p>` : "";
+  const note = ctx.editor && ended ? `<p class="cd-note">${block.after === "hide" ? "This countdown has ended, so it's off your site. Pick a new end time to bring it back." : "This countdown has ended. Visitors see the message."}</p>` : "";
+  return wrap(block, `<div class="cd-wrap">${h2}${text}${ended ? "" : clock}${when}${afterMsg}${note}${linkButton(block.button, "btn btn-accent btn-big", ctx, t("button.label"))}</div>`, ctx);
+}
+
+/** True when a page has a countdown (COUNTDOWN_SCRIPT). */
+export function usesCountdown(html: string): boolean {
+  return html.includes("data-cd=");
+}
+
+/**
+ * Ticks every countdown once a second from the visitor's clock. At zero: "hide" takes the whole
+ * block off the page (not in the builder), "message" swaps the clock and "Ends …" for the message.
+ */
+export const COUNTDOWN_SCRIPT = `(function(){var els=document.querySelectorAll("[data-cd]");if(!els.length)return;function pad(n){return n<10?"0"+n:""+n}
+function put(c,u,v){var e=c.querySelector('[data-u="'+u+'"]');if(e&&e.textContent!==v)e.textContent=v}
+function tick(){var now=Date.now();els.forEach(function(c){if(c.getAttribute("data-done"))return;var left=Math.floor((Date.parse(c.getAttribute("data-cd"))-now)/1000),box=c.parentNode;
+if(!(left>0)){c.setAttribute("data-done","1");c.hidden=true;if(c.getAttribute("data-after")==="hide"&&!c.hasAttribute("data-editor")){var s=c.closest("section");if(s)s.style.display="none";return}var a=box.querySelector(".cd-after"),w=box.querySelector(".cd-when");if(a)a.hidden=false;if(w)w.hidden=true;return}
+c.hidden=false;put(c,"d",String(Math.floor(left/86400)));put(c,"h",pad(Math.floor(left%86400/3600)));put(c,"m",pad(Math.floor(left%3600/60)));put(c,"s",pad(left%60))})}
+tick();setInterval(tick,1000)})();`;
+
 /** True when a page has a price calculator (CALC_SCRIPT). */
 export function usesCalc(html: string): boolean {
   return html.includes('data-calc="1"');
@@ -698,6 +749,8 @@ function renderBlockBody(block: CustomSiteBlock, ctx: BlockRenderContext): strin
       const form = blockFormHtml(block, ctx);
       return form ? wrap(block, `${intro}${form}`, ctx) : "";
     }
+    case "countdown":
+      return countdownHtml(block, ctx);
     case "calculator": {
       const textP = block.text || ctx.editor ? `<p${editAttr(ctx, t("text"))}>${esc(block.text)}</p>` : "";
       const intro = block.heading || textP ? `<div class="section-head bform-head">${h2(block.heading)}${textP}</div>` : "";
@@ -1420,6 +1473,17 @@ footer.foot.foot.ink-dark,footer.foot.foot.ink-dark :is(a,.foot-name,p){color:#1
 html:has(>body.bform-body),body.bform-body{background:transparent!important}body.bform-body{margin:0;padding:2px}
 .bform-head{display:block}.bform-head p{margin:10px 0 0;max-width:36em;color:var(--ink-2)}
 body.bform-body .bform-box{max-width:none}
+/* countdown */
+.cd-wrap{text-align:center;display:grid;justify-items:center;gap:16px}.cd-wrap .blk-body{margin:0 auto}
+.cd{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}.cd[hidden]{display:none}
+.cd-u{min-width:88px;padding:14px 10px 12px;border-radius:12px;background:var(--card);color:var(--ink);border:1px solid var(--rule);display:grid;gap:4px}
+.cd-n{font-size:clamp(30px,6vw,50px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;color:var(--p)}
+.cd-l{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.cd-when{margin:0;font-weight:600;opacity:.9}.cd-after{margin:0;font-size:20px;font-weight:700}
+.cd-note{margin:0;padding:8px 12px;border-radius:8px;background:#fff7e6;color:#7a4b00;font-size:14px}
+.look-classic .cd-u{border-radius:2px}
+.cd-ls{display:none}
+@media (max-width:520px){.cd{gap:8px;flex-wrap:nowrap}.cd-u{min-width:0;flex:1;padding:12px 4px 10px}.cd-lf{display:none}.cd-ls{display:inline}}
 /* price calculator */
 .calc-box{max-width:1000px}.calc-box .form-done{max-width:620px;background:var(--card);color:var(--ink);border:1px solid var(--rule);border-left:4px solid var(--p);font-weight:600}.calc-box .form-done p{margin:0}
 .calc-form.form{display:block;max-width:none}

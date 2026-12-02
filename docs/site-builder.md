@@ -37,6 +37,7 @@ Settings survive a regenerate, so blocks do too.
 | `embed` | The owner's HTML/widget code | code (≤ 20 KB), height 80–2000 px |
 | `posts` | The newest posts as cards ("Latest posts") | heading, how many (1–12), dates on/off, "All posts" button on/off (see "Posts") |
 | `form` | The owner's own form, sent to Everdoer as a lead | heading, text, up to 20 questions, button, thank-you message, lead name (see "Forms") |
+| `countdown` | A clock counting down to a deadline, with a button | heading, text, end time, seconds on/off, button, what happens at zero (see "Countdown") |
 | `calculator` | A price calculator: visitors answer, the price updates, and they can send it as a lead | heading, text, up to 8 questions with prices, starting price, minimum, range, small print, sending on/off (see "Price calculator") |
 
 Each custom block also has `hidden` and a `tone` (`plain`, `tinted` = the soft brand colour,
@@ -440,6 +441,25 @@ renders a visible form block on a published site with a form key; anything else 
 
 In the builder the form is a non-sending preview (`data-preview`); question labels and the
 button are editable on the page.
+
+### Countdown
+
+A **Countdown** block (`countdown`) ticks down to a deadline: "Shrink wrap early-bird: 3 days
+09:35:58, Ends Friday, December 4 at 10:23 a.m., Book now". The owner picks the end in their own
+time (a `datetime-local` box); it's stored as an instant (`ends`, ISO, between 2000 and 2100,
+else the block is dropped) with their browser's time zone (`zone`, checked against `Intl`, else
+America/Toronto) so "Ends …" reads in their time on the page.
+
+The clock (days, hours, minutes and, with `seconds`, seconds) is drawn hidden and filled in and
+ticked by `COUNTDOWN_SCRIPT` from the visitor's clock, so the page never shows "--" without
+script and its HTML doesn't change every second (caching and ETags stay put). "Ends …" is plain
+text for everyone, screen readers included (the clock itself is `aria-hidden`). On small phones
+the labels shorten (Hrs, Min, Sec).
+
+**At zero** (`after`): `hide` takes the block off the page (the server leaves it out once the end
+has passed; the script hides the section on a page left open), `message` swaps the clock and
+"Ends …" for the owner's line (`afterText`, ≤ 200). The builder always shows an ended countdown,
+with a note, and the checkup lists it as something to fix ("Pick a new end time or remove it").
 
 ### Price calculator
 
