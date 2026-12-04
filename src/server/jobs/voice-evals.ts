@@ -23,16 +23,21 @@ import {
   SALES_SCENARIOS,
 } from "@/server/services/voice/evals/scenarios";
 
+/**
+ * The value after a flag. PowerShell turns `a,b` into separate arguments (npm then passes
+ * "a b"), so a flag takes every argument up to the next flag, joined with commas.
+ */
 function arg(name: string): string | null {
   const i = process.argv.indexOf(name);
-  return i >= 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith("--")
-    ? process.argv[i + 1]
-    : null;
+  if (i < 0) return null;
+  const parts: string[] = [];
+  for (let j = i + 1; j < process.argv.length && !process.argv[j].startsWith("--"); j++) parts.push(process.argv[j]);
+  return parts.length ? parts.join(",") : null;
 }
 
 const list = (v: string | null) =>
   (v ?? "")
-    .split(",")
+    .split(/[\s,]+/)
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -88,7 +93,7 @@ main()
   .catch((err) => {
     console.error(
       "[voice-evals] FAILED:",
-      err instanceof Error ? err.message : err,
+      err instanceof Error ? ((err as { detail?: string }).detail ?? err.message) : err,
     );
     process.exit(1);
   });

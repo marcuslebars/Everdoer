@@ -76,14 +76,22 @@ railway run --service Everdoer -- npm run job:retell-copy-settings -- --from age
   moving onto a text model clears the target's speech-to-speech settings), its temperature and
   priority, and the conversation feel: responsiveness, interruption sensitivity, backchannel
   (on, frequency, words), reminders, background sound, speech normalisation, denoising, speech
-  recognition mode, dynamic voice speed and responsiveness, begin-message delay.
+  recognition mode, dynamic voice speed and responsiveness, begin-message delay, and the
+  colloquial and expressive settings (`enable_colloquial_model`, `enable_expressive_mode`,
+  `expressive_emotion_tags`). The model is copied as Retell's `model_config` (type, model, tier);
+  the old top-level `model` only when the source has no `model_config`.
 - **With `--voice`:** the voice, its model and fallbacks, and its speed, temperature and volume.
   A speech-to-speech source requires `--voice` (those models only speak in their own voices).
 - **Never copied:** the name, prompt, tools, webhook, post-call analysis, language, boosted
   keywords, voicemail, call limits, data/PII settings. Fields the source has set that aren't on
   either list are listed as "Not copied"; add them with `--also field,field`.
 - **Dry run first:** it prints each change (`responsiveness: 0.8 → 1`). `--apply` writes the
-  LLM and agent, then publishes the new version so callers get it.
+  LLM and agent, then publishes the new version so callers get it. A published version (and
+  its LLM) can't be edited, so when the target's latest version is published it first makes a
+  new draft from it (`create-agent-version`, like the dashboard), edits that draft's LLM version
+  and agent, and publishes the draft.
+- **Lists** (`--to`, `--also`, `--models`, `--only`) take commas or spaces: PowerShell splits
+  `a,b` into separate arguments, and the jobs accept either.
 
 ## Plan: Marina on the outbound agent's settings
 
