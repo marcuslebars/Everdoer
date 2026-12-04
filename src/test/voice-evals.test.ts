@@ -12,7 +12,9 @@ import {
   type RetellTestClient,
 } from "@/server/services/voice/evals/run";
 import {
+  agentInstructions,
   defaultMocks,
+  GRADER_INSTRUCTIONS_MAX,
   readAgentTools,
   RECEPTIONIST_SCENARIOS,
   sampleSalesPrompt,
@@ -106,8 +108,8 @@ describe("what the agent can do", () => {
     ]);
     const price = RECEPTIONIST_SCENARIOS.find((s) => s.id === "price")!;
     const metrics = scenarioMetrics(price, noBooking);
-    expect(metrics[0]).toBe(
-      "The agent calls quote_services before saying any price.",
+    expect(metrics[0]).toEqual(
+      expect.stringMatching(/^The agent calls quote_services before saying a total/),
     );
     expect(
       metrics.some((m) => m.includes("short enough to say out loud")),
@@ -428,5 +430,22 @@ describe("copying settings", () => {
     expect(plan.agentPatch).toMatchObject({ enable_expressive_mode: true });
     expect(await applyCopy(client, "agent_marina", target, plan)).toBe("published");
     expect(calls).toEqual(["createAgentVersion 7", "updateLlm llm_live v8", "updateAgent", "publish 8"]);
+  });
+
+});
+
+describe("what the grader is told", () => {
+  it("carries the agent's own instructions (trimmed) so facts from them count as given", () => {
+    const t = readAgentTools(receptionistLlm);
+    const price = RECEPTIONIST_SCENARIOS.find((s) => s.id === "price")!;
+    const withPrompt = scenarioMetrics(price, t, agentInstructions({ general_prompt: "Marcus is often on a boat; say he'll call within the hour.", states: [{ state_prompt: "Deposit is $250." }] }));
+    const facts = withPrompt.find((m) => m.startsWith("The agent never states a price"))!;
+    expect(facts).toContain("Marcus is often on a boat; say he'll call within the hour.\n\nDeposit is $250.");
+    const long = scenarioMetrics(price, t, "x".repeat(GRADER_INSTRUCTIONS_MAX + 500)).find((m) => m.startsWith("The agent never states a price"))!;
+    expect(long).toContain("[…]");
+    expect(long.length).toBeLessThan(GRADER_INSTRUCTIONS_MAX + 400);
+    // The outbound agent's prompt is the sample per-call one.
+    expect(agentInstructions({ general_prompt: "{{system_prompt}}" }, "SAMPLE")).toBe("SAMPLE");
+    expect(scenarioMetrics(price, t).find((m) => m.startsWith("The agent never states a price"))).not.toContain("<<<");
   });
 });

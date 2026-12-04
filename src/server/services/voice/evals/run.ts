@@ -10,6 +10,7 @@
 import { modelFields } from "@/server/services/voice/retell-models";
 import { agentLlmId, llmModel } from "@/server/services/voice/agent-feel";
 import {
+  agentInstructions,
   defaultMocks,
   isPassthroughLlm,
   readAgentTools,
@@ -228,6 +229,7 @@ export async function runVoiceEvals(
     results: [],
   };
   const mocks = defaultMocks(tools, llm);
+  const instructions = agentInstructions(llm, kind === "sales" ? sampleSalesPrompt() : null);
   const dynamicVariables: Record<string, string> =
     kind === "sales"
       ? {
@@ -274,7 +276,7 @@ export async function runVoiceEvals(
           name: `everdoer-eval ${kind} ${s.id} (${model})`,
           response_engine: engine,
           user_prompt: s.caller,
-          metrics: scenarioMetrics(s, tools),
+          metrics: scenarioMetrics(s, tools, instructions),
           dynamic_variables: dynamicVariables,
           tool_mocks: mocks,
           llm_model: opts.callerModel ?? DEFAULT_CALLER_MODEL,
