@@ -45,8 +45,11 @@ npm run job:voice-evals -- --list
   open slots, "booked", "texted"); a live transfer "isn't answered", so the fallback is tested.
   Tools the suite can't fake (Cal.com booking, MCP…) stop the run unless `--allow-unmocked`.
 - **Comparing models** (`--models a,b`): the agent's own model is tested as it is; any other is
-  tested on a temporary copy of its LLM with that model (`llmCopyBody`), deleted afterwards
-  (even if the run fails). The live agent is never changed.
+  tested on a temporary copy of its LLM with that model (`llmCopyBody`) on a temporary agent
+  with no phone number (Retell only tests an LLM an agent uses), both deleted afterwards (even
+  if the run fails). The live agent is never changed.
+- **Retell credit.** Tests are billed to the Retell account; with no credit left Retell refuses
+  the batch (402 "Credit balance exhausted") and the report says so.
 - **The caller** is played by `gpt-5.5` (`--caller-model` to change). The outbound scenarios use
   a sample per-call prompt (`sampleSalesPrompt`: Northshore Snow & Lawn, Jamie, a speed-to-lead
   call about snow plowing).

@@ -28,6 +28,9 @@ export interface RetellTestClient {
   getLlm(llmId: string): Promise<Json>;
   createLlm(body: Json): Promise<{ llm_id: string }>;
   deleteLlm(llmId: string): Promise<void>;
+  /** Retell only tests an LLM that an agent uses, so a model copy gets a temporary agent too (no phone number). */
+  createAgent(body: Json): Promise<{ agent_id: string }>;
+  deleteAgent(agentId: string): Promise<void>;
   createTestCase(body: Json): Promise<{ test_case_definition_id: string }>;
   deleteTestCase(id: string): Promise<void>;
   createBatch(body: Json): Promise<{ test_case_batch_job_id: string }>;
@@ -82,6 +85,10 @@ export function createRetellTestClient(apiKey: string): RetellTestClient {
       call("POST", "/create-retell-llm", b) as Promise<{ llm_id: string }>,
     deleteLlm: async (id) =>
       void (await call("DELETE", `/delete-retell-llm/${id}`)),
+    createAgent: (b) =>
+      call("POST", "/create-agent", b) as Promise<{ agent_id: string }>,
+    deleteAgent: async (id) =>
+      void (await call("DELETE", `/delete-agent/${id}`)),
     createTestCase: (b) =>
       call("POST", "/create-test-case-definition", b) as Promise<{
         test_case_definition_id: string;
@@ -245,12 +252,21 @@ export async function runVoiceEvals(
     report.results.push(result);
     let engineLlm = llmId;
     let tempLlm: string | null = null;
+    let tempAgent: string | null = null;
     const created: Array<{ id: string; scenario: EvalScenario }> = [];
     try {
       if (!isLive) {
         tempLlm = (await client.createLlm(llmCopyBody(llm, model))).llm_id;
         engineLlm = tempLlm;
-        log(`  ${model}: testing a temporary copy (${tempLlm})`);
+        // Retell only runs tests on an LLM an agent uses: a bare agent on the copy, no phone number.
+        tempAgent = (
+          await client.createAgent({
+            agent_name: `everdoer-eval (temporary, ${model})`,
+            response_engine: { type: "retell-llm", llm_id: tempLlm },
+            voice_id: agent.voice_id ?? "11labs-Adrian",
+          })
+        ).agent_id;
+        log(`  ${model}: testing a temporary copy (${tempLlm}, agent ${tempAgent})`);
       }
       const engine = { type: "retell-llm", llm_id: engineLlm };
       for (const s of run) {
@@ -313,6 +329,14 @@ export async function runVoiceEvals(
           .catch((e) =>
             log(
               `  couldn't delete test case ${c.id}: ${e instanceof Error ? e.message : e}`,
+            ),
+          );
+      if (tempAgent)
+        await client
+          .deleteAgent(tempAgent)
+          .catch((e) =>
+            log(
+              `  couldn't delete the temporary agent ${tempAgent}: ${e instanceof Error ? e.message : e}`,
             ),
           );
       if (tempLlm)

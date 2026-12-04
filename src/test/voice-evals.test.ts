@@ -132,6 +132,8 @@ describe("running the suite", () => {
         async () => (calls.push("createLlm"), { llm_id: "llm_copy" }),
       ),
       deleteLlm: vi.fn(async (id) => void calls.push(`deleteLlm ${id}`)),
+      createAgent: vi.fn(async () => (calls.push("createAgent"), { agent_id: "agent_tmp" })),
+      deleteAgent: vi.fn(async (id) => void calls.push(`deleteAgent ${id}`)),
       createTestCase: vi.fn(async () => ({
         test_case_definition_id: `tc${++n}`,
       })),
@@ -235,6 +237,11 @@ describe("running the suite", () => {
     });
     expect(body).not.toHaveProperty("model");
     expect(body).not.toHaveProperty("llm_id");
+    expect(client.createAgent).toHaveBeenCalledWith({
+      agent_name: "everdoer-eval (temporary, tell-1)",
+      response_engine: { type: "retell-llm", llm_id: "llm_copy" },
+      voice_id: "11labs-Marina",
+    });
     expect(report.results[0]).toMatchObject({
       model: "tell-1",
       copy: true,
@@ -242,7 +249,9 @@ describe("running the suite", () => {
     });
     expect(calls).toEqual([
       "createLlm",
+      "createAgent",
       "deleteTestCase tc1",
+      "deleteAgent agent_tmp",
       "deleteLlm llm_copy",
     ]);
     // A speech-to-speech model goes in model_config.
