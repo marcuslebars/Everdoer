@@ -32,6 +32,9 @@ export const FEEL_AGENT_FIELDS = [
   "begin_message_delay_ms",
   "enable_dynamic_voice_speed",
   "enable_dynamic_responsiveness",
+  "enable_colloquial_model",
+  "enable_expressive_mode",
+  "expressive_emotion_tags",
 ] as const;
 
 /** The voice and its tuning: copied only with `voice`. */
@@ -60,6 +63,9 @@ const IDENTITY_FIELDS = new Set([
   "agent_name",
   "version",
   "version_title",
+  "version_description",
+  "base_version",
+  "assigned_tags",
   "is_published",
   "last_modification_timestamp",
   "channel",
@@ -161,7 +167,10 @@ export function planCopy(
   }
   const llmPatch: Json = {};
   const toS2s = isSpeechToSpeechLlm(source.llm);
+  const sourceHasConfig = source.llm.model_config != null;
   for (const f of FEEL_LLM_FIELDS) {
+    // Retell sets the model in model_config now; the old top-level field only goes when the source has nothing else.
+    if (f === "model" && sourceHasConfig) continue;
     let to = source.llm[f];
     if (to === undefined) {
       // Leaving speech-to-speech: clear its settings so the text model takes over.
@@ -250,8 +259,26 @@ export async function applyCopy(
 ): Promise<
   "published" | "already_published" | "unknown_version" | { failed: string }
 > {
+  // A published version (and its LLM) can't be edited: start a new draft from it, like the dashboard does.
+  let llmId = target.llmId;
+  let llmVersion: number | undefined;
+  if (
+    target.agent.is_published === true &&
+    client.createAgentVersion &&
+    client.getAgent &&
+    typeof target.agent.version === "number"
+  ) {
+    await client.createAgentVersion(targetAgentId, target.agent.version);
+    const draft = await client.getAgent(targetAgentId);
+    const engine = (draft.response_engine ?? {}) as {
+      llm_id?: unknown;
+      version?: unknown;
+    };
+    if (typeof engine.llm_id === "string") llmId = engine.llm_id;
+    if (typeof engine.version === "number") llmVersion = engine.version;
+  }
   if (Object.keys(plan.llmPatch).length)
-    await client.updateLlm(target.llmId, plan.llmPatch);
+    await client.updateLlm(llmId, plan.llmPatch, llmVersion);
   if (Object.keys(plan.agentPatch).length)
     await client.updateAgent(targetAgentId, plan.agentPatch);
   if (!client.getAgent || !client.publishAgentVersion) return "unknown_version";

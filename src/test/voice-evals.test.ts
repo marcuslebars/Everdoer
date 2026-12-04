@@ -230,9 +230,10 @@ describe("running the suite", () => {
     const body = (client.createLlm as ReturnType<typeof vi.fn>).mock
       .calls[0][0];
     expect(body).toMatchObject({
-      model: "tell-1",
+      model_config: { type: "cascading", primary: { model: "tell-1" } },
       general_prompt: receptionistLlm.general_prompt,
     });
+    expect(body).not.toHaveProperty("model");
     expect(body).not.toHaveProperty("llm_id");
     expect(report.results[0]).toMatchObject({
       model: "tell-1",
@@ -296,6 +297,8 @@ describe("copying settings", () => {
       webhook_url: "x",
       boosted_keywords: ["plow"],
       some_new_toggle: true,
+      base_version: 3,
+      version_description: "x",
     },
     llm: { model: "tell-1", model_temperature: 0 },
   };
@@ -371,10 +374,50 @@ describe("copying settings", () => {
         plan,
       ),
     ).toBe("published");
-    expect(client.updateLlm).toHaveBeenCalledWith("llm_live", {
-      model: "tell-1",
-      model_temperature: 0,
-    });
+    expect(client.updateLlm).toHaveBeenCalledWith(
+      "llm_live",
+      { model: "tell-1", model_temperature: 0 },
+      undefined,
+    );
     expect(client.publishAgentVersion).toHaveBeenCalledWith("agent_marina", 7);
+  });
+
+  it("starts a new draft when the live version is published, edits the draft's LLM version, and publishes it", async () => {
+    const calls: string[] = [];
+    let draft = false;
+    const client = {
+      createAgentVersion: vi.fn(async (_id: string, base: number) => {
+        calls.push(`createAgentVersion ${base}`);
+        draft = true;
+        return {};
+      }),
+      getAgent: vi.fn(async () =>
+        draft
+          ? { version: 8, is_published: false, response_engine: { type: "retell-llm", llm_id: "llm_live", version: 8 } }
+          : { version: 7, is_published: true },
+      ),
+      updateLlm: vi.fn(async (id: string, _b: unknown, v?: number) => {
+        calls.push(`updateLlm ${id} v${v}`);
+        return { llm_id: id };
+      }),
+      updateAgent: vi.fn(async () => {
+        calls.push("updateAgent");
+        return { agent_id: "a" };
+      }),
+      publishAgentVersion: vi.fn(async (_id: string, v: number) => {
+        calls.push(`publish ${v}`);
+      }),
+    } as unknown as RetellClient;
+    const target = { agent: { ...receptionistAgent, version: 7, is_published: true }, llm: marina.llm, llmId: "llm_live" };
+    // A source on model_config (Retell's current field) copies just that, not the old top-level model.
+    const src = {
+      agent: { ...sales.agent, enable_expressive_mode: true },
+      llm: { model: "tell-1", model_config: { type: "cascading", primary: { model: "tell-1", tier: "standard" } }, model_high_priority: false },
+    };
+    const plan = planCopy(src, target);
+    expect(plan.llmPatch).toEqual({ model_config: { type: "cascading", primary: { model: "tell-1", tier: "standard" } }, model_high_priority: false });
+    expect(plan.agentPatch).toMatchObject({ enable_expressive_mode: true });
+    expect(await applyCopy(client, "agent_marina", target, plan)).toBe("published");
+    expect(calls).toEqual(["createAgentVersion 7", "updateLlm llm_live v8", "updateAgent", "publish 8"]);
   });
 });

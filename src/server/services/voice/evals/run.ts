@@ -122,7 +122,14 @@ export function llmCopyBody(llm: Json, model: string): Json {
   delete body.model;
   delete body.s2s_model;
   delete body.model_config;
-  return { ...body, ...modelFields(model) };
+  const fields = modelFields(model);
+  // Text models go in model_config too (Retell's current field; the old top-level one only takes older models).
+  return {
+    ...body,
+    ...(fields.model
+      ? { model_config: { type: "cascading", primary: { model } } }
+      : fields),
+  };
 }
 
 export interface CaseResult {
