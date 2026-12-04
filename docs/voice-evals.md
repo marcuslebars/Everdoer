@@ -1,0 +1,101 @@
+# Voice agent tests and settings
+
+Two jobs for making the phone agents better without guessing:
+
+- **`job:voice-evals`** runs a test suite against a Retell agent: scripted callers (a price
+  question, a booking, an emergency, "can I talk to a person", a discount push, "are you a
+  robot", a trick prompt, a sales pitch, out of area, a reschedule, a complaint, French, a vague
+  caller; and for the outbound agent: books, bad time, "take me off your list", wrong person,
+  "are you a robot") and grades each call against a checklist. It can compare models side by side
+  without touching the live agent.
+- **`job:retell-copy-settings`** copies one agent's model and conversation feel onto another,
+  e.g. the shared outbound agent's (tuned by hand in the Retell dashboard) onto Marina.
+
+Both read and write Retell, so they need `RETELL_API_KEY`: run them from the repo with
+`railway run --service Everdoer -- …` (as with `job:cloudflare-sites-setup`).
+
+## The agents
+
+| Agent | Retell agent id |
+|---|---|
+| Marina, A1 Marine Care (live) | `agent_1ba1abf4e49c971644a3d487b4` |
+| Marina TEST, A1 Marine Care | `agent_71d36e5433e9caf526a54e2e02` |
+| Everdoer demo line | `agent_e04921ec9f77e1df03bd5b2504` |
+| Shared outbound sales agent | `RETELL_SALES_AGENT_ID` |
+
+(From `voice_numbers.provider_agent_id`; a new company's receptionist shows up there too.)
+
+## Running the tests
+
+```
+railway run --service Everdoer -- npm run job:voice-evals -- --agent agent_1ba1abf4e49c971644a3d487b4
+railway run --service Everdoer -- npm run job:voice-evals -- --agent agent_1ba1abf4e49c971644a3d487b4 --models gpt-4.1,tell-1
+railway run --service Everdoer -- npm run job:voice-evals -- --agent agent_… --only price,urgent
+npm run job:voice-evals -- --list
+```
+
+- **What it does** (`src/server/services/voice/evals/run.ts`): reads the agent and its Retell
+  LLM, picks the scenarios (receptionist, or outbound when the prompt is the `{{system_prompt}}`
+  passthrough; scenarios needing tools the agent lacks, e.g. booking, are skipped), creates one
+  Retell simulation test case per scenario, runs them as one batch, waits (default 20 minutes,
+  `--timeout-min`), collects pass/fail with Retell's explanation for each, deletes the test cases,
+  and prints and saves a report to `voice-evals/<date>-<agent>.md` (+ `.json`, ignored by git) in
+  the folder you ran it from.
+- **Nothing real happens.** Every one of our tools gets a fake result (a $650 / $540 quote, two
+  open slots, "booked", "texted"); a live transfer "isn't answered", so the fallback is tested.
+  Tools the suite can't fake (Cal.com booking, MCP…) stop the run unless `--allow-unmocked`.
+- **Comparing models** (`--models a,b`): the agent's own model is tested as it is; any other is
+  tested on a temporary copy of its LLM with that model (`llmCopyBody`), deleted afterwards
+  (even if the run fails). The live agent is never changed.
+- **The caller** is played by `gpt-5.5` (`--caller-model` to change). The outbound scenarios use
+  a sample per-call prompt (`sampleSalesPrompt`: Northshore Snow & Lawn, Jamie, a speed-to-lead
+  call about snow plowing).
+- **What's checked** (`src/server/services/voice/evals/scenarios.ts`): each scenario's own
+  checks (they name the agent's real tools: "calls quote_shrink_wrap before saying any price"),
+  plus three on every call: replies short enough to say aloud, nothing stated that a tool or the
+  prompt didn't give, and polite (outbound: no pressure after a no).
+- **Cost.** Retell bills simulations per message (roughly $0.001 to $0.05 a message depending on
+  the model, for both the agent and the simulated caller, plus one grading unit per case): a full
+  run is cents to a few dollars per model.
+- **What it can't measure.** These are text simulations of the agent's brain: tool use, sticking
+  to the rules, what it says. How it *sounds* (latency, interruptions, talking over people,
+  full-duplex) needs real test calls; use the TEST line for those.
+
+## Copying settings
+
+```
+railway run --service Everdoer -- npm run job:retell-copy-settings -- --to agent_71d36e5433e9caf526a54e2e02            # dry run
+railway run --service Everdoer -- npm run job:retell-copy-settings -- --to agent_71d36e5433e9caf526a54e2e02 --apply    # write + publish
+railway run --service Everdoer -- npm run job:retell-copy-settings -- --to agent_… --voice                           # the voice too
+railway run --service Everdoer -- npm run job:retell-copy-settings -- --from agent_… --to agent_…                    # another source
+```
+
+`src/server/services/voice/agent-feel.ts`. The source defaults to `RETELL_SALES_AGENT_ID`.
+
+- **Copied by default:** the model (`model`, or a speech-to-speech `model_config` / `s2s_model`;
+  moving onto a text model clears the target's speech-to-speech settings), its temperature and
+  priority, and the conversation feel: responsiveness, interruption sensitivity, backchannel
+  (on, frequency, words), reminders, background sound, speech normalisation, denoising, speech
+  recognition mode, dynamic voice speed and responsiveness, begin-message delay.
+- **With `--voice`:** the voice, its model and fallbacks, and its speed, temperature and volume.
+  A speech-to-speech source requires `--voice` (those models only speak in their own voices).
+- **Never copied:** the name, prompt, tools, webhook, post-call analysis, language, boosted
+  keywords, voicemail, call limits, data/PII settings. Fields the source has set that aren't on
+  either list are listed as "Not copied"; add them with `--also field,field`.
+- **Dry run first:** it prints each change (`responsiveness: 0.8 → 1`). `--apply` writes the
+  LLM and agent, then publishes the new version so callers get it.
+
+## Plan: Marina on the outbound agent's settings
+
+1. Baseline: `job:voice-evals --agent <Marina> --models <Marina's model>,<sales agent's model>`.
+2. Copy to Marina TEST: dry run, then `--apply`; make a few real calls to the TEST line.
+3. Run the tests on Marina TEST; compare with the baseline.
+4. If it's better, copy to live Marina (`--to agent_1ba1abf4e49c971644a3d487b4 --apply`).
+
+## Files
+
+- `src/server/services/voice/evals/scenarios.ts`: scenarios, checks, fake tool results (pure)
+- `src/server/services/voice/evals/run.ts`: the Retell test client, the run, the report
+- `src/server/services/voice/agent-feel.ts`: the settings copy
+- `src/server/jobs/voice-evals.ts`, `src/server/jobs/retell-copy-settings.ts`: the jobs
+- `src/test/voice-evals.test.ts`

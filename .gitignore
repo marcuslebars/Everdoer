@@ -37,3 +37,6 @@ supabase/.temp/
 
 # Per-worktree scratch (temp files for local tooling)
 .tmp/
+
+# Voice agent test reports (npm run job:voice-evals)
+voice-evals/

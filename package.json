@@ -40,6 +40,8 @@
     "job:weather-check": "tsx src/server/jobs/weather-check.ts",
     "job:retell-message-agent": "tsx src/server/jobs/retell-message-agent.ts",
     "job:retell-sales-agent": "tsx src/server/jobs/retell-sales-agent.ts",
+    "job:retell-copy-settings": "tsx src/server/jobs/retell-copy-settings.ts",
+    "job:voice-evals": "tsx src/server/jobs/voice-evals.ts",
     "job:retell-owner-agent": "tsx src/server/jobs/retell-owner-agent.ts",
     "job:agent-blueprint": "tsx src/server/jobs/agent-blueprint.ts",
     "job:install-missing-recipes": "tsx src/server/jobs/install-missing-recipes.ts",
