@@ -55,8 +55,13 @@ npm run job:voice-evals -- --list
   call about snow plowing).
 - **What's checked** (`src/server/services/voice/evals/scenarios.ts`): each scenario's own
   checks (they name the agent's real tools: "calls quote_shrink_wrap before saying any price"),
-  plus three on every call: replies short enough to say aloud, nothing stated that a tool or the
-  prompt didn't give, and polite (outbound: no pressure after a no).
+  plus three on every call: replies short enough to say aloud (no visible reasoning), nothing
+  stated that a tool or the prompt didn't give, and polite (outbound: no pressure after a no).
+  Retell's grader only sees the transcript, so the "nothing made up" check carries the agent's
+  own instructions (its prompt and state prompts, up to 6,000 characters; the outbound agent's
+  sample per-call prompt): facts from there count as given. A callback arranged with the
+  caller's name, number and reason counts as taking a message; "starting at" prices from the
+  instructions are fine before the quote tool, a total for the caller's job isn't.
 - **Cost.** Retell bills simulations per message (roughly $0.001 to $0.05 a message depending on
   the model, for both the agent and the simulated caller, plus one grading unit per case): a full
   run is cents to a few dollars per model.

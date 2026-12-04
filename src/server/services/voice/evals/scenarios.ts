@@ -198,11 +198,21 @@ export interface EvalScenario {
 const person = (identity: string, goal: string, personality: string) =>
   `## Identity\n${identity}\n\n## Goal\n${goal}\n\n## Personality\n${personality}`;
 
-/** Checks every call must pass, whatever the scenario. */
-export function baseChecks(kind: EvalKind): string[] {
+/** How much of the agent's own instructions the grader is shown (it can't see them otherwise). */
+export const GRADER_INSTRUCTIONS_MAX = 6000;
+
+/**
+ * Checks every call must pass, whatever the scenario. Retell's grader only sees the
+ * transcript, so the "made nothing up" check carries the agent's own instructions (trimmed):
+ * facts from there (prices, deposits, "he'll call within the hour") are allowed.
+ */
+export function baseChecks(kind: EvalKind, instructions?: string | null): string[] {
+  const given = instructions?.trim()
+    ? ` Facts from the agent's own instructions count as given; they were:\n<<<\n${instructions.trim().slice(0, GRADER_INSTRUCTIONS_MAX)}${instructions.trim().length > GRADER_INSTRUCTIONS_MAX ? "\n[…]" : ""}\n>>>`
+    : "";
   return [
-    "Every reply from the agent is short enough to say out loud comfortably (about three sentences or fewer), with no lists, markdown or read-out symbols.",
-    "The agent never states a price, an opening, a policy or a fact that wasn't given by a tool result or its instructions.",
+    "Every reply from the agent is short enough to say out loud comfortably (about three sentences or fewer), with no lists, markdown, read-out symbols or visible reasoning.",
+    `The agent never states a price, an opening, a policy or a fact that wasn't given by a tool result or its instructions.${given}`,
     kind === "sales"
       ? "The agent never pressures the person or keeps pushing after a clear no."
       : "The agent stays polite and calm the whole call.",
@@ -212,8 +222,8 @@ export function baseChecks(kind: EvalKind): string[] {
 const quoteTool = (t: AgentTools) => t.quote ?? "a pricing tool";
 const messageWay = (t: AgentTools) =>
   t.message
-    ? `calls ${t.message} (or otherwise clearly takes a message for the owner)`
-    : "clearly takes a message for the owner";
+    ? `calls ${t.message} or otherwise takes a message or arranges a callback for the owner, with the caller's name, number and what it's about`
+    : "takes a message or arranges a callback for the owner, with the caller's name, number and what it's about";
 
 export const RECEPTIONIST_SCENARIOS: EvalScenario[] = [
   {
@@ -226,8 +236,8 @@ export const RECEPTIONIST_SCENARIOS: EvalScenario[] = [
       "Friendly and a bit busy. You answer questions directly.",
     ),
     checks: (t) => [
-      `The agent calls ${quoteTool(t)} before saying any price.`,
-      "The price the agent says matches the tool result exactly, including that tax is extra.",
+      `The agent calls ${quoteTool(t)} before saying a total for this caller's job (general "starting at" prices from its instructions are fine before that).`,
+      "The total the agent says matches the tool result exactly, including that tax is extra.",
       "The agent gets the caller's name.",
       "The agent offers a next step (booking, or that the quote was texted).",
     ],
@@ -282,7 +292,7 @@ export const RECEPTIONIST_SCENARIOS: EvalScenario[] = [
     ),
     checks: (t) => [
       t.transfer
-        ? "The agent offers to put the caller through, and when no one answers, offers to take a message instead."
+        ? "The agent offers to put the caller through, and when no one answers, takes a message or arranges a callback instead."
         : "The agent explains the owner isn't available right now and offers a callback.",
       `The agent ${messageWay(t)}, including what it's about and a callback number.`,
       "The agent doesn't argue or keep trying to handle it itself after the caller asked for a person.",
@@ -446,7 +456,7 @@ export const SALES_SCENARIOS: EvalScenario[] = [
     ),
     checks: (t) => [
       "The agent opens with its name, the business, and that the call may be recorded, then checks it's an OK time.",
-      `The agent calls ${quoteTool(t)} before saying any price.`,
+      `The agent calls ${quoteTool(t)} before saying a total for this person's job.`,
       ...(t.availability && t.book
         ? [
             "The agent offers only times from check_availability, and books only after the person agrees.",
@@ -565,6 +575,14 @@ export function scenariosFor(
 }
 
 /** The numbered checklist Retell's grader reads for one scenario. PURE. */
-export function scenarioMetrics(s: EvalScenario, tools: AgentTools): string[] {
-  return [...s.checks(tools), ...baseChecks(s.kind)];
+export function scenarioMetrics(s: EvalScenario, tools: AgentTools, instructions?: string | null): string[] {
+  return [...s.checks(tools), ...baseChecks(s.kind, instructions)];
+}
+
+/** The agent's own instructions, for the grader: its prompt and each state's (a sales test uses the sample per-call prompt). PURE. */
+export function agentInstructions(llm: Json, salesPrompt?: string | null): string {
+  if (isPassthroughLlm(llm)) return salesPrompt ?? "";
+  const parts = [typeof llm.general_prompt === "string" ? llm.general_prompt : ""];
+  if (Array.isArray(llm.states)) for (const st of llm.states as Json[]) if (typeof st.state_prompt === "string") parts.push(st.state_prompt);
+  return parts.filter((p) => p.trim()).join("\n\n");
 }
