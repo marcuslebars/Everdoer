@@ -101,6 +101,30 @@ railway run --service Everdoer -- npm run job:retell-copy-settings -- --from age
 - **Lists** (`--to`, `--also`, `--models`, `--only`) take commas or spaces: PowerShell splits
   `a,b` into separate arguments, and the jobs accept either.
 
+## Adding phone skills
+
+```
+railway run --service Everdoer -- npm run job:retell-add-skills -- --to agent_71d36e5433e9caf526a54e2e02            # dry run
+railway run --service Everdoer -- npm run job:retell-add-skills -- --to agent_71d36e5433e9caf526a54e2e02 --apply    # write + publish
+railway run --service Everdoer -- npm run job:retell-add-skills -- --to agent_… --only alert_owner,message_owner,business_notes
+```
+
+`src/server/services/voice/agent-skills.ts`. Provisioned receptionists already have Everdoer's
+phone skills; a hand-tuned dedicated line (Marina) doesn't. This adds them as tools on the
+skill route (`/api/retell/functions/skill`, which finds the business from the dialled number /
+agent id, so they work on a dedicated line as they are): by default **alert_owner** (an
+emergency: texts and emails the owner right now, once per call) and **message_owner** (a
+message to the owner while the caller waits). `--only` picks others (`business_notes`, the
+invoice skills…). Her other tools stay as they are; a tool with the same name is refreshed.
+
+It also adds a short section at the end of the prompt, "## Emergencies and messages (added by
+Everdoer)", saying when to use them (an emergency: alert the team right away, then confirm the
+callback number; 9-1-1 first if anyone's in danger). A rerun replaces that section instead of
+adding another. Like the settings copy, `--apply` writes to a new draft and publishes it.
+
+The test suite fakes both skills and, when the agent has alert_owner, checks the emergency call
+uses it.
+
 ## Plan: Marina on the outbound agent's settings
 
 1. Baseline: `job:voice-evals --agent <Marina> --models <Marina's model>,<sales agent's model>`.

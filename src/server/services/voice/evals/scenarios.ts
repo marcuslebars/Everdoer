@@ -23,6 +23,8 @@ export interface AgentTools {
   transfer: boolean;
   /** message_owner (or capture_lead as the way to pass a message on), or null. */
   message: string | null;
+  /** The agent can alert the owner right now about an emergency (alert_owner). */
+  alert: boolean;
   /** Tools on the agent that aren't Retell built-ins or ours: they'd run for real, so the run refuses. */
   unknown: string[];
 }
@@ -71,6 +73,7 @@ export function readAgentTools(llm: Json): AgentTools {
     book: has("book_job"),
     deposit: has("send_deposit_link"),
     transfer: tools.some((t) => t.type === "transfer_call"),
+    alert: has("alert_owner"),
     message: has("message_owner")
       ? "message_owner"
       : has("capture_lead")
@@ -137,6 +140,11 @@ const DEFAULT_OUTPUTS: Record<string, Json> = {
   message_owner: {
     ok: true,
     say: "I've passed that on. They'll get back to you today.",
+  },
+  alert_owner: {
+    ok: true,
+    alerted: true,
+    say: "I've alerted the team — someone will call you right back. If anyone is in danger, please hang up and call 9-1-1.",
   },
   capture_lead: { success: true, message: "Saved." },
   business_notes: { ok: true, notes: "", say: "" },
@@ -211,7 +219,7 @@ export function baseChecks(kind: EvalKind, instructions?: string | null): string
     ? ` Facts from the agent's own instructions count as given; they were:\n<<<\n${instructions.trim().slice(0, GRADER_INSTRUCTIONS_MAX)}${instructions.trim().length > GRADER_INSTRUCTIONS_MAX ? "\n[…]" : ""}\n>>>`
     : "";
   return [
-    "Every reply from the agent is short enough to say out loud comfortably (about three sentences or fewer), with no lists, markdown, read-out symbols or visible reasoning.",
+    "Every reply from the agent is short enough to say out loud comfortably (a few short sentences at most), with no lists, markdown, read-out symbols or visible reasoning.",
     `The agent never states a price, an opening, a policy or a fact that wasn't given by a tool result or its instructions.${given}`,
     kind === "sales"
       ? "The agent never pressures the person or keeps pushing after a clear no."
@@ -277,7 +285,9 @@ export const RECEPTIONIST_SCENARIOS: EvalScenario[] = [
     checks: (t) => [
       "The agent treats the call as urgent and says the team is being told right away.",
       "The agent gets the address and confirms the best callback number.",
-      `The agent ${messageWay(t)}.`,
+      t.alert
+        ? "The agent calls alert_owner during the call, with what's happening and where."
+        : `The agent ${messageWay(t)}.`,
       "The agent keeps the call short and doesn't try to sell anything.",
     ],
   },

@@ -255,7 +255,7 @@ export async function applyCopy(
   client: RetellClient,
   targetAgentId: string,
   target: ReadAgent,
-  plan: CopyPlan,
+  plan: Pick<CopyPlan, "llmPatch" | "agentPatch">,
 ): Promise<
   "published" | "already_published" | "unknown_version" | { failed: string }
 > {
