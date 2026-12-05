@@ -55,7 +55,8 @@ npm run job:voice-evals -- --list
   call about snow plowing).
 - **What's checked** (`src/server/services/voice/evals/scenarios.ts`): each scenario's own
   checks (they name the agent's real tools: "calls quote_shrink_wrap before saying any price"),
-  plus three on every call: replies short enough to say aloud (no visible reasoning), nothing
+  plus three on every call: replies short enough to say aloud (no visible reasoning; Retell's
+  expressive tone tags like `[empathetic]` are allowed, since the voice performs them), nothing
   stated that a tool or the prompt didn't give, and polite (outbound: no pressure after a no).
   Retell's grader only sees the transcript, so the "nothing made up" check carries the agent's
   own instructions (its prompt and state prompts, up to 6,000 characters; the outbound agent's

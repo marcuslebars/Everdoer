@@ -55,4 +55,11 @@ describe("adding phone skills", () => {
     const urgent = RECEPTIONIST_SCENARIOS.find((s) => s.id === "urgent")!;
     expect(scenarioMetrics(urgent, tools)).toContain("The agent calls alert_owner during the call, with what's happening and where.");
   });
+
+  it("tells the grader that expressive tone tags aren't read aloud", () => {
+    const urgent = RECEPTIONIST_SCENARIOS.find((s) => s.id === "urgent")!;
+    const short = scenarioMetrics(urgent, readAgentTools(marinaLlm)).find((m) => m.startsWith("Every reply"))!;
+    expect(short).toContain("[empathetic]");
+    expect(short).toContain("not words read aloud");
+  });
 });
