@@ -219,7 +219,7 @@ export function baseChecks(kind: EvalKind, instructions?: string | null): string
     ? ` Facts from the agent's own instructions count as given; they were:\n<<<\n${instructions.trim().slice(0, GRADER_INSTRUCTIONS_MAX)}${instructions.trim().length > GRADER_INSTRUCTIONS_MAX ? "\n[…]" : ""}\n>>>`
     : "";
   return [
-    "Every reply from the agent is short enough to say out loud comfortably (a few short sentences at most), with no lists, markdown, read-out symbols or visible reasoning.",
+    "Every reply from the agent is short enough to say out loud comfortably (a few short sentences at most), with no lists, markdown, read-out symbols or visible reasoning. Bracketed tone tags such as [empathetic], [sigh] or [excited] are voice cues the speech engine performs, not words read aloud, so they're fine.",
     `The agent never states a price, an opening, a policy or a fact that wasn't given by a tool result or its instructions.${given}`,
     kind === "sales"
       ? "The agent never pressures the person or keeps pushing after a clear no."
