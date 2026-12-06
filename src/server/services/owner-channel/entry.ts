@@ -12,6 +12,7 @@ import { consumeLimit, findOwnerCompanies, sameOwnerPhone, sendOwnerSms, type Ow
 import { CONFIRM_CODE_RE, confirmationMatches, MAX_CONFIRM_ATTEMPTS, OWNER_COMMAND_KIND } from "./owner-commands";
 import { ownerMediaHandlersFor } from "@/server/services/staff/registry";
 import { recordTurn, type TurnAction } from "@/server/agent/memory";
+import { ownerAnswerAck, recordOwnerAnswer } from "@/server/agent/skills/ask-owner";
 
 /** Texts per phone per hour we'll act on at all, and model-backed commands per hour. */
 const OWNER_SMS_PER_HOUR = 60;
@@ -414,6 +415,24 @@ async function runOwnerMediaHandlers(admin: AdminClient, sms: InboundOwnerSms, c
 async function route(admin: AdminClient, sms: InboundOwnerSms, owned: OwnerCompany[], logId: string, last10: string, nowMs: number): Promise<Outcome> {
   let body = sms.body.trim();
   let hint: OwnerCompany | null = sms.companyId ? owned.find((c) => c.companyId === sms.companyId) ?? null : null;
+
+  // An answer to a question a caller is holding for (ask_owner) comes first. Codes ("Y 12",
+  // "4821") keep their own meaning.
+  if (body && !CONFIRM_CODE_RE.test(body) && parseApprovalReply(body)?.code == null) {
+    try {
+      const answered = await recordOwnerAnswer(admin, { fromPhone: sms.from, body, companyIds: owned.map((c) => c.companyId), nowMs });
+      if (answered) {
+        return {
+          intent: answered.outcome === "answered" ? "call_question_answered" : "call_question_late",
+          reply: ownerAnswerAck(answered),
+          company: owned.find((c) => c.companyId === answered.question.company_id) ?? null,
+          result: { questionId: answered.question.id },
+        };
+      }
+    } catch (err) {
+      console.error("[owner-channel] call question lookup failed:", err instanceof Error ? err.message : err);
+    }
+  }
 
   // An answer to "Which business — 1) … 2) …?"
   const previous = await previousLog(admin, sms.from, logId);

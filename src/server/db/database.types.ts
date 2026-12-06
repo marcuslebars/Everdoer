@@ -12554,6 +12554,54 @@ export type Database = {
           },
         ]
       }
+      voice_owner_questions: {
+        Row: {
+          answer: string | null
+          answered_at: string | null
+          call_id: string
+          caller_name: string | null
+          caller_phone: string | null
+          company_id: string
+          created_at: string
+          expires_at: string
+          id: string
+          organization_id: string
+          owner_phone_last10: string
+          question: string
+          status: string
+        }
+        Insert: {
+          answer?: string | null
+          answered_at?: string | null
+          call_id: string
+          caller_name?: string | null
+          caller_phone?: string | null
+          company_id: string
+          created_at?: string
+          expires_at: string
+          id?: string
+          organization_id: string
+          owner_phone_last10: string
+          question: string
+          status?: string
+        }
+        Update: {
+          answer?: string | null
+          answered_at?: string | null
+          call_id?: string
+          caller_name?: string | null
+          caller_phone?: string | null
+          company_id?: string
+          created_at?: string
+          expires_at?: string
+          id?: string
+          organization_id?: string
+          owner_phone_last10?: string
+          question?: string
+          status?: string
+        }
+        Relationships: []
+      }
       waitlist: {
         Row: {
           business: string | null
