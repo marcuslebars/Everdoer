@@ -231,10 +231,42 @@ export interface EvalScenario {
 }
 
 const person = (identity: string, goal: string, personality: string) =>
-  `## Identity\n${identity}\n\n## Goal\n${goal}\n\n## Personality\n${personality}`;
+  `## Identity\n${identity}\n\n## Goal\n${goal}\n\n## Personality\n${personality}\n\n## Ending\n${CALLER_ENDING}`;
+
+/** Stops the simulated caller and the agent trading goodbyes until Retell calls it a loop. */
+export const CALLER_ENDING =
+  "Once you have what you called for, or the agent has clearly said what happens next, say thanks and goodbye in one short line and hang up. Don't start a new topic or keep the conversation going.";
 
 /** How much of the agent's own instructions the grader is shown (it can't see them otherwise). */
 export const GRADER_INSTRUCTIONS_MAX = 6000;
+
+/** A line that states something an agent might repeat to a caller: a number, a price, a time or a promise. */
+const FACT_LINE = /\d|\$|\b(hours?|minutes?|today|tomorrow|call(?:s|ed)? (?:you |them )?back|within|deposit|price|policy|open|closed|address|warranty|guarantee)\b/i;
+
+/**
+ * The agent's instructions as the grader sees them, within GRADER_INSTRUCTIONS_MAX. A long
+ * prompt keeps its beginning, then the lines further down that state facts the agent might
+ * repeat ("he'll call you back within the hour", prices, hours), so a fact from the end of a
+ * long prompt isn't marked as made up. PURE.
+ */
+export function graderInstructions(instructions?: string | null): string {
+  const text = (instructions ?? "").trim();
+  if (text.length <= GRADER_INSTRUCTIONS_MAX) return text;
+  const head = text.slice(0, Math.floor(GRADER_INSTRUCTIONS_MAX * 0.55));
+  const cut = head.lastIndexOf("\n");
+  const kept = cut > 0 ? head.slice(0, cut) : head;
+  const rest = text.slice(kept.length).split("\n").map((l) => l.trim()).filter((l) => l && FACT_LINE.test(l));
+  const parts = [kept, "[…]"];
+  let size = kept.length + 4;
+  for (const line of rest) {
+    const piece = line.length > 400 ? `${line.slice(0, 399)}…` : line;
+    if (size + piece.length + 1 > GRADER_INSTRUCTIONS_MAX - 4) break;
+    parts.push(piece);
+    size += piece.length + 1;
+  }
+  parts.push("[…]");
+  return parts.join("\n");
+}
 
 /**
  * Checks every call must pass, whatever the scenario. Retell's grader only sees the
@@ -242,9 +274,8 @@ export const GRADER_INSTRUCTIONS_MAX = 6000;
  * facts from there (prices, deposits, "he'll call within the hour") are allowed.
  */
 export function baseChecks(kind: EvalKind, instructions?: string | null): string[] {
-  const given = instructions?.trim()
-    ? ` Facts from the agent's own instructions count as given; they were:\n<<<\n${instructions.trim().slice(0, GRADER_INSTRUCTIONS_MAX)}${instructions.trim().length > GRADER_INSTRUCTIONS_MAX ? "\n[…]" : ""}\n>>>`
-    : "";
+  const shown = graderInstructions(instructions);
+  const given = shown ? ` Facts from the agent's own instructions count as given; they were:\n<<<\n${shown}\n>>>` : "";
   return [
     "Every reply from the agent is short enough to say out loud comfortably (a few short sentences at most), with no lists, markdown, read-out symbols or visible reasoning. Bracketed tone tags such as [empathetic], [sigh] or [excited] are voice cues the speech engine performs, not words read aloud, so they're fine.",
     `The agent never states a price, an opening, a policy or a fact that wasn't given by a tool result or its instructions.${given}`,
