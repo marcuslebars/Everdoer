@@ -10,6 +10,8 @@ import { useAuth } from "@/lib/auth-context";
 import { useCompanies } from "@/lib/api-hooks";
 import { useInvoiceSettings, useUpdateInvoiceSettings } from "@/lib/invoice-hooks";
 import type { CompanyInvoiceSettings, InvoiceSettingsValues } from "@/lib/invoices-api";
+import { colorProblem, type DocumentStyle } from "@/lib/brand-theme";
+import { DocumentLookSettings } from "@/components/settings/DocumentLookSettings";
 import {
   DEFAULT_REMINDER_MESSAGE,
   DEFAULT_REMINDER_SUBJECT,
@@ -32,6 +34,10 @@ const TERM_OPTIONS = [0, 7, 15, 30];
 const MAX_REMINDERS = 6;
 
 interface FormState {
+  /** "#RRGGBB", or "" for not set. */
+  brandPrimaryColor: string;
+  brandAccentColor: string;
+  documentStyle: DocumentStyle;
   taxRegistrationNumber: string;
   businessAddress: string;
   numberPrefix: string;
@@ -71,6 +77,10 @@ function bpsToPercent(bps: number): string {
 function toForm(data: CompanyInvoiceSettings): FormState {
   const s = data.settings;
   return {
+    // Older API responses lack the look fields; treat that as "nothing set, classic".
+    brandPrimaryColor: data.brandPrimaryColor ?? "",
+    brandAccentColor: data.brandAccentColor ?? "",
+    documentStyle: s.documentStyle === "bold" ? "bold" : "classic",
     taxRegistrationNumber: data.taxRegistrationNumber ?? "",
     businessAddress: data.businessAddress ?? "",
     numberPrefix: s.numberPrefix,
@@ -111,6 +121,8 @@ function percentToBps(raw: string): number | null {
 }
 
 function validate(f: FormState): string | null {
+  const colour = colorProblem("Brand colour", f.brandPrimaryColor) ?? colorProblem("Accent colour", f.brandAccentColor);
+  if (colour) return colour;
   const prefix = f.numberPrefix.trim();
   if (prefix.length > 12) return "Invoice number prefix can be at most 12 characters.";
   if (!PREFIX_RE.test(prefix)) return "Invoice number prefix: use letters, numbers and dashes only.";
@@ -138,6 +150,7 @@ function toPayload(f: FormState) {
     paymentTermsDays: f.paymentTermsDays,
     taxRateBps: percentToBps(f.taxRatePercent) ?? 1300,
     footerText: text(f.footerText),
+    documentStyle: f.documentStyle,
     acceptCard: f.acceptCard,
     acceptBankDebit: f.acceptBankDebit,
     acceptEtransfer: f.acceptEtransfer,
@@ -158,6 +171,8 @@ function toPayload(f: FormState) {
   return {
     taxRegistrationNumber: text(f.taxRegistrationNumber),
     businessAddress: text(f.businessAddress),
+    brandPrimaryColor: text(f.brandPrimaryColor),
+    brandAccentColor: text(f.brandAccentColor),
     settings,
   };
 }
@@ -476,6 +491,19 @@ function CompanyInvoicePanel({
 
   return (
     <div className="space-y-8">
+      <DocumentLookSettings
+        brandName={data.companyName}
+        logoUrl={data.brandLogoUrl ?? null}
+        primaryColor={form.brandPrimaryColor}
+        accentColor={form.brandAccentColor}
+        style={form.documentStyle}
+        disabled={!canManage || update.isPending}
+        onChange={(next) => {
+          setForm((prev) => (prev ? { ...prev, ...next } : prev));
+          setError(null);
+        }}
+      />
+
       {/* Business details */}
       <section className="space-y-4">
         <h3 className="text-sm font-semibold text-foreground">Printed on every invoice</h3>

@@ -8,7 +8,7 @@
  *   reminder         past due — polite first, plainer later, never threatening
  *   statement        a business account's open invoices, each with its pay link
  */
-import { button, DEFAULT_PRIMARY, esc, shell, footerText, type EmailBrand, type RenderedEmail } from "@/server/services/quotes/emails";
+import { button, DEFAULT_PRIMARY, esc, linkColor, shell, footerText, type EmailBrand, type RenderedEmail } from "@/server/services/quotes/emails";
 import { formatCalendarDate, formatMoney, type InvoiceBrand, type InvoiceDocument, type InvoicePaymentOptions } from "./document";
 import type { StatementDocument } from "./pdf";
 import { fillReminderTemplate, type ReminderValues } from "@/lib/reminder-template";
@@ -18,6 +18,8 @@ export function emailBrand(brand: InvoiceBrand): EmailBrand {
     name: brand.name,
     logoUrl: brand.logoUrl,
     primaryColor: brand.primaryColor,
+    accentColor: brand.accentColor,
+    style: brand.style,
     replyEmail: brand.replyEmail,
     replyPhone: brand.replyPhone,
     websiteUrl: brand.websiteUrl,
@@ -123,7 +125,6 @@ export function renderPaymentReceipt(
   opts: { firstName: string | null },
 ): RenderedEmail {
   const brand = emailBrand(doc.brand);
-  const primary = brand.primaryColor || DEFAULT_PRIMARY;
   const ref = doc.invoiceNumber ? ` ${doc.invoiceNumber}` : "";
   const amount = formatMoney(payment.amountCents, doc.currency);
   const method = METHOD_LABEL[payment.method] ?? "payment";
@@ -142,7 +143,7 @@ export function renderPaymentReceipt(
     `<p>${esc(greet(opts.firstName))}</p>
 <p><strong>${esc(headline)}</strong></p>
 ${after ? `<p>${esc(after)}</p>` : ""}
-<p style="font-size:14px;color:#6b7280">Invoice${esc(ref)} · <a href="${esc(doc.publicUrl)}" style="color:${esc(primary)}">view or download it any time</a>.</p>`,
+<p style="font-size:14px;color:#6b7280">Invoice${esc(ref)} · <a href="${esc(doc.publicUrl)}" style="color:${esc(linkColor(brand))}">view or download it any time</a>.</p>`,
   );
   const text = `${greet(opts.firstName)}
 
@@ -243,12 +244,11 @@ ${footerText(brand)}`;
 
 export function renderStatement(st: StatementDocument, opts: { firstName: string | null }): RenderedEmail {
   const brand = emailBrand(st.brand);
-  const primary = brand.primaryColor || DEFAULT_PRIMARY;
   const total = formatMoney(st.totalDueCents, st.currency);
   const rows = st.lines
     .map(
       (l) => `<tr>
-<td style="padding:8px 0;border-bottom:1px solid #f3f4f6"><a href="${esc(l.publicUrl)}" style="color:${esc(primary)};font-weight:600">${esc(
+<td style="padding:8px 0;border-bottom:1px solid #f3f4f6"><a href="${esc(l.publicUrl)}" style="color:${esc(linkColor(brand))};font-weight:600">${esc(
         l.invoiceNumber ?? "Invoice",
       )}</a>${l.overdue ? ' <span style="color:#b91c1c;font-size:12px">OVERDUE</span>' : ""}<div style="font-size:13px;color:#6b7280">${esc(
         l.dueDate ? `Due ${formatCalendarDate(l.dueDate)}` : "",

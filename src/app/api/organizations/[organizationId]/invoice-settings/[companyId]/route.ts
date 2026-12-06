@@ -18,9 +18,15 @@ export async function GET(_request: Request, context: RouteContext): Promise<Nex
   });
 }
 
+// Colours land inside style attributes on public pages, so only a hex literal gets through
+// (the companies check constraints say the same).
+const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Use a colour like #1A2B3C.");
+
 const patchSchema = z.object({
   taxRegistrationNumber: z.string().max(60).nullable().optional(),
   businessAddress: z.string().max(1000).nullable().optional(),
+  brandPrimaryColor: hexColor.nullable().optional(),
+  brandAccentColor: hexColor.nullable().optional(),
   settings: invoiceSettingsSchema.partial().optional(),
 });
 

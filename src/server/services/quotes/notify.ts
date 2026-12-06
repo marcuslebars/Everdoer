@@ -18,6 +18,7 @@
  */
 import { loadCompanyFromAddress } from "@/server/outbound/company-sender";
 import { sendEmail } from "@/server/outbound/email";
+import { parseInvoiceSettings } from "@/server/services/invoices/settings";
 import { createSupabaseAdminClient } from "@/server/supabase/admin";
 import { quotePublicBaseUrlFor } from "./config";
 import { withPlatformBrand } from "./public-url";
@@ -74,6 +75,8 @@ function brandOf(company: Db | null): EmailBrand {
     name: str(company?.name),
     logoUrl: str(company?.brand_logo_url),
     primaryColor: str(company?.brand_primary_color),
+    accentColor: str(company?.brand_accent_color),
+    style: parseInvoiceSettings(company?.invoice_settings ?? null).documentStyle,
     replyEmail: str(company?.brand_reply_email),
     replyPhone: str(company?.brand_reply_phone),
     websiteUrl: str(company?.brand_website_url),

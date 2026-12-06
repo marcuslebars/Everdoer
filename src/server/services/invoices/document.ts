@@ -6,6 +6,7 @@
  * no Stripe ids, because the public page returns it as-is to an anonymous browser.
  * Branding comes entirely from the COMPANY; the platform is named nowhere.
  */
+import type { DocumentStyle } from "@/lib/brand-theme";
 import type { CompanyForInvoice, InvoiceRow } from "./common";
 import { invoicePublicUrl, readBillTo, todayFor, type BillTo } from "./common";
 import { isOverdue, type InvoiceLine } from "./math";
@@ -16,6 +17,8 @@ export interface InvoiceBrand {
   logoUrl: string | null;
   primaryColor: string | null;
   accentColor: string | null;
+  /** How the brand's documents look (lib/brand-theme). */
+  style: DocumentStyle;
   replyEmail: string | null;
   replyPhone: string | null;
   websiteUrl: string | null;
@@ -90,6 +93,7 @@ export function brandOfCompany(company: CompanyForInvoice | null): InvoiceBrand 
     logoUrl: str(company?.brand_logo_url),
     primaryColor: str(company?.brand_primary_color),
     accentColor: str(company?.brand_accent_color),
+    style: parseInvoiceSettings(company?.invoice_settings ?? null).documentStyle,
     replyEmail: str(company?.brand_reply_email),
     replyPhone: str(company?.brand_reply_phone),
     websiteUrl: str(company?.brand_website_url),

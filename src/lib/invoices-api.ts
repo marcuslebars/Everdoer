@@ -3,6 +3,7 @@
  * Mirrors src/app/api/organizations/[organizationId]/{invoices,customer-accounts,invoice-settings}.
  */
 import { ApiError, apiAuthHeaders, apiFetch, resolveApiUrl } from "@/lib/api-client";
+import type { DocumentStyle } from "@/lib/brand-theme";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -191,6 +192,8 @@ export interface InvoiceSettingsValues {
   paymentTermsDays: number;
   taxRateBps: number;
   footerText: string | null;
+  /** How the brand's quotes and invoices look: logo on white, or on a band in the brand colour. */
+  documentStyle: DocumentStyle;
   acceptCard: boolean;
   acceptBankDebit: boolean;
   acceptEtransfer: boolean;
@@ -218,6 +221,10 @@ export interface CompanyInvoiceSettings {
   companyName: string;
   taxRegistrationNumber: string | null;
   businessAddress: string | null;
+  brandPrimaryColor: string | null;
+  brandAccentColor: string | null;
+  /** Read-only here; uploaded under Your website. */
+  brandLogoUrl: string | null;
   settings: InvoiceSettingsValues;
   stripeReady: boolean;
   /** Stripe has approved this company's account for Canadian bank debit (ACSS). */
@@ -399,7 +406,13 @@ export function fetchInvoiceSettings(orgId: string, companyId: string): Promise<
 export function updateInvoiceSettings(
   orgId: string,
   companyId: string,
-  payload: { taxRegistrationNumber?: string | null; businessAddress?: string | null; settings?: Partial<InvoiceSettingsValues> },
+  payload: {
+    taxRegistrationNumber?: string | null;
+    businessAddress?: string | null;
+    brandPrimaryColor?: string | null;
+    brandAccentColor?: string | null;
+    settings?: Partial<InvoiceSettingsValues>;
+  },
 ): Promise<CompanyInvoiceSettings> {
   return apiFetch<CompanyInvoiceSettings>(`${base(orgId)}/invoice-settings/${companyId}`, { method: "PATCH", body: JSON.stringify(payload) });
 }
@@ -434,6 +447,8 @@ export interface PublicInvoice {
     logoUrl: string | null;
     primaryColor: string | null;
     accentColor: string | null;
+    /** How the brand's documents look (lib/brand-theme). */
+    style: DocumentStyle;
     replyEmail: string | null;
     replyPhone: string | null;
     websiteUrl: string | null;
