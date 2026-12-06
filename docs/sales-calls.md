@@ -147,6 +147,26 @@ repeat-customer discount."* It's an `owner_request` sales call that carries the 
   "Your instructions: …", and the app shows it on the call. After deploying, re-run
   `npm run job:retell-sales-agent -- --apply` so Retell's agent gets the new analysis field.
 
+## The do-not-call list
+
+**Your AI → Do-not-call list** (`components/your-ai/DoNotCallCard.tsx`, per business). It shows each
+number on the list, the contact it belongs to, how it got there ("Asked on an AI call", "Added by
+Marcus", "Texted STOP"), any note, and when. Everyone in the organization can see it; owners and
+admins can change it (`/api/organizations/[orgId]/companies/[companyId]/do-not-call`, service:
+`sales-calls/do-not-call-list.ts`):
+
+- **Add a number:** a customer asked by text, email or in person. As with a "don't call me" on a
+  call, their call consents are revoked and every waiting AI call to a contact with that number at
+  this business is cancelled. Who added it is kept (`do_not_call.added_by`).
+- **Take one off:** only when they asked to be called again, or it was added by mistake. A reason
+  is required. The row stays as the record (`removed_at`, `removed_by`, `removed_reason`;
+  migration `20261208100000_do_not_call_removal.sql`, rollback in `supabase/rollback/`), and
+  `isDoNotCall` ignores removed rows. Consent isn't restored: the AI calls them again only after
+  they agree again (the form's call-me box, or the owner confirming they asked). Adding a number
+  back clears the removal.
+- The card also shows the last 20 numbers taken off, with who and why. Entries still expire 3 years
+  and 14 days after they were added.
+
 ## Quote follow-ups
 
 The AI calls a customer about a quote they haven't answered: asks if they had a chance to look,

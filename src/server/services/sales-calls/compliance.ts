@@ -129,6 +129,7 @@ export async function isDoNotCall(admin: AdminClient, scope: Scope, phone: strin
     .eq("company_id", scope.companyId)
     .eq("phone_last10", last10)
     .gt("expires_at", new Date(nowMs).toISOString())
+    .is("removed_at", null)
     .limit(1);
   if (error) throw error;
   return ((data ?? []) as unknown[]).length > 0;
@@ -140,7 +141,7 @@ export async function isDoNotCall(admin: AdminClient, scope: Scope, phone: strin
  */
 export async function addDoNotCall(
   admin: AdminClient,
-  input: { scope: Scope; phone: string | null; source: "call" | "owner" | "sms_stop"; contactId?: string | null; note?: string | null; nowMs?: number },
+  input: { scope: Scope; phone: string | null; source: "call" | "owner" | "sms_stop"; contactId?: string | null; note?: string | null; addedBy?: string | null; nowMs?: number },
 ): Promise<boolean> {
   const last10 = normalizePhoneLast10(input.phone);
   if (!last10) return false;
@@ -156,6 +157,11 @@ export async function addDoNotCall(
       created_at: now,
       // A new request (including one after an old entry expired) restarts the 3 years + 14 days.
       expires_at: new Date(Date.parse(now) + DNC_KEEP_MS).toISOString(),
+      added_by: input.addedBy ? input.addedBy.slice(0, 120) : null,
+      // Back on the list: a past removal no longer applies.
+      removed_at: null,
+      removed_by: null,
+      removed_reason: null,
     },
     { onConflict: "company_id,phone_last10" },
   );
