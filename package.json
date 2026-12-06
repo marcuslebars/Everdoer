@@ -42,6 +42,7 @@
     "job:retell-sales-agent": "tsx src/server/jobs/retell-sales-agent.ts",
     "job:retell-copy-settings": "tsx src/server/jobs/retell-copy-settings.ts",
     "job:retell-add-skills": "tsx src/server/jobs/retell-add-skills.ts",
+    "job:retell-prompt-replace": "tsx src/server/jobs/retell-prompt-replace.ts",
     "job:voice-evals": "tsx src/server/jobs/voice-evals.ts",
     "job:retell-owner-agent": "tsx src/server/jobs/retell-owner-agent.ts",
     "job:agent-blueprint": "tsx src/server/jobs/agent-blueprint.ts",
