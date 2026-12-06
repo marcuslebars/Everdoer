@@ -15,6 +15,8 @@ import {
   agentInstructions,
   defaultMocks,
   GRADER_INSTRUCTIONS_MAX,
+  graderInstructions,
+  CALLER_ENDING,
   readAgentTools,
   RECEPTIONIST_SCENARIOS,
   sampleSalesPrompt,
@@ -451,6 +453,17 @@ describe("what the grader is told", () => {
     const long = scenarioMetrics(price, t, "x".repeat(GRADER_INSTRUCTIONS_MAX + 500)).find((m) => m.startsWith("The agent never states a price"))!;
     expect(long).toContain("[…]");
     expect(long.length).toBeLessThan(GRADER_INSTRUCTIONS_MAX + 400);
+    // A long prompt keeps its start, then the lines further down that state facts.
+    const filler = Array.from({ length: 200 }, (_, i) => `Be warm and friendly in every reply, note ${"x".repeat(i % 7)}.`).join("\n");
+    const prompt = `You are Marina.\n${filler}\nIf Marcus is out on a boat, tell them he'll call back within the hour.\nShrink wrap starts at $18 a foot.\n${filler}`;
+    const shown = graderInstructions(prompt);
+    expect(shown.length).toBeLessThanOrEqual(GRADER_INSTRUCTIONS_MAX);
+    expect(shown.startsWith("You are Marina.")).toBe(true);
+    expect(shown).toContain("he'll call back within the hour.");
+    expect(shown).toContain("$18 a foot");
+    expect(graderInstructions("short")).toBe("short");
+    // Every simulated caller knows to hang up once they have what they called for.
+    expect(RECEPTIONIST_SCENARIOS.every((sc) => sc.caller.endsWith(CALLER_ENDING))).toBe(true);
     // The outbound agent's prompt is the sample per-call one.
     expect(agentInstructions({ general_prompt: "{{system_prompt}}" }, "SAMPLE")).toBe("SAMPLE");
     expect(scenarioMetrics(price, t).find((m) => m.startsWith("The agent never states a price"))).not.toContain("<<<");

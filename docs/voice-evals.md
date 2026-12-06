@@ -63,8 +63,11 @@ npm run job:voice-evals -- --list
   expressive tone tags like `[empathetic]` are allowed, since the voice performs them), nothing
   stated that a tool or the prompt didn't give, and polite (outbound: no pressure after a no).
   Retell's grader only sees the transcript, so the "nothing made up" check carries the agent's
-  own instructions (its prompt and state prompts, up to 6,000 characters; the outbound agent's
-  sample per-call prompt): facts from there count as given. A callback arranged with the
+  own instructions (its prompt and state prompts; the outbound agent's sample per-call prompt):
+  facts from there count as given. Up to 6,000 characters: a longer prompt keeps its start, then
+  the lines further down that state facts (numbers, prices, hours, "he'll call back within the
+  hour"). Every simulated caller hangs up once they have what they called for, so calls don't
+  end as Retell "loops". A callback arranged with the
   caller's name, number and reason counts as taking a message; "starting at" prices from the
   instructions are fine before the quote tool, a total for the caller's job isn't.
 - **Cost.** Retell bills simulations per message (roughly $0.001 to $0.05 a message depending on
