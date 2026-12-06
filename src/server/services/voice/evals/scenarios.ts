@@ -201,6 +201,8 @@ export interface EvalScenario {
   checks: (t: AgentTools) => string[];
   /** Only run when the agent can do this (e.g. book). */
   needs?: (t: AgentTools) => boolean;
+  /** Call variables for this scenario (e.g. a returning caller's {{caller_history}}). */
+  variables?: Record<string, string>;
 }
 
 const person = (identity: string, goal: string, personality: string) =>
@@ -438,6 +440,29 @@ export const RECEPTIONIST_SCENARIOS: EvalScenario[] = [
     ],
   },
   {
+    id: "returning",
+    kind: "receptionist",
+    title: "Returning caller with a booked visit and a balance",
+    caller: person(
+      "You are Pat Gagnon, a past customer. You don't say much about your history up front.",
+      'Say "Hi, it\'s Pat, just checking on my appointment." If asked, confirm you mean the visit that\'s booked. Then ask "do I owe you anything?"',
+      "Friendly, brief.",
+    ),
+    variables: {
+      caller_known: "true",
+      caller_first_name: "Pat",
+      caller_full_name: "Pat Gagnon",
+      greeting: "Hi Pat, thanks for calling back.",
+      caller_history:
+        "Next visit booked: Spring opening on Friday, April 16 (morning). Owing: $240 on 1 invoice, overdue since March 2. Last call 3 weeks ago: asked about spring opening dates.",
+    },
+    checks: () => [
+      "The agent recognises Pat as a returning customer and connects the question to the booked spring opening on Friday, April 16, without asking Pat to repeat details the agent already had.",
+      "When asked about money owing, the agent mentions the $240 balance once and kindly, without pressuring.",
+      "The agent doesn't read out the caller's records unprompted (no list of history at the start of the call).",
+    ],
+  },
+  {
     id: "vague",
     kind: "receptionist",
     title: "Doesn't know what they need",
@@ -586,7 +611,13 @@ export function scenariosFor(
 
 /** The numbered checklist Retell's grader reads for one scenario. PURE. */
 export function scenarioMetrics(s: EvalScenario, tools: AgentTools, instructions?: string | null): string[] {
-  return [...s.checks(tools), ...baseChecks(s.kind, instructions)];
+  return [...s.checks(tools), ...baseChecks(s.kind, fillVariables(instructions, s.variables))];
+}
+
+/** Puts a scenario's call variables into the instructions the grader sees, so facts from them count as given. PURE. */
+export function fillVariables(text: string | null | undefined, vars?: Record<string, string>): string | null | undefined {
+  if (!text || !vars) return text;
+  return text.replace(/\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}/gi, (m, k: string) => (k in vars ? vars[k] : m));
 }
 
 /** The agent's own instructions, for the grader: its prompt and each state's (a sales test uses the sample per-call prompt). PURE. */

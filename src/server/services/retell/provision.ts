@@ -16,6 +16,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { toneLine, voiceName, type AgentPersona } from "@/server/agent/profile";
 import { UserFacingError } from "@/server/errors";
+import { CALLER_HISTORY_PROMPT } from "./caller-lookup";
 
 
 const RETELL_BASE_URL = "https://api.retellai.com";
@@ -238,6 +239,7 @@ export function buildReceptionistPrompt(ctx: ReceptionistContext, packNotes?: Re
   if (ctx.bookingUrl) lines.push("", `To book, offer to text them the booking link: ${ctx.bookingUrl}.`);
   if (ctx.tools) lines.push("", ...toolLines(ctx.tools, Boolean(transferableNumber(ctx.transferNumber))));
   else lines.push("", "If the caller asks for a person, say the team will call them back as soon as they can, and make sure you have their number.");
+  lines.push("", CALLER_HISTORY_PROMPT);
   if (packNotes) lines.push(...packNotesLines(packNotes));
   lines.push(
     "",
