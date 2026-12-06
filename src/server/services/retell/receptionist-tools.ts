@@ -219,9 +219,9 @@ export function skillTools(input: ReceptionistToolsInput): Json[] {
 }
 
 /**
- * A warm transfer to the owner: Retell rings them, briefs them privately on who's calling and
- * why, then connects the caller. If they don't pick up, the call comes back to the agent, which
- * takes a message (message_owner). PURE.
+ * A warm transfer to the owner: Retell rings them (25 s), waits for a person to answer (not
+ * voicemail), briefs them privately on who's calling and why, then connects the caller. If they
+ * don't pick up, the call comes back to the agent, which takes a message (message_owner). PURE.
  */
 export function transferTool(transferNumber: string): Json {
   return {
@@ -232,6 +232,10 @@ export function transferTool(transferNumber: string): Json {
     transfer_destination: { type: "predefined", number: transferNumber },
     transfer_option: {
       type: "warm_transfer",
+      // Give up on an unanswered phone (or one that goes to voicemail) in well under a minute,
+      // so the caller is back with the agent to leave a message instead of waiting on hold.
+      transfer_ring_duration_ms: 25_000,
+      agent_detection_timeout_ms: 35_000,
       private_handoff_option: {
         type: "prompt",
         prompt: "Briefly tell the owner who is calling (name and number if known) and what they need, in one or two sentences, then connect them.",

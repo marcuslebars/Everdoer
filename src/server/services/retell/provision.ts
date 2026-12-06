@@ -213,6 +213,8 @@ function toolLines(tools: "marine" | "price_list", canTransfer: boolean): string
       ? "- transfer_call: when the caller asks for the owner or a person, or has an emergency and wants to talk to someone now. If the transfer doesn't connect, use message_owner."
       : "- message_owner: when the caller asks for the owner or a person, or wants a callback about something you can't handle — it texts the owner right away.",
     ...(canTransfer ? ["- message_owner: when they'd rather leave a message, or a transfer didn't connect — it texts the owner right away."] : []),
+    "- ask_owner: when the caller asks something only the owner can answer (can they fit me in Saturday, do they do this kind of job, can they do better on the price). Ask if they can hold a few seconds first. If the owner answers, tell the caller in your own words without adding to it; if not yet, keep helping and call check_owner_reply once, then tell them the owner has their question and number. Never guess what the owner would say.",
+    "- text_caller: when the caller asks you to text the booking page, website, address or hours. Never read out or make up a link.",
     "- alert_owner: right away for an emergency (flooding, no heat in winter, gas smell, anything unsafe), then confirm their number. If anyone is in danger or they smell gas, tell them to hang up and call 9-1-1 first.",
   ];
 }

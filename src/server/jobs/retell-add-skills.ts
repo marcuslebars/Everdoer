@@ -1,11 +1,13 @@
 /**
  * Add Everdoer's phone skills to a hand-tuned Retell agent (docs/voice-evals.md → "Adding phone
- * skills"): by default alert_owner (emergencies) and message_owner, plus a short prompt section
- * on when to use them. Dry run first; --apply writes it to a new draft and publishes it.
+ * skills"): by default alert_owner (emergencies), message_owner, ask_owner + check_owner_reply
+ * (ask the owner a caller's question mid-call) and text_caller, plus a short prompt section on
+ * when to use them. Dry run first; --apply writes it to a new draft and publishes it.
  *
  *   npm run job:retell-add-skills -- --to agent_abc                    # dry run
  *   npm run job:retell-add-skills -- --to agent_abc --apply            # write + publish
  *   npm run job:retell-add-skills -- --to agent_abc --only alert_owner,message_owner,business_notes
+ *   npm run job:retell-add-skills -- --to agent_abc --transfer +17055550100   # + a warm transfer
  *
  * Needs RETELL_API_KEY, RETELL_FUNCTION_SECRET and APP_BASE_URL (run with `railway run --service Everdoer -- …`).
  */
@@ -38,6 +40,7 @@ async function main(): Promise<number> {
   const secret = process.env.RETELL_FUNCTION_SECRET?.trim();
   const targets = list(arg("--to"));
   const only = list(arg("--only"));
+  const transferTo = arg("--transfer");
   if (!apiKey || !baseUrl || !secret) {
     console.error("[retell-add-skills] RETELL_API_KEY, APP_BASE_URL and RETELL_FUNCTION_SECRET are required (run with: railway run --service Everdoer -- npm run job:retell-add-skills -- …).");
     return 1;
@@ -50,11 +53,11 @@ async function main(): Promise<number> {
   let failed = 0;
   for (const to of targets) {
     const target = await readAgentWithLlm(client, to);
-    const plan = planAddSkills(target.llm, { baseUrl, functionSecret: secret, only });
+    const plan = planAddSkills(target.llm, { baseUrl, functionSecret: secret, only, transferTo });
     console.log(`\n${String(target.agent.agent_name ?? to)} (${to})`);
     console.log(`  Add: ${plan.added.join(", ") || "nothing new"}${plan.refreshed.length ? ` · Refresh: ${plan.refreshed.join(", ")}` : ""}`);
     console.log(plan.promptChanged ? "  Prompt: adds (or updates) this section at the end:" : "  Prompt: already has this section.");
-    if (plan.promptChanged) for (const line of skillsPromptSection(only.length ? only : ["alert_owner", "message_owner"]).split("\n")) console.log(`    ${line}`);
+    if (plan.promptChanged) for (const line of skillsPromptSection(plan.skills).split("\n")) console.log(`    ${line}`);
     if (!apply) continue;
     const published = await applyCopy(client, to, target, plan);
     if (typeof published === "object") {

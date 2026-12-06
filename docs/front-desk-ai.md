@@ -643,8 +643,8 @@ with the `x-empirevu-retell-secret` header (`x-everdoer-retell-secret` once `EVE
 | `check_availability`, `book_job` / `book_wrap_date` | `/availability`, `/book` |
 | `send_deposit_link` | `/deposit-link` |
 | `capture_lead` | `/capture-lead` |
-| `find_services`, `my_invoices`, `send_invoice_link`, `message_owner`, `alert_owner`, `business_notes` | `/skill` — the shared skills (docs/agent-kernel.md → "Skills"); works on catcher-routed and direct calls |
-| `transfer_call` (only when the owner's phone is valid E.164) | built in — warm transfer to the owner, who is briefed privately first; if they don't answer, the agent uses `message_owner` |
+| `find_services`, `my_invoices`, `send_invoice_link`, `message_owner`, `alert_owner`, `ask_owner`, `check_owner_reply`, `text_caller`, `business_notes` | `/skill` — the shared skills (docs/agent-kernel.md → "Skills"); works on catcher-routed and direct calls |
+| `transfer_call` (only when the owner's phone is valid E.164) | built in — warm transfer to the owner: rings 25 s, waits for a person (not voicemail, up to 35 s), briefs them privately, then connects; if they don't answer, the agent uses `message_owner` |
 | `end_call` | built in |
 
 Plus `post_call_analysis_data` on the agent and an updated prompt: AI + recording disclosure
@@ -663,6 +663,36 @@ send `CA` when the requested area code (else the business line / owner phone) is
 could never be found. (The live docs page couldn't be fetched from this sandbox — verify with
 the first real Front Desk purchase; if Retell rejects `CA`, the purchase error surfaces in the
 DFY number retry as before.)
+
+### Asking the owner during a call (`agent/skills/ask-owner.ts`)
+
+"Can he fit me in Saturday?" The agent asks the caller to hold, calls **ask_owner** with the
+question, and the owner gets a text: *"❓ Caller on the line now for A1 Marine Care: Dana Lee ·
+(705) 555-0123 asks "Can you wrap a 24 ft bowrider Saturday?". Text back your answer and I'll
+tell them while they hold. (Or call them back.)"* The owner just texts back ("yes sat morning
+~10"); the skill waits up to 10 s and the agent tells the caller in its own words, adding
+nothing. With no reply yet it keeps helping, calls **check_owner_reply** (waits up to 15 s)
+once, then tells the caller the owner has their question and number (the question text already
+is the message, so no message_owner on top).
+
+- The owner's reply is caught first by the owner channel (`owner-channel/entry.ts` → `route`
+  → `recordOwnerAnswer`): the newest waiting question for that phone at one of their
+  businesses, within 15 minutes. Approval codes (`Y 12`) and confirmation codes keep their
+  meaning. The owner gets "Got it — telling Dana now." If the caller already hung up (the call
+  has a post-call record), the answer is kept on the question and the owner is told, with the
+  caller's number.
+- At most 3 questions a call; no owner phone, or the text fails → the agent takes a message.
+- Table `voice_owner_questions` (migration `20261206100000_voice_owner_questions.sql`, rollback
+  in `supabase/rollback/`): server-only writes; org members may read.
+
+### Texting the caller (`agent/skills/text-caller.ts`)
+
+"Can you just text me the address?" **text_caller** texts the business's booking page, website,
+address (with a Google Maps link) or hours, from the company's own details only (the model
+picks which; it can't pass words or links). To the number on file for a known caller, else the
+caller ID; it answers their request on the call, so it isn't gated on marketing consent, but a
+number opted out on any contact of the business is never texted, nor a private number. At most
+3 a call.
 
 ### Setup Marcus must do (once)
 

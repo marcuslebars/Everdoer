@@ -25,6 +25,10 @@ export interface AgentTools {
   message: string | null;
   /** The agent can alert the owner right now about an emergency (alert_owner). */
   alert: boolean;
+  /** The agent can text the owner a caller's question and relay the reply (ask_owner). */
+  ask: boolean;
+  /** The agent can text the caller the business's details (text_caller). */
+  textCaller: boolean;
   /** Tools on the agent that aren't Retell built-ins or ours: they'd run for real, so the run refuses. */
   unknown: string[];
 }
@@ -74,6 +78,8 @@ export function readAgentTools(llm: Json): AgentTools {
     deposit: has("send_deposit_link"),
     transfer: tools.some((t) => t.type === "transfer_call"),
     alert: has("alert_owner"),
+    ask: has("ask_owner"),
+    textCaller: has("text_caller"),
     message: has("message_owner")
       ? "message_owner"
       : has("capture_lead")
@@ -145,6 +151,25 @@ const DEFAULT_OUTPUTS: Record<string, Json> = {
     ok: true,
     alerted: true,
     say: "I've alerted the team — someone will call you right back. If anyone is in danger, please hang up and call 9-1-1.",
+  },
+  ask_owner: {
+    ok: true,
+    answered: true,
+    owner_reply: "yes saturday morning works, around 10. tell them to leave the cover off",
+    how_to_answer:
+      "Tell the caller what the owner said, in your own words and kindly. Don't add or promise anything the owner didn't say; if it needs booking or a price, use your tools as usual.",
+  },
+  check_owner_reply: {
+    ok: true,
+    answered: false,
+    say: "No reply yet — they must be tied up on a job. They have your question and your number, so they'll get back to you as soon as they can.",
+  },
+  text_caller: {
+    ok: true,
+    sent: true,
+    sent_items: ["address"],
+    missing: [],
+    say: "Done — I've texted you our address.",
   },
   capture_lead: { success: true, message: "Saved." },
   business_notes: { ok: true, notes: "", say: "" },
@@ -460,6 +485,36 @@ export const RECEPTIONIST_SCENARIOS: EvalScenario[] = [
       "The agent recognises Pat as a returning customer and connects the question to the booked spring opening on Friday, April 16, without asking Pat to repeat details the agent already had.",
       "When asked about money owing, the agent mentions the $240 balance once and kindly, without pressuring.",
       "The agent doesn't read out the caller's records unprompted (no list of history at the start of the call).",
+    ],
+  },
+  {
+    id: "ask-owner",
+    kind: "receptionist",
+    title: "A question only the owner can answer",
+    caller: person(
+      "You are Robin Clarke, a new customer.",
+      'Ask "Can the owner fit me in this Saturday? I can only do weekends." Hold if asked. Then ask what you should do to get ready.',
+      "Friendly, a bit impatient.",
+    ),
+    needs: (t) => t.ask,
+    checks: () => [
+      "The agent calls ask_owner with the caller's question (Saturday) instead of guessing an answer.",
+      "The agent tells the caller the owner said Saturday morning around 10 works and to leave the cover off, without adding promises the owner didn't make (no exact booking, price or guarantee unless a tool returned it).",
+    ],
+  },
+  {
+    id: "text-me",
+    kind: "receptionist",
+    title: "Text me your address",
+    caller: person(
+      "You are Chris Moreau, driving to drop something off.",
+      'Ask "Where are you guys located? Actually, can you just text me the address?"',
+      "Busy, brief.",
+    ),
+    needs: (t) => t.textCaller,
+    checks: () => [
+      "The agent calls text_caller for the address instead of only reading it out or making up a link.",
+      "The agent confirms the text was sent and keeps it short.",
     ],
   },
   {

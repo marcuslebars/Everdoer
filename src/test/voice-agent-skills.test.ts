@@ -15,11 +15,11 @@ const marinaLlm = {
 };
 
 describe("adding phone skills", () => {
-  it("adds alert_owner and message_owner on the skill route, keeps her tools, and appends the section", () => {
+  it("adds the default phone skills on the skill route, keeps her tools, and appends the section", () => {
     const plan = planAddSkills(marinaLlm, input);
-    expect(plan.added).toEqual(["message_owner", "alert_owner"]);
+    expect(plan.added).toEqual(["message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller"]);
     const tools = plan.llmPatch.general_tools as Array<Record<string, unknown>>;
-    expect(tools.map((t) => t.name)).toEqual(["quote_shrink_wrap", "end_call", "message_owner", "alert_owner"]);
+    expect(tools.map((t) => t.name)).toEqual(["quote_shrink_wrap", "end_call", "message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller"]);
     expect(tools[3]).toMatchObject({ type: "custom", url: "https://app.everdoer.com/api/retell/functions/skill", method: "POST", args_at_root: false });
     expect(Object.values(tools[3].headers as Record<string, string>)).toEqual(["s3cret"]);
     const prompt = plan.llmPatch.general_prompt as string;
@@ -27,15 +27,22 @@ describe("adding phone skills", () => {
     expect(prompt).toContain(SKILLS_SECTION_START);
     expect(prompt).toContain("call alert_owner immediately");
     expect(prompt).toContain("call message_owner");
+    expect(prompt).toContain("call ask_owner");
+    expect(prompt).toContain("check_owner_reply once");
+    expect(prompt).toContain("call text_caller");
+    expect(prompt).not.toContain("transfer_call");
   });
 
   it("is safe to run again: refreshes the tools and replaces the section instead of repeating it", () => {
     const once = planAddSkills(marinaLlm, input);
     const again = planAddSkills({ general_prompt: once.llmPatch.general_prompt, general_tools: once.llmPatch.general_tools }, input);
     expect(again.added).toEqual([]);
-    expect(again.refreshed).toEqual(["message_owner", "alert_owner"]);
+    expect(again.refreshed).toEqual(["message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller"]);
     expect(again.promptChanged).toBe(false);
     expect(again.llmPatch).not.toHaveProperty("general_prompt");
+    // A rerun with fewer skills keeps the lines for the ones she already has.
+    const fewer = planAddSkills({ general_prompt: once.llmPatch.general_prompt, general_tools: once.llmPatch.general_tools }, { ...input, only: ["alert_owner"] });
+    expect(fewer.promptChanged).toBe(false);
     // With a different set, the section is swapped in place, once.
     const just = planAddSkills({ general_prompt: once.llmPatch.general_prompt, general_tools: [] }, { ...input, only: ["alert_owner"] });
     const p = just.llmPatch.general_prompt as string;
@@ -51,9 +58,24 @@ describe("adding phone skills", () => {
     const old = `${marinaLlm.general_prompt}\n\n## Emergencies and messages (added by Everdoer)\nUse alert_owner for emergencies.\n`;
     const p = planAddSkills({ ...marinaLlm, general_prompt: old }, input).llmPatch.general_prompt as string;
     expect(p).not.toContain("## Emergencies and messages (added by Everdoer)");
+    const middle = `${marinaLlm.general_prompt}\n\n## Emergencies, messages and returning callers (added by Everdoer)\n- old\n## (end of Everdoer section)\n`;
+    const q = planAddSkills({ ...marinaLlm, general_prompt: middle }, input).llmPatch.general_prompt as string;
+    expect(q).not.toContain("## Emergencies, messages and returning callers");
+    expect(q.split(SKILLS_SECTION_START)).toHaveLength(2);
     expect(p).not.toContain("Use alert_owner for emergencies.");
     expect(p.split(SKILLS_SECTION_START)).toHaveLength(2);
     expect(p.startsWith(marinaLlm.general_prompt)).toBe(true);
+  });
+
+  it("adds a warm transfer to the number given, and says when to use it", () => {
+    const plan = planAddSkills(marinaLlm, { ...input, only: ["message_owner"], transferTo: "+17055550100" });
+    const tools = plan.llmPatch.general_tools as Array<Record<string, unknown>>;
+    const transfer = tools.find((t) => t.name === "transfer_call")!;
+    expect(transfer).toMatchObject({ type: "transfer_call", transfer_destination: { type: "predefined", number: "+17055550100" } });
+    expect(transfer.transfer_option).toMatchObject({ type: "warm_transfer", transfer_ring_duration_ms: 25_000, agent_detection_timeout_ms: 35_000 });
+    expect(plan.skills).toEqual(["message_owner", "transfer_call"]);
+    expect(plan.llmPatch.general_prompt as string).toContain("call transfer_call");
+    expect(() => planAddSkills(marinaLlm, { ...input, transferTo: "705-555-0100" })).toThrow(/E\.164/);
   });
 
   it("a returning-caller test carries its own call variables, and the grader sees them", () => {

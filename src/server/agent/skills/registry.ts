@@ -4,11 +4,13 @@
  * function route) and/or the customer texting agent (sms-agent/tools.ts adapter).
  */
 import { businessNotes, alertOwner, messageOwner } from "./owner";
+import { askOwner, checkOwnerReply } from "./ask-owner";
+import { textCaller } from "./text-caller";
 import { myInvoices, sendInvoiceLink } from "./invoices";
 import { findServices } from "./services";
 import type { Skill, SkillChannel, SkillContext, SkillResult } from "./types";
 
-export const SKILLS: Skill[] = [findServices, myInvoices, sendInvoiceLink, messageOwner, alertOwner, businessNotes];
+export const SKILLS: Skill[] = [findServices, myInvoices, sendInvoiceLink, messageOwner, alertOwner, askOwner, checkOwnerReply, textCaller, businessNotes];
 
 export function skillsFor(channel: SkillChannel): Skill[] {
   return SKILLS.filter((s) => s.channels.includes(channel));

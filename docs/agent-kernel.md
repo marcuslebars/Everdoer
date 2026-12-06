@@ -121,6 +121,9 @@ runs, timeout), and `run(ctx, input)`.
 | `send_invoice_link` | voice | Texts the pay link to the phone **on file** for the matched contact (never a number the caller gives); respects opt-out and consent. |
 | `message_owner` | voice | Texts + emails the owner now with who's calling (caller ID), the message and any callback number. At most 2 per call. |
 | `alert_owner` | voice | The same, marked urgent, once per call; always tells the caller to call 9-1-1 if anyone is in danger. |
+| `ask_owner` | voice | Texts the owner the caller's question while they hold, waits up to 10 s for the text reply, and hands it to the agent to relay (docs/front-desk-ai.md → "Asking the owner during a call"). Max 3 a call. |
+| `check_owner_reply` | voice | Waits up to 15 s more for that reply. |
+| `text_caller` | voice | Texts the caller the business's booking page, website, address or hours (its own details only). Max 3 a call. |
 | `business_notes` | voice | The owner's saved business notes (the texting agents get them in their prompts already). |
 
 By text, invoices stay with the Bookkeeper role (`staff/bookkeeper/agent-tools.ts`: its own

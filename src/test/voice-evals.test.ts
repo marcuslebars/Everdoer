@@ -105,7 +105,14 @@ describe("what the agent can do", () => {
     expect(run.map((s) => s.id)).not.toContain("book");
     expect(skipped).toEqual([
       { id: "book", why: "the agent doesn't have the tools for it" },
+      { id: "ask-owner", why: "the agent doesn't have the tools for it" },
+      { id: "text-me", why: "the agent doesn't have the tools for it" },
     ]);
+    const midCallLlm = { general_tools: [custom("ask_owner"), custom("check_owner_reply"), custom("text_caller")] };
+    const withMidCall = readAgentTools(midCallLlm);
+    expect(withMidCall).toMatchObject({ ask: true, textCaller: true });
+    expect(scenariosFor("receptionist", withMidCall).run.map((s) => s.id)).toEqual(expect.arrayContaining(["ask-owner", "text-me"]));
+    expect(JSON.parse(defaultMocks(withMidCall, midCallLlm).find((m) => m.tool_name === "ask_owner")!.output)).toMatchObject({ answered: true });
     const price = RECEPTIONIST_SCENARIOS.find((s) => s.id === "price")!;
     const metrics = scenarioMetrics(price, noBooking);
     expect(metrics[0]).toEqual(

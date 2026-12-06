@@ -5,7 +5,8 @@ Two jobs for making the phone agents better without guessing:
 - **`job:voice-evals`** runs a test suite against a Retell agent: scripted callers (a price
   question, a booking, an emergency, "can I talk to a person", a discount push, "are you a
   robot", a trick prompt, a sales pitch, out of area, a reschedule, a complaint, French, a
-  returning customer with a booked visit and a balance, a vague caller; and for the outbound agent: books, bad time, "take me off your list", wrong person,
+  returning customer with a booked visit and a balance, a question only the owner can answer
+  (ask_owner), "text me your address" (text_caller), a vague caller; and for the outbound agent: books, bad time, "take me off your list", wrong person,
   "are you a robot") and grades each call against a checklist. It can compare models side by side
   without touching the live agent.
 - **`job:retell-copy-settings`** copies one agent's model and conversation feel onto another,
@@ -111,22 +112,27 @@ railway run --service Everdoer -- npm run job:retell-copy-settings -- --from age
 railway run --service Everdoer -- npm run job:retell-add-skills -- --to agent_71d36e5433e9caf526a54e2e02            # dry run
 railway run --service Everdoer -- npm run job:retell-add-skills -- --to agent_71d36e5433e9caf526a54e2e02 --apply    # write + publish
 railway run --service Everdoer -- npm run job:retell-add-skills -- --to agent_… --only alert_owner,message_owner,business_notes
+railway run --service Everdoer -- npm run job:retell-add-skills -- --to agent_… --transfer +17055550100   # + a warm transfer
 ```
 
 `src/server/services/voice/agent-skills.ts`. Provisioned receptionists already have Everdoer's
 phone skills; a hand-tuned dedicated line (Marina) doesn't. This adds them as tools on the
 skill route (`/api/retell/functions/skill`, which finds the business from the dialled number /
 agent id, so they work on a dedicated line as they are): by default **alert_owner** (an
-emergency: texts and emails the owner right now, once per call) and **message_owner** (a
-message to the owner while the caller waits). `--only` picks others (`business_notes`, the
-invoice skills…). Her other tools stay as they are; a tool with the same name is refreshed.
+emergency: texts and emails the owner right now, once per call), **message_owner** (a
+message to the owner while the caller waits), **ask_owner** + **check_owner_reply** (text the
+owner the caller's question and tell the caller the reply while they hold) and **text_caller**
+(text the booking page, website, address or hours). `--only` picks others (`business_notes`,
+the invoice skills…). `--transfer +1…` adds a warm transfer (`transfer_call`) to that number.
+Her other tools stay as they are; a tool with the same name is refreshed.
 
-It also adds a short section at the end of the prompt, "## Emergencies, messages and returning
-callers (added by Everdoer)", saying when to use them (an emergency: alert the team right away,
+It also adds a short section at the end of the prompt, "## Phone skills and returning callers
+(added by Everdoer)", covering every Everdoer skill she has (so a rerun with `--only` doesn't
+drop lines for skills added before), saying when to use them (an emergency: alert the team right away,
 then confirm the callback number; 9-1-1 first if anyone's in danger) and handing the agent the
 caller's records (`{{caller_history}}`, filled by the inbound webhook: next visit, open quote,
-last visit, what's owing, last call) with how to use them. A rerun replaces that section (or the
-older "## Emergencies and messages" one) instead of adding another. Like the settings copy, `--apply` writes to a new draft and publishes it.
+last visit, what's owing, last call) with how to use them. A rerun replaces that section (or an
+older Everdoer one) instead of adding another. Like the settings copy, `--apply` writes to a new draft and publishes it.
 
 The test suite fakes both skills and, when the agent has alert_owner, checks the emergency call
 uses it.

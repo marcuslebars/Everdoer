@@ -103,6 +103,9 @@ describe("buildReceptionistTools", () => {
       "send_invoice_link",
       "message_owner",
       "alert_owner",
+      "ask_owner",
+      "check_owner_reply",
+      "text_caller",
       "business_notes",
       "end_call",
     ]);
