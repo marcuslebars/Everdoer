@@ -145,6 +145,56 @@ export interface CaseResult {
   title: string;
   status: "pass" | "fail" | "error" | "pending";
   why: string | null;
+  /** The simulated call, one line per turn (failed and errored cases only). */
+  transcript?: string[];
+}
+
+const MAX_TRANSCRIPT_LINES = 40;
+
+/** One line for a transcript entry: "Agent: …", "Caller: …" or "[tool name(args) → result]". PURE. */
+function transcriptLine(m: Json): string | null {
+  const role = String(m.role ?? m.speaker ?? m.type ?? "").toLowerCase();
+  const text = typeof m.content === "string" ? m.content : typeof m.text === "string" ? m.text : typeof m.message === "string" ? m.message : null;
+  const short = (v: unknown, n = 160) => {
+    const t = (typeof v === "string" ? v : JSON.stringify(v ?? "")).replace(/\s+/g, " ").trim();
+    return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+  };
+  if (role.includes("tool_call_invocation") || role === "tool_call" || (m.name && m.arguments !== undefined)) {
+    return `[tool ${String(m.name ?? m.tool_name ?? "?")}(${short(m.arguments, 120)})]`;
+  }
+  if (role.includes("tool_call_result") || role === "tool" || role === "tool_result") return `[→ ${short(text ?? m.result ?? m.content, 120)}]`;
+  if (!text?.trim()) return null;
+  const who = role === "agent" || role === "assistant" ? "Agent" : role === "user" || role === "caller" ? "Caller" : role ? role[0].toUpperCase() + role.slice(1) : "?";
+  return `${who}: ${short(text, 300)}`;
+}
+
+/**
+ * The simulated call from a Retell test run's `transcript_snapshot` (its shape isn't documented,
+ * so: the first list of turns found inside it), trimmed. PURE.
+ */
+export function runTranscript(snapshot: unknown): string[] {
+  const seen = new Set<unknown>();
+  const find = (v: unknown, depth: number): Json[] | null => {
+    if (!v || typeof v !== "object" || depth > 5 || seen.has(v)) return null;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      const turns = v.filter((x): x is Json => !!x && typeof x === "object" && ("role" in x || "speaker" in x) && ("content" in x || "text" in x || "message" in x || "name" in x));
+      if (turns.length >= 1 && turns.length >= v.length / 2) return turns;
+      for (const x of v) {
+        const hit = find(x, depth + 1);
+        if (hit) return hit;
+      }
+      return null;
+    }
+    for (const x of Object.values(v as Json)) {
+      const hit = find(x, depth + 1);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const turns = find(snapshot, 0) ?? [];
+  const lines = turns.map(transcriptLine).filter((l): l is string => !!l);
+  return lines.length > MAX_TRANSCRIPT_LINES ? [...lines.slice(0, MAX_TRANSCRIPT_LINES), `… (${lines.length - MAX_TRANSCRIPT_LINES} more)`] : lines;
 }
 
 export interface ModelResult {
@@ -314,6 +364,7 @@ export async function runVoiceEvals(
             typeof r?.result_explanation === "string"
               ? r.result_explanation
               : null,
+          ...(st === "fail" || st === "error" ? { transcript: runTranscript(r?.transcript_snapshot) } : {}),
         });
         if (st === "pass") result.passed++;
         else if (st === "fail") result.failed++;
@@ -393,6 +444,11 @@ export function reportMarkdown(r: EvalReport, when: Date = new Date()): string {
       lines.push(
         `- **${c.title}** (${m.model}): ${c.why?.replace(/\s+/g, " ").trim() || c.status}`,
       );
+  }
+  const withCalls = misses.filter(({ c }) => c.transcript?.length);
+  if (withCalls.length) {
+    lines.push("", "## The calls that went wrong");
+    for (const { m, c } of withCalls) lines.push("", `### ${c.title} (${m.model})`, "", "```", ...c.transcript!, "```");
   }
   if (r.skipped.length)
     lines.push(

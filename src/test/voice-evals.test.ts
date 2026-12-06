@@ -8,6 +8,7 @@ import {
 import {
   llmCopyBody,
   reportMarkdown,
+  runTranscript,
   runVoiceEvals,
   type RetellTestClient,
 } from "@/server/services/voice/evals/run";
@@ -177,6 +178,16 @@ describe("running the suite", () => {
                   status: "fail",
                   result_explanation:
                     "Said $500 before calling the quote tool.",
+                  transcript_snapshot: {
+                    llm_id: "llm_x",
+                    transcript: [
+                      { role: "agent", content: "Thanks for calling!" },
+                      { role: "user", content: "How much   for a wrap?" },
+                      { role: "tool_call_invocation", name: "quote_shrink_wrap", arguments: '{"length_ft":24}' },
+                      { role: "tool_call_result", content: '{"ok":true,"total_dollars":540}' },
+                      { role: "agent", content: "It's $500." },
+                    ],
+                  },
                 },
               ],
               has_more: false,
@@ -226,6 +237,24 @@ describe("running the suite", () => {
     expect(md).toContain(
       "- **An emergency** (gpt-4.1): Said $500 before calling the quote tool.",
     );
+    // The failed call itself, turn by turn, so it can be read without the Retell dashboard.
+    expect(md).toContain(
+      [
+        "## The calls that went wrong",
+        "",
+        "### An emergency (gpt-4.1)",
+        "",
+        "```",
+        "Agent: Thanks for calling!",
+        "Caller: How much for a wrap?",
+        '[tool quote_shrink_wrap({"length_ft":24})]',
+        '[→ {"ok":true,"total_dollars":540}]',
+        "Agent: It's $500.",
+        "```",
+      ].join("\n"),
+    );
+    expect(runTranscript(null)).toEqual([]);
+    expect(runTranscript({ messages: Array.from({ length: 50 }, (_, i) => ({ role: "user", content: `hi ${i}` })) })).toHaveLength(41);
   });
 
   it("tries another model on a temporary copy, and deletes the copy even when the run fails", async () => {

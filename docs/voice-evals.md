@@ -70,6 +70,9 @@ npm run job:voice-evals -- --list
   end as Retell "loops". A callback arranged with the
   caller's name, number and reason counts as taking a message; "starting at" prices from the
   instructions are fine before the quote tool, a total for the caller's job isn't.
+- **The failed calls.** For every failed or errored scenario the report ends with the call
+  itself, turn by turn, with the tool calls and what they returned (from the run's
+  `transcript_snapshot`, up to 40 lines), so it can be read without the Retell dashboard.
 - **Cost.** Retell bills simulations per message (roughly $0.001 to $0.05 a message depending on
   the model, for both the agent and the simulated caller, plus one grading unit per case): a full
   run is cents to a few dollars per model.

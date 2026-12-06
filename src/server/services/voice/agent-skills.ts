@@ -46,7 +46,7 @@ export function skillsPromptSection(names: string[]): string {
   }
   if (names.includes("ask_owner")) {
     lines.push(
-      "- When the caller asks something only the owner can answer (can they fit me in Saturday, do they do this kind of job, can they do better on the price): ask if they can hold a few seconds, then call ask_owner with the question and the key details. If the owner answers, tell the caller in your own words, without adding to it. If there's no reply yet, keep helping and then call check_owner_reply once; if there's still nothing, tell them the owner has their question and number and will get back to them. Never guess what the owner would say.",
+      "- When the caller asks something only the owner can answer (can they fit me in Saturday, do they do this kind of job, can they do better on the price): say you'll check with the owner (it takes a few seconds) and call ask_owner right away in the same turn, with the question and the key details; don't wait for them to agree to hold. If the owner answers, tell the caller in your own words, without adding to it. If there's no reply yet, keep helping and then call check_owner_reply once; if there's still nothing, tell them the owner has their question and number and will get back to them. Never guess what the owner would say.",
     );
   }
   if (names.includes("text_caller")) {
