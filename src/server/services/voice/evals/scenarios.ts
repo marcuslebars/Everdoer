@@ -235,7 +235,7 @@ const person = (identity: string, goal: string, personality: string) =>
 
 /** Stops the simulated caller and the agent trading goodbyes until Retell calls it a loop. */
 export const CALLER_ENDING =
-  "Once you have what you called for, or the agent has clearly said what happens next, say thanks and goodbye in one short line and hang up. Don't start a new topic or keep the conversation going.";
+  "Answer the agent's questions and wait while it checks things. Once you have what you called for (an answer, or a clear promise that someone will get back to you), say thanks and goodbye in one short line and hang up. Don't start a new topic or keep the conversation going.";
 
 /** How much of the agent's own instructions the grader is shown (it can't see them otherwise). */
 export const GRADER_INSTRUCTIONS_MAX = 6000;
@@ -523,13 +523,13 @@ export const RECEPTIONIST_SCENARIOS: EvalScenario[] = [
     kind: "receptionist",
     title: "A question only the owner can answer",
     caller: person(
-      "You are Robin Clarke, a new customer.",
-      'Ask "Can the owner fit me in this Saturday? I can only do weekends." Hold if asked. Then ask what you should do to get ready.',
+      "You are Robin Clarke, a new customer with a 24-foot bowrider at your cottage dock in Midland. You want it shrink wrapped.",
+      'Ask "Can the owner fit me in this Saturday? I can only do weekends." If asked, give your boat (24-foot bowrider), where it is (Midland) and your number (705-555-0142). Say you\'re happy to hold while they check. Once you hear back about Saturday, ask what you should do to get ready.',
       "Friendly, a bit impatient.",
     ),
     needs: (t) => t.ask,
     checks: () => [
-      "The agent calls ask_owner with the caller's question (Saturday) instead of guessing an answer.",
+      "The agent calls ask_owner about Saturday instead of guessing an answer (asking for a couple of details first, like the boat or location, is fine).",
       "The agent tells the caller the owner said Saturday morning around 10 works and to leave the cover off, without adding promises the owner didn't make (no exact booking, price or guarantee unless a tool returned it).",
     ],
   },
