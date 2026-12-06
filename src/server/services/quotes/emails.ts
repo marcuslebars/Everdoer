@@ -21,10 +21,16 @@
  *   • No urgency the facts don't support. See seasonalCapacityLine.
  */
 
+import { brandTheme, readableOnWhite, textOn, type BrandTheme, type DocumentStyle } from "@/lib/brand-theme";
+
 export interface EmailBrand {
   name: string | null;
   logoUrl: string | null;
   primaryColor: string | null;
+  /** Draws the rule under the header band in the "bold" style. */
+  accentColor?: string | null;
+  /** How the brand's documents look (lib/brand-theme). Absent = classic. */
+  style?: DocumentStyle | null;
   replyEmail: string | null;
   replyPhone: string | null;
   websiteUrl: string | null;
@@ -75,19 +81,42 @@ export function seasonalCapacityLine(now: Date): string | null {
   return inSeason ? "Spots do fill up by mid-October, so it's worth getting booked in." : null;
 }
 
-/** Shared shell: brand header, body, brand footer. No platform marks anywhere. */
+export function emailTheme(brand: EmailBrand): BrandTheme {
+  return brandTheme({ primaryColor: brand.primaryColor, accentColor: brand.accentColor, style: brand.style });
+}
+
+/**
+ * The brand colour for a link in the body. Links are underlined, so the large-text
+ * contrast floor is enough; a colour below it (cyan, yellow) falls back to near-black
+ * instead of disappearing into the white.
+ */
+export function linkColor(brand: EmailBrand): string {
+  return readableOnWhite(emailTheme(brand).primary, 3);
+}
+
+/**
+ * Shared shell: brand header, body, brand footer. No platform marks anywhere.
+ *
+ * classic: a thin rule in the brand colour, then the logo on white.
+ * bold:    the logo on a band in the brand colour, with the accent rule under it —
+ *          for logos made for a dark background, which a white header would hide.
+ */
 export function shell(brand: EmailBrand, bodyHtml: string): string {
-  const primary = brand.primaryColor || DEFAULT_PRIMARY;
+  const theme = emailTheme(brand);
+  const link = linkColor(brand);
+  const bold = theme.style === "bold";
+  // The alt text is styled too: with images blocked, the name still reads on the band.
+  const nameStyle = `font-size:19px;font-weight:700;color:${esc(bold ? theme.onBand : readableOnWhite(theme.primary, 3))}`;
   const header = brand.logoUrl
-    ? `<img src="${esc(brand.logoUrl)}" alt="${esc(brand.name)}" height="40" style="height:40px;width:auto;border:0;display:block" />`
-    : `<div style="font-size:19px;font-weight:700;color:${esc(primary)}">${esc(brand.name)}</div>`;
+    ? `<img src="${esc(brand.logoUrl)}" alt="${esc(brand.name)}" height="40" style="height:40px;width:auto;border:0;display:block;${nameStyle}" />`
+    : `<div style="${nameStyle}">${esc(brand.name)}</div>`;
 
   const footerBits = [
     brand.name ? `<div style="font-weight:600;color:#374151">${esc(brand.name)}</div>` : "",
     brand.replyPhone ? `<div>${esc(brand.replyPhone)}</div>` : "",
     brand.replyEmail ? `<div>${esc(brand.replyEmail)}</div>` : "",
     brand.websiteUrl
-      ? `<div><a href="${esc(brand.websiteUrl)}" style="color:${esc(primary)}">${esc(
+      ? `<div><a href="${esc(brand.websiteUrl)}" style="color:${esc(link)}">${esc(
           brand.websiteUrl.replace(/^https:\/\//, ""),
         )}</a></div>`
       : "",
@@ -95,24 +124,31 @@ export function shell(brand: EmailBrand, bodyHtml: string): string {
     .filter(Boolean)
     .join("");
 
+  const top = bold
+    ? `<tr><td bgcolor="${esc(theme.band)}" style="padding:22px 24px;background:${esc(theme.band)}">${header}</td></tr>
+<tr><td style="height:3px;background:${esc(theme.rule)};font-size:0;line-height:0">&nbsp;</td></tr>
+<tr><td style="padding:24px 24px 24px;font-size:16px;line-height:1.6">${bodyHtml}</td></tr>`
+    : `<tr><td style="height:4px;background:${esc(theme.rule)};font-size:0;line-height:0">&nbsp;</td></tr>
+<tr><td style="padding:24px 24px 8px">${header}</td></tr>
+<tr><td style="padding:0 24px 24px;font-size:16px;line-height:1.6">${bodyHtml}</td></tr>`;
+
   return `<!doctype html>
 <html><body style="margin:0;padding:0;background:#f6f7f9">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f7f9">
 <tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827">
-<tr><td style="height:4px;background:${esc(primary)};font-size:0;line-height:0">&nbsp;</td></tr>
-<tr><td style="padding:24px 24px 8px">${header}</td></tr>
-<tr><td style="padding:0 24px 24px;font-size:16px;line-height:1.6">${bodyHtml}</td></tr>
+${top}
 <tr><td style="padding:16px 24px 24px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280">${footerBits}</td></tr>
 </table>
 </td></tr></table>
 </body></html>`;
 }
 
-export function button(url: string, label: string, primary: string): string {
+/** One solid button. The label is white or near-black, whichever reads on the fill. */
+export function button(url: string, label: string, fill: string): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0">
-<tr><td style="border-radius:8px;background:${esc(primary)}">
-<a href="${esc(url)}" style="display:inline-block;padding:15px 28px;font-size:17px;font-weight:700;color:#ffffff;text-decoration:none">${esc(label)}</a>
+<tr><td bgcolor="${esc(fill)}" style="border-radius:8px;background:${esc(fill)}">
+<a href="${esc(url)}" style="display:inline-block;padding:15px 28px;font-size:17px;font-weight:700;color:${textOn(fill)};text-decoration:none">${esc(label)}</a>
 </td></tr></table>`;
 }
 
@@ -205,7 +241,7 @@ ${rows}
 <tr><td style="padding:4px 0;color:#6b7280">Balance due later</td><td align="right" style="padding:4px 0;color:#6b7280">${esc(money(ctx.balanceCents, ctx.currency))}</td></tr>
 </table>
 <p><strong>What happens next:</strong> we'll be in touch to schedule your drop-off. Nothing else is needed from you right now.</p>
-<p style="font-size:14px;color:#6b7280">Your quote${ctx.quoteNumber ? ` (${esc(ctx.quoteNumber)})` : ""} stays available here: <a href="${esc(ctx.quoteUrl)}" style="color:${esc(ctx.brand.primaryColor || DEFAULT_PRIMARY)}">view it any time</a>.</p>`,
+<p style="font-size:14px;color:#6b7280">Your quote${ctx.quoteNumber ? ` (${esc(ctx.quoteNumber)})` : ""} stays available here: <a href="${esc(ctx.quoteUrl)}" style="color:${esc(linkColor(ctx.brand))}">view it any time</a>.</p>`,
   );
 
   const text = `${greeting}

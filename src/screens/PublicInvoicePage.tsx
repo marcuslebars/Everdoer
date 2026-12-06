@@ -31,59 +31,26 @@ import {
   type PublicInvoice,
 } from "@/lib/invoices-api";
 import { useCustomerFavicon } from "@/lib/brand-context";
+import { BORDER, INK, MUTED, brandTheme } from "@/lib/brand-theme";
+import {
+  AmountPanel,
+  ContactLines,
+  DocumentFooter,
+  DocumentShell,
+  PanelButton,
+  PanelCaption,
+  Parties,
+} from "@/components/public/BrandDocument";
+import { sectionLabel, useBrandTheme } from "@/components/public/brand-document";
 
-const DEFAULT_PRIMARY = "#1f2937";
-const INK = "#111827";
-const MUTED = "#6b7280";
-const BORDER = "#e5e7eb";
+/** The frame before anything is known about the brand: loading, and not found. */
+const NEUTRAL = brandTheme({});
 
 /** How often, and how many times, to re-check after a Stripe return. */
 const CONFIRM_POLL_MS = 3000;
 const CONFIRM_POLL_MAX = 5;
 
 type PayMethod = "card" | "bank_debit";
-
-// ─── Colour helpers ──────────────────────────────────────────────────────────
-
-function parseHex(color: string): [number, number, number] | null {
-  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
-  if (!m) return null;
-  const hex = m[1].length === 3 ? m[1].split("").map((c) => c + c).join("") : m[1];
-  return [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [number, number, number];
-}
-
-function luminance(color: string): number | null {
-  const rgb = parseHex(color);
-  if (!rgb) return null;
-  const [r, g, b] = rgb.map((v) => {
-    const c = v / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(a: number, b: number): number {
-  const [hi, lo] = a > b ? [a, b] : [b, a];
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/**
- * Text colour for a button filled with the brand colour: white or near-black,
- * whichever reads better. Unparseable colours are assumed dark.
- */
-function textOn(color: string): string {
-  const l = luminance(color);
-  if (l === null) return "#ffffff";
-  const inkL = luminance(INK) ?? 0;
-  return contrast(l, 1) >= contrast(l, inkL) ? "#ffffff" : INK;
-}
-
-/** The brand colour when it is readable as text on white; near-black otherwise. */
-function inkOnWhite(color: string): string {
-  const l = luminance(color);
-  if (l === null) return color;
-  return contrast(l, 1) >= 4.5 ? color : INK;
-}
 
 // ─── Formatting ──────────────────────────────────────────────────────────────
 
@@ -187,10 +154,8 @@ export default function PublicInvoicePage() {
     return () => window.clearTimeout(t);
   }, [stillPolling, pollCount, load]);
 
-  const brand = invoice?.brand;
-  const primary = brand?.primaryColor || DEFAULT_PRIMARY;
-  const onPrimary = textOn(primary);
-  const accentText = inkOnWhite(primary);
+  const theme = useBrandTheme(invoice?.brand);
+  const accentText = theme.ink;
 
   useCustomerFavicon(invoice?.brand.logoUrl);
   /**
@@ -223,17 +188,17 @@ export default function PublicInvoicePage() {
 
   if (loading) {
     return (
-      <Shell primary={DEFAULT_PRIMARY}>
+      <DocumentShell theme={NEUTRAL} brand={null}>
         <p role="status" className="flex items-center gap-2" style={{ color: MUTED }}>
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading…
         </p>
-      </Shell>
+      </DocumentShell>
     );
   }
 
   if (notFound || !invoice) {
     return (
-      <Shell primary={DEFAULT_PRIMARY}>
+      <DocumentShell theme={NEUTRAL} brand={null}>
         <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>
           {notFound || !loadError ? "We couldn't find this invoice" : "We couldn't load this invoice"}
         </h1>
@@ -242,45 +207,33 @@ export default function PublicInvoicePage() {
             ? "Please check the link in your email or text message."
             : "Please check your connection and refresh the page."}
         </p>
-      </Shell>
+      </DocumentShell>
     );
   }
 
   const inv = invoice;
-  const b = inv.brand;
-  const showName = b.name && b.name !== "Invoice" ? b.name : null;
+  // brand.name falls back to "Invoice" server-side; that isn't a business name.
+  const showName = inv.brand.name && inv.brand.name !== "Invoice" ? inv.brand.name : null;
+  const b = { ...inv.brand, name: showName };
+  const bold = theme.style === "bold";
   const isVoid = inv.state === "void";
   const isPaid = inv.state === "paid";
   const canPay = inv.balanceCents > 0 && !isVoid && inv.state !== "processing";
   // While a just-finished checkout is being confirmed, don't invite a second payment.
   const showPay = canPay && !stillPolling;
   const p = inv.payment;
-  const anyMethod = p.card || p.bankDebit || Boolean(p.etransfer) || Boolean(p.cheque) || p.cash;
+  const online = p.card || p.bankDebit;
+  const offline = Boolean(p.etransfer) || Boolean(p.cheque) || p.cash;
   const busy = starting !== null;
+  const numbered = `Invoice${inv.invoiceNumber ? ` ${inv.invoiceNumber}` : ""}`;
 
   return (
-    <Shell primary={primary}>
-      {/* Brand header — the business the customer hired, never the platform. */}
-      <header className="mb-6">
-        {b.logoUrl ? (
-          <img src={b.logoUrl} alt={showName ?? ""} style={{ height: 44, width: "auto", maxWidth: "100%" }} />
-        ) : (
-          showName && <div style={{ fontSize: 20, fontWeight: 700, color: accentText }}>{showName}</div>
-        )}
-        {(b.address || b.taxRegistrationNumber) && (
-          <div className="mt-2" style={{ fontSize: 12, color: MUTED, lineHeight: 1.5 }}>
-            {b.address && <div style={{ whiteSpace: "pre-line" }}>{b.address}</div>}
-            {b.taxRegistrationNumber && <div>HST/GST #: {b.taxRegistrationNumber}</div>}
-          </div>
-        )}
-      </header>
-
+    <DocumentShell theme={theme} brand={b} kind="Invoice" reference={inv.invoiceNumber}>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>
-            Invoice{inv.invoiceNumber ? ` ${inv.invoiceNumber}` : ""}
-          </h1>
-          {inv.title && <p style={{ margin: "4px 0 0", color: MUTED, fontSize: 14 }}>{inv.title}</p>}
+          {/* The band already says which invoice this is; under it, lead with what it's for. */}
+          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>{bold && inv.title ? inv.title : numbered}</h1>
+          {!bold && inv.title && <p style={{ margin: "4px 0 0", color: MUTED, fontSize: 14 }}>{inv.title}</p>}
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5" style={{ fontSize: 13, color: MUTED }}>
             {inv.issueDate && (
               <>
@@ -323,17 +276,22 @@ export default function PublicInvoicePage() {
         </Panel>
       )}
 
-      {/* Bill to */}
-      <section aria-labelledby="bill-to" className="mb-6">
-        <h2 id="bill-to" style={sectionLabel}>Bill to</h2>
-        <div style={{ fontSize: 14, lineHeight: 1.55 }}>
-          <div style={{ fontWeight: 600 }}>{inv.billTo.name}</div>
-          {inv.billTo.attention && <div>Attn: {inv.billTo.attention}</div>}
-          {inv.billTo.address && <div style={{ whiteSpace: "pre-line" }}>{inv.billTo.address}</div>}
-          {inv.billTo.email && <div style={{ color: MUTED }}>{inv.billTo.email}</div>}
-          {inv.billTo.taxNumber && <div style={{ color: MUTED }}>Tax #: {inv.billTo.taxNumber}</div>}
-        </div>
-      </section>
+      <Parties
+        theme={theme}
+        brand={b}
+        to={
+          <section aria-labelledby="bill-to">
+            <h2 id="bill-to" style={sectionLabel}>Bill to</h2>
+            <div style={{ fontSize: 14, lineHeight: 1.55 }}>
+              <div style={{ fontWeight: 600 }}>{inv.billTo.name}</div>
+              {inv.billTo.attention && <div>Attn: {inv.billTo.attention}</div>}
+              {inv.billTo.address && <div style={{ whiteSpace: "pre-line" }}>{inv.billTo.address}</div>}
+              {inv.billTo.email && <div style={{ color: MUTED }}>{inv.billTo.email}</div>}
+              {inv.billTo.taxNumber && <div style={{ color: MUTED }}>Tax #: {inv.billTo.taxNumber}</div>}
+            </div>
+          </section>
+        }
+      />
 
       <LineItems invoice={inv} />
 
@@ -353,77 +311,64 @@ export default function PublicInvoicePage() {
         )}
       </section>
 
-      <div
-        className="mb-6 flex items-baseline justify-between gap-3 rounded-[10px] p-4"
-        style={{ background: "#f9fafb", border: `1px solid ${BORDER}` }}
+      {/* The amount, and the buttons that pay it, as one card. */}
+      <AmountPanel
+        theme={theme}
+        label="Balance due"
+        amount={formatCents(isVoid ? 0 : inv.balanceCents, inv.currency)}
+        dimmed={isVoid}
       >
-        <strong style={{ fontSize: 16 }}>Balance due</strong>
-        <strong style={{ fontSize: 22, color: isVoid ? MUTED : accentText, fontVariantNumeric: "tabular-nums" }}>
-          {formatCents(isVoid ? 0 : inv.balanceCents, inv.currency)}
-        </strong>
-      </div>
+        {showPay && (payError || online) ? (
+          <>
+            {payError && (
+              <div
+                role="alert"
+                className="mb-4 flex items-start gap-2 rounded-lg p-3"
+                style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: 14 }}
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{payError}</span>
+              </div>
+            )}
+            {online && (
+              <div className="space-y-4">
+                {p.card && (
+                  <div>
+                    <PanelButton theme={theme} onClick={() => void pay("card")} disabled={busy} busy={starting === "card"}>
+                      {starting === "card"
+                        ? "Starting secure checkout…"
+                        : `Pay ${formatCents(inv.balanceCents, inv.currency)} by card`}
+                    </PanelButton>
+                    <PanelCaption theme={theme}>Visa, Mastercard, Amex, Apple Pay, Google Pay</PanelCaption>
+                  </div>
+                )}
+                {p.bankDebit && (
+                  <div>
+                    <PanelButton
+                      theme={theme}
+                      variant="outline"
+                      onClick={() => void pay("bank_debit")}
+                      disabled={busy}
+                      busy={starting === "bank_debit"}
+                    >
+                      {starting === "bank_debit" ? "Starting secure checkout…" : "Pay by bank debit"}
+                    </PanelButton>
+                    <PanelCaption theme={theme}>
+                      Pre-authorized debit from a Canadian bank account. Lower fees; takes a few business days to clear.
+                    </PanelCaption>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        ) : null}
+      </AmountPanel>
 
-      {showPay && (
-        <section aria-labelledby="pay-heading" className="mb-6 pt-6" style={{ borderTop: `1px solid ${BORDER}` }}>
+      {showPay && (offline || !online) && (
+        <section aria-labelledby="pay-heading" className="mb-6">
           <h2 id="pay-heading" style={{ fontSize: 18, fontWeight: 700, margin: "0 0 14px" }}>
-            How to pay
+            {online ? "Other ways to pay" : "How to pay"}
           </h2>
-
-          {payError && (
-            <div
-              role="alert"
-              className="mb-4 flex items-start gap-2 rounded-lg p-3"
-              style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: 14 }}
-            >
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{payError}</span>
-            </div>
-          )}
-
-          {(p.card || p.bankDebit) && (
-            <div className="mb-5 space-y-4">
-              {p.card && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => void pay("card")}
-                    disabled={busy}
-                    aria-busy={starting === "card"}
-                    className="flex w-full items-center justify-center gap-2 rounded-[10px] px-4 py-4 text-[17px] font-bold outline-none transition-opacity focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-60"
-                    style={{ background: primary, color: onPrimary, ["--tw-ring-color" as string]: accentText }}
-                  >
-                    {starting === "card" && <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />}
-                    {starting === "card"
-                      ? "Starting secure checkout…"
-                      : `Pay ${formatCents(inv.balanceCents, inv.currency)} by card`}
-                  </button>
-                  <p style={{ ...caption, textAlign: "center" }}>Visa, Mastercard, Amex, Apple Pay, Google Pay</p>
-                </div>
-              )}
-              {p.bankDebit && (
-                <div>
-                  <button
-                    type="button"
-                    onClick={() => void pay("bank_debit")}
-                    disabled={busy}
-                    aria-busy={starting === "bank_debit"}
-                    className="flex w-full items-center justify-center gap-2 rounded-[10px] bg-white px-4 py-3.5 text-base font-semibold outline-none transition-colors hover:bg-gray-50 focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-60"
-                    style={{
-                      border: `2px solid ${accentText}`,
-                      color: accentText,
-                      ["--tw-ring-color" as string]: accentText,
-                    }}
-                  >
-                    {starting === "bank_debit" && <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />}
-                    {starting === "bank_debit" ? "Starting secure checkout…" : "Pay by bank debit"}
-                  </button>
-                  <p style={{ ...caption, textAlign: "center" }}>
-                    Pre-authorized debit from a Canadian bank account. Lower fees; takes a few business days to clear.
-                  </p>
-                </div>
-              )}
-            </div>
-          )}
 
           <div className="space-y-3">
             {p.etransfer && (
@@ -460,10 +405,10 @@ export default function PublicInvoicePage() {
                 <p style={{ margin: 0 }}>Cash — accepted in person.</p>
               </MethodCard>
             )}
-            {!anyMethod && (
+            {!online && !offline && (
               <MethodCard title="Arrange payment">
                 <p style={{ margin: 0 }}>Contact {showName ?? "us"} to arrange payment.</p>
-                <ContactLines email={b.replyEmail} phone={b.replyPhone} accent={accentText} />
+                <ContactLines email={b.replyEmail} phone={b.replyPhone} color={accentText} />
               </MethodCard>
             )}
           </div>
@@ -503,51 +448,12 @@ export default function PublicInvoicePage() {
         </a>
       </div>
 
-      <footer className="mt-8 pt-4" style={{ borderTop: `1px solid ${BORDER}`, fontSize: 13, color: MUTED }}>
-        {showName && <div style={{ fontWeight: 600, color: "#374151" }}>{showName}</div>}
-        <ContactLines email={b.replyEmail} phone={b.replyPhone} accent={accentText} />
-        {b.websiteUrl && (
-          <div>
-            <a href={b.websiteUrl} target="_blank" rel="noopener noreferrer" style={{ color: accentText }}>
-              {b.websiteUrl.replace(/^https?:\/\//, "").replace(/\/$/, "")}
-            </a>
-          </div>
-        )}
-      </footer>
-    </Shell>
+      <DocumentFooter brand={b} theme={theme} />
+    </DocumentShell>
   );
 }
 
 // ─── Pieces ──────────────────────────────────────────────────────────────────
-
-const sectionLabel: React.CSSProperties = {
-  fontSize: 12,
-  fontWeight: 700,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  color: MUTED,
-  margin: "0 0 6px",
-};
-
-const caption: React.CSSProperties = { fontSize: 12, color: MUTED, margin: "8px 0 0", lineHeight: 1.5 };
-
-function Shell({ children, primary }: { children: React.ReactNode; primary: string }) {
-  return (
-    <div style={{ minHeight: "100vh", background: "#fff", color: INK }}>
-      <div style={{ height: 4, background: primary }} />
-      <main
-        style={{
-          maxWidth: 720,
-          margin: "0 auto",
-          padding: "24px 20px 64px",
-          fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
-        }}
-      >
-        {children}
-      </main>
-    </div>
-  );
-}
 
 function Row({ label, value, bold, muted }: { label: string; value: string; bold?: boolean; muted?: boolean }) {
   return (
@@ -704,24 +610,6 @@ function MethodCard({ title, children }: { title: string; children: React.ReactN
       <h3 style={{ fontSize: 15, fontWeight: 700, margin: "0 0 6px" }}>{title}</h3>
       {children}
     </div>
-  );
-}
-
-function ContactLines({ email, phone, accent }: { email: string | null; phone: string | null; accent: string }) {
-  if (!email && !phone) return null;
-  return (
-    <>
-      {phone && (
-        <div>
-          <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} style={{ color: accent }}>{phone}</a>
-        </div>
-      )}
-      {email && (
-        <div>
-          <a href={`mailto:${email}`} style={{ color: accent, wordBreak: "break-all" }}>{email}</a>
-        </div>
-      )}
-    </>
   );
 }
 

@@ -12,7 +12,9 @@
  *     tampered client total can never become a charge.
  */
 
+import type { DocumentStyle } from "@/lib/brand-theme";
 import { UserFacingError } from "@/server/errors";
+import { parseInvoiceSettings } from "@/server/services/invoices/settings";
 import { createSupabaseAdminClient } from "@/server/supabase/admin";
 import { emitQuoteTrigger } from "@/server/services/quotes/workflow-triggers";
 import type { TenantServiceContext } from "@/server/services/shared";
@@ -64,6 +66,8 @@ export interface PublicQuote {
   approvedAt: string | null;
   /** Set once the deposit is paid, for the confirmation state. */
   depositPaidAt: string | null;
+  /** Who the quote was prepared for — their name only, never their contact details. */
+  customerName: string | null;
   /**
    * The brand the customer sees. Sourced entirely from the company — the
    * platform is never named on a customer-facing surface.
@@ -73,9 +77,12 @@ export interface PublicQuote {
     logoUrl: string | null;
     primaryColor: string | null;
     accentColor: string | null;
+    /** How the brand's documents look (lib/brand-theme). */
+    style: DocumentStyle;
     websiteUrl: string | null;
     replyEmail: string | null;
     replyPhone: string | null;
+    address: string | null;
     termsText: string | null;
     cancellationPolicy: string | null;
   };
@@ -125,9 +132,11 @@ function companyBrand(company: Db | null): PublicQuote["brand"] {
     logoUrl: str(company?.brand_logo_url),
     primaryColor: str(company?.brand_primary_color),
     accentColor: str(company?.brand_accent_color),
+    style: parseInvoiceSettings(company?.invoice_settings ?? null).documentStyle,
     websiteUrl: str(company?.brand_website_url),
     replyEmail: str(company?.brand_reply_email),
     replyPhone: str(company?.brand_reply_phone),
+    address: str(company?.business_address),
     termsText: str(company?.quote_terms_text),
     cancellationPolicy: str(company?.cancellation_policy_text),
   };
@@ -162,7 +171,32 @@ async function loadCompany(companyId: string | null): Promise<Db | null> {
   return data ?? null;
 }
 
-function shape(row: Db, company: Db | null, state: QuotePageState): PublicQuote {
+/**
+ * The name on the quote ("Prepared for"). Placeholder names from lead capture
+ * ("Lead") are not a name, and nothing else about the contact reaches the page.
+ */
+async function loadCustomerName(row: Db): Promise<string | null> {
+  if (!row.contact_id) return null;
+  try {
+    const { data } = await admin()
+      .from("contacts")
+      .select("first_name, last_name")
+      .eq("organization_id", row.organization_id)
+      .eq("id", row.contact_id)
+      .maybeSingle();
+    const name = [data?.first_name, data?.last_name]
+      .filter((p: unknown): p is string => typeof p === "string" && p.trim().length > 0 && p.trim() !== "Lead")
+      .map((p: string) => p.trim())
+      .join(" ");
+    // A phone number or an email address filed as the name isn't one either.
+    return name && /\p{L}/u.test(name) && !name.includes("@") ? name : null;
+  } catch {
+    // Decoration only: the quote must still open if the lookup fails.
+    return null;
+  }
+}
+
+function shape(row: Db, company: Db | null, state: QuotePageState, customerName: string | null = null): PublicQuote {
   return {
     token: row.public_token,
     quoteNumber: row.quote_number ?? null,
@@ -186,6 +220,7 @@ function shape(row: Db, company: Db | null, state: QuotePageState): PublicQuote 
     approvedByName: row.approved_by_name ?? null,
     approvedAt: row.approved_at ?? null,
     depositPaidAt: row.deposit_paid_at ?? null,
+    customerName,
     brand: companyBrand(company),
   };
 }
@@ -219,13 +254,13 @@ export async function getPublicQuote(token: string, now = new Date()): Promise<P
         quoteId: updated.id,
         eventType: "quote.viewed",
       });
-      const company = await loadCompany(updated.company_id);
-      return shape(updated, company, derivePageState(updated, now));
+      const [company, customerName] = await Promise.all([loadCompany(updated.company_id), loadCustomerName(updated)]);
+      return shape(updated, company, derivePageState(updated, now), customerName);
     }
   }
 
-  const company = await loadCompany(row.company_id);
-  return shape(row, company, derivePageState(row, now));
+  const [company, customerName] = await Promise.all([loadCompany(row.company_id), loadCustomerName(row)]);
+  return shape(row, company, derivePageState(row, now), customerName);
 }
 
 /**

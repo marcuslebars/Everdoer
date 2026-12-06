@@ -14,28 +14,35 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { useCustomerFavicon } from "@/lib/brand-context";
+import { AlertCircle } from "lucide-react";
 
+import { useCustomerFavicon } from "@/lib/brand-context";
+import { BORDER, MUTED, brandTheme, type BrandTheme } from "@/lib/brand-theme";
 import { customerSafeMessage } from "@/lib/public-errors";
+import {
+  AmountPanel,
+  DocumentFooter,
+  DocumentShell,
+  PanelButton,
+  PanelCaption,
+  Parties,
+} from "@/components/public/BrandDocument";
+import { sectionLabel, useBrandTheme, type DocumentBrand } from "@/components/public/brand-document";
 
 interface PublicLine {
   serviceId: string;
   label: string;
   description: string;
+  /** Absent on quotes priced before lines carried a quantity. */
+  quantity?: number;
+  unitPriceCents?: number;
   amountCents: number;
   optional: boolean;
   selected: boolean;
   custom: boolean;
 }
 
-interface Brand {
-  name: string | null;
-  logoUrl: string | null;
-  primaryColor: string | null;
-  accentColor: string | null;
-  websiteUrl: string | null;
-  replyEmail: string | null;
-  replyPhone: string | null;
+interface Brand extends DocumentBrand {
   termsText: string | null;
   cancellationPolicy: string | null;
 }
@@ -60,6 +67,8 @@ interface PublicQuote {
   depositFlatCents?: number | null;
   approvedByName: string | null;
   depositPaidAt: string | null;
+  /** Who the quote was prepared for. */
+  customerName?: string | null;
   brand: Brand;
 }
 
@@ -71,7 +80,8 @@ interface Totals {
   lineItems: PublicLine[];
 }
 
-const DEFAULT_PRIMARY = "#1f2937";
+/** The frame before anything is known about the brand: loading, and not found. */
+const NEUTRAL = brandTheme({});
 const APPROVE_FALLBACK = "Something went wrong. Please try again — if it keeps happening, contact us.";
 
 function money(cents: number, currency: string) {
@@ -81,6 +91,34 @@ function money(cents: number, currency: string) {
 function longDate(iso: string | null) {
   if (!iso) return null;
   return new Date(iso).toLocaleDateString("en-CA", { year: "numeric", month: "long", day: "numeric" });
+}
+
+function formatQty(q: number): string {
+  return Number.isInteger(q) ? String(q) : q.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+/**
+ * A line's description without its own label repeated at the front: a per-foot line
+ * is stored as "Mobile shrink wrap — 23 × $28.00" under the label "Mobile shrink
+ * wrap", and the customer only needs the second half.
+ */
+function lineDetail(line: PublicLine): string | null {
+  const label = line.label.trim();
+  let detail = (line.description ?? "").trim();
+  if (label && detail.toLowerCase().startsWith(label.toLowerCase())) {
+    detail = detail.slice(label.length).replace(/^[\s—–:,-]+/, "").trim();
+  }
+  return detail || null;
+}
+
+/** "17 × $28.00" for a line billed by the foot, the hour… Nothing for a single flat price. */
+function rateLabel(line: PublicLine, currency: string): string | null {
+  const qty = line.quantity ?? 1;
+  const unit = line.unitPriceCents;
+  if (qty === 1 || typeof unit !== "number" || !Number.isFinite(qty)) return null;
+  // Only when it explains the amount shown: a bundled or adjusted line would mislead.
+  if (Math.round(qty * unit) !== line.amountCents) return null;
+  return `${formatQty(qty)} × ${money(unit, currency)}`;
 }
 
 /**
@@ -171,7 +209,7 @@ export default function PublicQuotePage() {
   );
 
   const brand = quote?.brand;
-  const primary = brand?.primaryColor || DEFAULT_PRIMARY;
+  const theme = useBrandTheme(brand);
 
   useCustomerFavicon(brand?.logoUrl);
   /**
@@ -247,54 +285,77 @@ export default function PublicQuotePage() {
   }
 
   if (loading) {
-    return <Shell primary={DEFAULT_PRIMARY}><p style={{ color: "#6b7280" }}>Loading…</p></Shell>;
-  }
-
-  if (notFound || !quote || !view) {
     return (
-      <Shell primary={DEFAULT_PRIMARY}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>Quote not found</h1>
-        <p style={{ color: "#6b7280", margin: 0 }}>
-          This link may have expired or been mistyped. Please check the link in your email.
-        </p>
-      </Shell>
+      <DocumentShell theme={NEUTRAL} brand={null} maxWidth={640}>
+        <p role="status" style={{ color: MUTED }}>Loading…</p>
+      </DocumentShell>
     );
   }
 
-  return (
-    <Shell primary={primary}>
-      {/* Brand header — the customer's supplier, never the platform. */}
-      <header style={{ marginBottom: 24 }}>
-        {brand?.logoUrl ? (
-          <img src={brand.logoUrl} alt={brand.name ?? ""} style={{ height: 44, width: "auto" }} />
-        ) : (
-          brand?.name && <div style={{ fontSize: 20, fontWeight: 700, color: primary }}>{brand.name}</div>
-        )}
-      </header>
+  if (notFound || !quote || !view || !brand) {
+    return (
+      <DocumentShell theme={NEUTRAL} brand={null} maxWidth={640}>
+        <h1 style={{ fontSize: 22, fontWeight: 700, margin: "0 0 8px" }}>Quote not found</h1>
+        <p style={{ color: MUTED, margin: 0 }}>
+          This link may have expired or been mistyped. Please check the link in your email.
+        </p>
+      </DocumentShell>
+    );
+  }
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "space-between", marginBottom: 16 }}>
-        <div>
+  const bold = theme.style === "bold";
+  const depositPaid = quote.state === "confirmed" && Boolean(quote.depositPaidAt);
+  const settled = quote.state === "expired" || quote.state === "replaced" || quote.state === "cancelled";
+  const depositLabel = canApprove ? "Due today" : depositPaid ? "Deposit paid" : settled ? "Deposit" : "Deposit due";
+  const depositNote = settled
+    ? null
+    : depositPaid
+      ? "Thank you. It comes off your final invoice."
+      : quote.depositFlatCents
+        ? "This deposit locks in your spot and comes off your final invoice."
+        : `${depositPct}% deposit locks in your spot. The balance is due later.`;
+
+  return (
+    <DocumentShell theme={theme} brand={brand} kind="Quote" reference={quote.quoteNumber} maxWidth={640}>
+      <div className="mb-4 flex flex-wrap justify-between gap-3">
+        <div className="min-w-0">
           <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>{quote.title ?? "Your quote"}</h1>
-          {quote.quoteNumber && (
-            <p style={{ margin: "4px 0 0", color: "#6b7280", fontSize: 14 }}>{quote.quoteNumber}</p>
+          {/* The band already carries the number in the bold style. */}
+          {!bold && quote.quoteNumber && (
+            <p style={{ margin: "4px 0 0", color: MUTED, fontSize: 14 }}>{quote.quoteNumber}</p>
           )}
         </div>
-        <div style={{ textAlign: "right", fontSize: 13, color: "#6b7280" }}>
+        <div className="sm:text-right" style={{ fontSize: 13, color: MUTED }}>
           {longDate(quote.sentAt) && <div>Sent {longDate(quote.sentAt)}</div>}
           {longDate(quote.validUntil) && <div>Valid until {longDate(quote.validUntil)}</div>}
         </div>
       </div>
 
-      <StateBanner quote={quote} primary={primary} />
+      <StateBanner quote={quote} theme={theme} />
 
       {quote.introMessage && (
         <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.6, margin: "0 0 24px" }}>{quote.introMessage}</p>
       )}
 
-      <section style={{ borderTop: "1px solid #e5e7eb" }}>
+      <Parties
+        theme={theme}
+        brand={brand}
+        to={
+          quote.customerName ? (
+            <section aria-labelledby="prepared-for">
+              <h2 id="prepared-for" style={sectionLabel}>Prepared for</h2>
+              <div style={{ fontSize: 14, lineHeight: 1.55, fontWeight: 600 }}>{quote.customerName}</div>
+            </section>
+          ) : null
+        }
+      />
+
+      <section aria-label="What's included" style={{ borderTop: `1px solid ${BORDER}` }}>
         {lines.map((line, i) => {
           const key = lineKey(line, i, lines);
           const isOn = line.optional ? selected.has(key) : true;
+          const rate = rateLabel(line, quote.currency);
+          const detail = lineDetail(line);
           return (
             <div
               key={key}
@@ -302,7 +363,7 @@ export default function PublicQuotePage() {
                 display: "flex",
                 gap: 12,
                 padding: "14px 0",
-                borderBottom: "1px solid #e5e7eb",
+                borderBottom: `1px solid ${BORDER}`,
                 opacity: line.optional && !isOn ? 0.55 : 1,
               }}
             >
@@ -313,16 +374,15 @@ export default function PublicQuotePage() {
                   disabled={!canApprove}
                   onChange={() => toggle(key)}
                   aria-label={`Include ${line.label}`}
-                  style={{ width: 20, height: 20, marginTop: 2, flexShrink: 0, accentColor: primary }}
+                  style={{ width: 20, height: 20, marginTop: 2, flexShrink: 0, accentColor: theme.ink }}
                 />
               )}
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 600 }}>{line.label}</div>
-                {line.description && line.description !== line.label && (
-                  <div style={{ fontSize: 13, color: "#6b7280", marginTop: 2 }}>{line.description}</div>
-                )}
+                {detail && <div style={{ fontSize: 13, color: MUTED, marginTop: 2 }}>{detail}</div>}
+                {rate && <div style={{ fontSize: 13, color: MUTED, marginTop: 2, fontVariantNumeric: "tabular-nums" }}>{rate}</div>}
                 {line.optional && (
-                  <div style={{ fontSize: 12, color: primary, marginTop: 4, fontWeight: 600 }}>Optional</div>
+                  <div style={{ fontSize: 12, color: theme.ink, marginTop: 4, fontWeight: 600 }}>Optional</div>
                 )}
               </div>
               <div style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
@@ -333,105 +393,74 @@ export default function PublicQuotePage() {
         })}
       </section>
 
-      <section style={{ padding: "16px 0", fontVariantNumeric: "tabular-nums" }}>
+      <section aria-label="Totals" style={{ padding: "16px 0", fontVariantNumeric: "tabular-nums" }}>
         <Row label="Subtotal" value={money(view.subtotalCents, quote.currency)} />
         <Row label={`HST (${(quote.taxRateBps / 100).toFixed(0)}%)`} value={money(view.taxCents, quote.currency)} />
         <Row label="Total" value={money(view.totalCents, quote.currency)} bold />
       </section>
 
-      <div style={{ background: "#f9fafb", borderRadius: 10, padding: 16, marginBottom: 20 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-          <strong>Due today</strong>
-          <strong style={{ fontSize: 20, color: primary }}>{money(view.depositCents, quote.currency)}</strong>
-        </div>
-        <p style={{ margin: "6px 0 0", fontSize: 13, color: "#6b7280" }}>
-          {quote.depositFlatCents
-            ? "This deposit locks in your spot and comes off your final invoice."
-            : `${depositPct}% deposit locks in your spot. The balance is due later.`}
-        </p>
-      </div>
-
-      {brand?.cancellationPolicy && (
-        <p style={{ fontSize: 13, color: "#6b7280", lineHeight: 1.6 }}>{brand.cancellationPolicy}</p>
+      {brand.cancellationPolicy && (
+        <p style={{ fontSize: 13, color: MUTED, lineHeight: 1.6, margin: "0 0 20px" }}>{brand.cancellationPolicy}</p>
       )}
 
-      {canApprove && (
-        <section style={{ marginTop: 24, borderTop: "1px solid #e5e7eb", paddingTop: 24 }}>
-          <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }} htmlFor="approve-name">
-            Type your full name to approve
-          </label>
-          <input
-            id="approve-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            autoComplete="name"
-            placeholder="Your full name"
-            style={{
-              width: "100%", padding: "12px 14px", fontSize: 16, borderRadius: 8,
-              border: "1px solid #d1d5db", boxSizing: "border-box",
-            }}
-          />
-
-          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "14px 0" }}>
-            <input
-              type="checkbox"
-              checked={terms}
-              onChange={(e) => setTerms(e.target.checked)}
-              style={{ width: 20, height: 20, marginTop: 2, flexShrink: 0, accentColor: primary }}
-            />
-            <span style={{ fontSize: 14, lineHeight: 1.5 }}>
-              {brand?.termsText ?? "I approve this quote and agree to the terms above."}
-            </span>
-          </label>
-
-          {error && (
-            <p role="alert" style={{ color: "#b91c1c", fontSize: 14, margin: "0 0 12px" }}>{error}</p>
-          )}
-
-          <button
-            type="button"
-            onClick={approve}
-            disabled={approveBlocked}
-            style={{
-              width: "100%", padding: "16px", fontSize: 17, fontWeight: 700, color: "#fff",
-              background: primary, border: "none", borderRadius: 10,
-              opacity: approveBlocked ? 0.5 : 1,
-              cursor: submitting ? "wait" : "pointer",
-            }}
-          >
-            {submitting ? "Starting secure checkout…" : `Approve & pay ${money(view.depositCents, quote.currency)}`}
-          </button>
-          <p style={{ fontSize: 12, color: "#6b7280", textAlign: "center", margin: "10px 0 0" }}>
-            Card payment is handled securely by Stripe.
-          </p>
-        </section>
-      )}
-
-      <footer style={{ marginTop: 32, paddingTop: 16, borderTop: "1px solid #e5e7eb", fontSize: 13, color: "#6b7280" }}>
-        {brand?.name && <div style={{ fontWeight: 600, color: "#374151" }}>{brand.name}</div>}
-        {brand?.replyPhone && <div>{brand.replyPhone}</div>}
-        {brand?.replyEmail && <div>{brand.replyEmail}</div>}
-        {brand?.websiteUrl && (
-          <div><a href={brand.websiteUrl} style={{ color: primary }}>{brand.websiteUrl.replace(/^https:\/\//, "")}</a></div>
-        )}
-      </footer>
-    </Shell>
-  );
-}
-
-function Shell({ children, primary }: { children: React.ReactNode; primary: string }) {
-  return (
-    <div style={{ minHeight: "100vh", background: "#fff", color: "#111827" }}>
-      <div style={{ height: 4, background: primary }} />
-      <main
-        style={{
-          maxWidth: 640, margin: "0 auto", padding: "24px 20px 64px",
-          fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif",
-        }}
+      {/* The deposit and the approval that pays it, as one card. */}
+      <AmountPanel
+        theme={theme}
+        label={depositLabel}
+        amount={money(view.depositCents, quote.currency)}
+        dimmed={settled}
+        note={depositNote}
       >
-        {children}
-      </main>
-    </div>
+        {canApprove ? (
+          <div style={{ borderTop: `1px solid ${bold ? theme.bandMuted : BORDER}`, paddingTop: 16 }}>
+            <label style={{ display: "block", fontWeight: 600, marginBottom: 6 }} htmlFor="approve-name">
+              Type your full name to approve
+            </label>
+            <input
+              id="approve-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoComplete="name"
+              placeholder="Your full name"
+              style={{
+                width: "100%", padding: "12px 14px", fontSize: 16, borderRadius: 8,
+                border: "1px solid #d1d5db", boxSizing: "border-box", background: "#fff", color: "#111827",
+              }}
+            />
+
+            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", margin: "14px 0" }}>
+              <input
+                type="checkbox"
+                checked={terms}
+                onChange={(e) => setTerms(e.target.checked)}
+                style={{ width: 20, height: 20, marginTop: 2, flexShrink: 0, accentColor: bold ? theme.panelAction : theme.ink }}
+              />
+              <span style={{ fontSize: 14, lineHeight: 1.5 }}>
+                {brand.termsText ?? "I approve this quote and agree to the terms above."}
+              </span>
+            </label>
+
+            {error && (
+              <div
+                role="alert"
+                className="mb-3 flex items-start gap-2 rounded-lg p-3"
+                style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", fontSize: 14 }}
+              >
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <PanelButton theme={theme} onClick={() => void approve()} disabled={approveBlocked} busy={submitting}>
+              {submitting ? "Starting secure checkout…" : `Approve & pay ${money(view.depositCents, quote.currency)}`}
+            </PanelButton>
+            <PanelCaption theme={theme}>Card payment is handled securely by Stripe.</PanelCaption>
+          </div>
+        ) : null}
+      </AmountPanel>
+
+      <DocumentFooter brand={brand} theme={theme} />
+    </DocumentShell>
   );
 }
 
@@ -445,7 +474,7 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
 }
 
 /** The non-active states. Each says plainly what happened and what to do next. */
-function StateBanner({ quote, primary }: { quote: PublicQuote; primary: string }) {
+function StateBanner({ quote, theme }: { quote: PublicQuote; theme: BrandTheme }) {
   if (quote.state === "active") return null;
 
   const box = (bg: string, border: string, children: React.ReactNode) => (
@@ -491,7 +520,7 @@ function StateBanner({ quote, primary }: { quote: PublicQuote; primary: string }
   // confirmed
   return box("#f0fdf4", "#bbf7d0", (
     <>
-      <strong style={{ color: primary }}>
+      <strong style={{ color: theme.ink }}>
         {quote.depositPaidAt ? "Deposit received — you're booked in." : "Thanks — this quote is approved."}
       </strong>
       <p style={{ margin: "6px 0 0", fontSize: 14 }}>

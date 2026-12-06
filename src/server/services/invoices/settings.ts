@@ -8,6 +8,7 @@
  */
 import { z } from "zod";
 
+import { parseDocumentStyle, type DocumentStyle } from "@/lib/brand-theme";
 import { REMINDER_MESSAGE_MAX, REMINDER_SUBJECT_MAX } from "@/lib/reminder-template";
 
 export const PAYMENT_METHODS = ["card", "bank_debit", "etransfer", "cheque", "cash", "other"] as const;
@@ -39,6 +40,13 @@ export const invoiceSettingsSchema = z.object({
   taxRateBps: z.number().int().min(0).max(5000).optional().nullable(),
   /** Printed at the bottom of every invoice (thank-you, late fee terms, etc.). */
   footerText: optionalText(2000),
+  /**
+   * How the brand's documents look (lib/brand-theme): "classic" = logo on white,
+   * "bold" = logo on a band in the brand colour. It styles the brand's QUOTES too,
+   * not only its invoices; it lives here because this jsonb is where a brand's
+   * document options are kept and a new one never needs a migration.
+   */
+  documentStyle: z.enum(["classic", "bold"]).optional().nullable(),
 
   acceptCard: z.boolean().optional().nullable(),
   /** Canadian pre-authorized debit (Stripe ACSS). Off until the brand turns it on. */
@@ -83,6 +91,7 @@ export interface InvoiceSettings {
   paymentTermsDays: number;
   taxRateBps: number;
   footerText: string | null;
+  documentStyle: DocumentStyle;
   acceptCard: boolean;
   acceptBankDebit: boolean;
   acceptEtransfer: boolean;
@@ -127,6 +136,7 @@ export function parseInvoiceSettings(raw: unknown): InvoiceSettings {
     paymentTermsDays: s.paymentTermsDays ?? 0,
     taxRateBps: s.taxRateBps ?? envTaxRateBps(),
     footerText: s.footerText ?? null,
+    documentStyle: parseDocumentStyle(s.documentStyle),
     acceptCard: s.acceptCard ?? true,
     acceptBankDebit: s.acceptBankDebit ?? false,
     // e-Transfer is only offered once there is an address to send it to.

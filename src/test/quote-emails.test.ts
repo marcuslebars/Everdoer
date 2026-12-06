@@ -194,3 +194,46 @@ describe("From header", () => {
     );
   });
 });
+
+/**
+ * A brand whose logo is white or light picks the "bold" style: the logo goes on a band
+ * of the brand colour instead of vanishing on white. The quote emails follow it.
+ */
+describe("quote emails — the bold style", () => {
+  const A1: EmailBrand = {
+    name: "A1 Marine Care",
+    logoUrl: "https://a1marinecare.ca/images/logos/logo.png",
+    primaryColor: "#0C1117",
+    accentColor: "#00FFFF",
+    style: "bold",
+    replyEmail: "contact@a1marinecare.ca",
+    replyPhone: "705-996-1010",
+    websiteUrl: "https://a1marinecare.ca",
+  };
+  const mail = () => renderQuoteSent({ ...CTX, brand: A1, introMessage: null, totalCents: 72772, depositCents: 25000, validUntil: null });
+
+  it("puts the logo on the brand band with the accent rule under it", () => {
+    const { html } = mail();
+    expect(html).toContain('<td bgcolor="#0C1117" style="padding:22px 24px;background:#0C1117"><img src="https://a1marinecare.ca/images/logos/logo.png"');
+    expect(html).toContain("height:3px;background:#00FFFF");
+    // With images blocked, the alt text still reads on the band.
+    expect(html).toMatch(/alt="A1 Marine Care"[^>]*color:#ffffff/);
+  });
+
+  it("still has exactly one link to the quote and names only the brand", () => {
+    const { html } = mail();
+    expect([...html.matchAll(/href="([^"]+)"/g)].filter((m) => m[1].includes("/q/")).length).toBe(1);
+    expect(html.toLowerCase()).not.toContain("empirevu");
+  });
+
+  it("without a logo, the name is drawn on the band in a colour that reads there", () => {
+    const { html } = renderQuoteSent({ ...CTX, brand: { ...A1, logoUrl: null }, introMessage: null, totalCents: 1, depositCents: 1, validUntil: null });
+    expect(html).toContain('<div style="font-size:19px;font-weight:700;color:#ffffff">A1 Marine Care</div>');
+  });
+
+  it("a light brand colour never gets white button text or an unreadable link", () => {
+    const { html } = renderQuoteSent({ ...CTX, brand: { ...A1, primaryColor: "#00FFFF", accentColor: null, style: "classic" }, introMessage: null, totalCents: 1, depositCents: 1, validUntil: null });
+    expect(html).toMatch(/background:#00FFFF">\s*<a [^>]*color:#111827/);
+    expect(html).not.toMatch(/<a [^>]*style="color:#00FFFF/);
+  });
+});

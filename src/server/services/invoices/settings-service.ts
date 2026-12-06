@@ -14,6 +14,13 @@ export interface CompanyInvoiceSettings {
   companyName: string;
   taxRegistrationNumber: string | null;
   businessAddress: string | null;
+  /**
+   * The look of the brand's quotes and invoices, edited beside `settings.documentStyle`
+   * (lib/brand-theme). The logo is read-only here: it's uploaded under Your website.
+   */
+  brandPrimaryColor: string | null;
+  brandAccentColor: string | null;
+  brandLogoUrl: string | null;
   settings: InvoiceSettings;
   /** Online payments need the brand's Stripe account connected and able to charge. */
   stripeReady: boolean;
@@ -33,6 +40,9 @@ export async function getCompanyInvoiceSettings(ctx: TenantServiceContext, compa
     companyName: company.name,
     taxRegistrationNumber: company.tax_registration_number,
     businessAddress: company.business_address,
+    brandPrimaryColor: company.brand_primary_color,
+    brandAccentColor: company.brand_accent_color,
+    brandLogoUrl: company.brand_logo_url,
     settings: parseInvoiceSettings(company.invoice_settings),
     stripeReady: stripeReadyFor(company),
     bankDebitReady: bankDebitReadyFor(company),
@@ -42,6 +52,9 @@ export async function getCompanyInvoiceSettings(ctx: TenantServiceContext, compa
 export interface UpdateCompanyInvoiceSettingsInput {
   taxRegistrationNumber?: string | null;
   businessAddress?: string | null;
+  /** "#RRGGBB" (the route validates it; the column has a check constraint too) or null to clear. */
+  brandPrimaryColor?: string | null;
+  brandAccentColor?: string | null;
   settings?: InvoiceSettingsInput;
 }
 
@@ -82,6 +95,8 @@ export async function updateCompanyInvoiceSettings(
     .update({
       ...(input.taxRegistrationNumber !== undefined ? { tax_registration_number: clean(input.taxRegistrationNumber) } : {}),
       ...(input.businessAddress !== undefined ? { business_address: clean(input.businessAddress) } : {}),
+      ...(input.brandPrimaryColor !== undefined ? { brand_primary_color: clean(input.brandPrimaryColor) } : {}),
+      ...(input.brandAccentColor !== undefined ? { brand_accent_color: clean(input.brandAccentColor) } : {}),
       ...(nextSettings ? { invoice_settings: toJson(nextSettings) } : {}),
     })
     .eq("organization_id", ctx.organizationId)

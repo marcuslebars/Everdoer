@@ -27,6 +27,10 @@ Canadian pre-authorized debit, Interac e-Transfer, cheque or cash.
    address, invoice prefix, default terms and tax rate, e-Transfer address, cheque payee,
    reminder days.
 
+5. **Look** — Everdoer → Settings → Invoices → "How your quotes and invoices look": brand
+   colour, accent colour and document style (see [Look](#look) below). The logo is uploaded
+   under Your website.
+
 No new environment variables. Reminders run in the existing daily
 `job:quote-maintenance` cron (13:00 UTC = 9am Toronto); they now run even when
 `STRIPE_QUOTES_ENABLED=0`.
@@ -104,6 +108,46 @@ No new environment variables. Reminders run in the existing daily
   completing the job.
 - Invoices and receipts are transactional messages: they're sent without marketing
   consent, but an SMS opt-out (STOP) is always honoured.
+
+## Look
+
+A brand's quotes and invoices are drawn from three things on the company: `brand_primary_color`,
+`brand_accent_color` and `invoice_settings.documentStyle`. `lib/brand-theme.ts` turns them into
+one theme (pure, no dependencies), and every customer-facing surface reads that same theme: the
+quote page (`/q/{token}`), the invoice page (`/i/{token}`), the invoice and statement PDFs, and
+the quote and invoice emails. No migration: the style is a key in the existing jsonb, and a
+brand that has never set it is `classic`.
+
+- **classic** (default): a white document with a thin rule in the brand colour and the logo on
+  white. What every brand had before styles existed.
+- **bold**: the logo sits on a band of the brand colour, the accent colour draws the rule under
+  it, and the amount to pay sits on a card in the brand colour with the accent on the amount and
+  the pay button. For brands whose logo is white or light, which disappears on a classic
+  document. The body stays white, so it still prints.
+
+Rules the theme holds for any colours a brand picks (`src/test/brand-theme.test.ts`):
+
+- Text on a brand-coloured fill is white or near-black, whichever reads better. A cyan button
+  gets dark text, never white.
+- The brand colour is used as text or a link on white only when it can be read there; otherwise
+  near-black.
+- In the bold style the accent is used on the band only if it stands out from it (3:1). If it
+  doesn't, white or near-black is used instead, and Settings says so.
+
+`documentStyle` lives in `invoice_settings` but styles the brand's quotes too; the quote services
+read it from there (`quotes/public-service.ts`, `quotes/notify.ts`).
+
+Both styles also get:
+
+- A **From** block (business name, address, phone, email, HST/GST number) beside **Bill to** on
+  the invoice page and, in the bold style, the PDF. The quote page shows **Prepared for** (the
+  customer's name only) beside it.
+- The amount and the buttons that pay it in one card: balance + pay on the invoice, deposit +
+  approve on the quote. Offline methods follow under "Other ways to pay".
+- PDF page footers: the brand's name, phone and site on every page, and "Page 2 of 4" when
+  there is more than one. Column headings repeat only on pages the line items run onto.
+- Quote lines don't repeat their own name in the description, and show quantity × rate when
+  that explains the amount.
 
 ## Autosave
 
