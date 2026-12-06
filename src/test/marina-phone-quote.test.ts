@@ -402,7 +402,7 @@ describe("runPhoneQuote", () => {
     });
     const res = await runPhoneQuote(REQ({ name: "Dana Lee", boat_length_ft: 24 }), deps);
     expect(res).toMatchObject({ ok: false, reason: "error" });
-    expect(res.say).toMatch(/within the hour/);
+    expect(res.say).toMatch(/as soon as they can/);
   });
 
   it("still quotes when lead capture fails — the post-call webhook files the call anyway", async () => {

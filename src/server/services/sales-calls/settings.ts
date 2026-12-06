@@ -25,6 +25,14 @@ export interface SalesCallSettings {
    * Covers every sales call: speed-to-lead, owner-requested and their retries.
    */
   anyTime: boolean;
+  /**
+   * Quote follow-ups (docs/sales-calls.md → "Quote follow-ups"): call a customer whose quote has
+   * sat unanswered for `quoteFollowUpHours`, when they've agreed to automated calls. The owner can
+   * also ask for one from a quote whether or not this is on.
+   */
+  quoteFollowUp: boolean;
+  /** Hours after a quote is sent before the follow-up call. */
+  quoteFollowUpHours: number;
 }
 
 export const DEFAULT_SALES_CALL_SETTINGS: SalesCallSettings = {
@@ -35,6 +43,8 @@ export const DEFAULT_SALES_CALL_SETTINGS: SalesCallSettings = {
   dailyCap: 40,
   voicemail: "leave_message",
   anyTime: false,
+  quoteFollowUp: false,
+  quoteFollowUpHours: 48,
 };
 
 export const SALES_CALL_LIMITS = {
@@ -42,6 +52,7 @@ export const SALES_CALL_LIMITS = {
   maxAttempts: { min: 1, max: 3 },
   retryMinutes: { min: 30, max: 1440 },
   dailyCap: { min: 1, max: 200 },
+  quoteFollowUpHours: { min: 4, max: 336 },
 } as const;
 
 function clampInt(value: unknown, range: { min: number; max: number }, fallback: number): number {
@@ -62,6 +73,8 @@ export function parseSalesCallSettings(raw: unknown): SalesCallSettings {
     dailyCap: clampInt(r.dailyCap, SALES_CALL_LIMITS.dailyCap, d.dailyCap),
     voicemail: r.voicemail === "hang_up" ? "hang_up" : "leave_message",
     anyTime: r.anyTime === true,
+    quoteFollowUp: r.quoteFollowUp === true,
+    quoteFollowUpHours: clampInt(r.quoteFollowUpHours, SALES_CALL_LIMITS.quoteFollowUpHours, d.quoteFollowUpHours),
   };
 }
 
@@ -73,6 +86,8 @@ export interface SalesCallSettingsPatch {
   dailyCap?: number;
   voicemail?: "leave_message" | "hang_up";
   anyTime?: boolean;
+  quoteFollowUp?: boolean;
+  quoteFollowUpHours?: number;
 }
 
 /** settings + patch → settings (clamped). PURE. */

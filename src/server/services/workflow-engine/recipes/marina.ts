@@ -220,7 +220,7 @@ export const depositLinkFailedOwnerAlert: Recipe = {
         channel: "sms",
         body:
           "⚠️ Couldn't send the deposit link to {{contact.first_name}} {{contact.last_name}} ({{contact.phone}}) — " +
-          "{{failure_reason}}. They were told you'd text it within the hour: {{quote.public_url}} (quote {{quote_short_id}})",
+          "{{failure_reason}}. They were told you'd text it as soon as you can: {{quote.public_url}} (quote {{quote_short_id}})",
       },
     ],
   },

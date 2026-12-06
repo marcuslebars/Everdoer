@@ -189,6 +189,12 @@ export function createFakeDb(seed: Record<string, Row[]> = {}, unique: Record<st
       is: (column: string, value: unknown) => filter("is", column, value, (row) => (row[column] ?? null) === value),
       not: (column: string, _op: string, value: unknown) =>
         filter("not", column, value, (row) => (row[column] ?? null) !== value),
+      // jsonb @> for a flat object: every key in `value` equals the row's.
+      contains: (column: string, value: Record<string, unknown>) =>
+        filter("contains", column, value, (row) => {
+          const cell = row[column];
+          return !!cell && typeof cell === "object" && Object.entries(value).every(([k, v]) => (cell as Record<string, unknown>)[k] === v);
+        }),
       like: (column: string, pattern: string) =>
         filter("like", column, pattern, (row) => typeof row[column] === "string" && likeToRegExp(pattern, "").test(row[column] as string)),
       ilike: (column: string, pattern: string) =>

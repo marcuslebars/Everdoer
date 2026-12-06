@@ -1284,7 +1284,7 @@ export function startContactCall(orgId: string, contactId: string): Promise<Cont
 export interface AiCallSummary {
   id: string;
   status: "scheduled" | "dialing" | "placed" | "completed" | "failed" | "cancelled" | "skipped";
-  reason: "speed_to_lead" | "owner_request";
+  reason: "speed_to_lead" | "owner_request" | "quote_follow_up";
   runAt: string;
   createdAt: string;
   instructions: string | null;
@@ -1325,6 +1325,14 @@ export function fetchAiCallView(orgId: string, contactId: string): Promise<AiCal
 /** Have the AI call this contact and follow the owner's instructions. */
 export function requestAiCall(orgId: string, contactId: string, input: AiCallRequestInput): Promise<AiCallRequestResult> {
   return apiFetch(`/api/organizations/${orgId}/contacts/${contactId}/ai-call`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/** Have the AI call a quote's customer about the quote (docs/sales-calls.md → "Quote follow-ups"). */
+export function requestQuoteAiCall(orgId: string, quoteId: string, input: { customerAsked: boolean }): Promise<AiCallRequestResult> {
+  return apiFetch(`/api/organizations/${orgId}/quotes/${quoteId}/ai-call`, {
     method: "POST",
     body: JSON.stringify(input),
   });

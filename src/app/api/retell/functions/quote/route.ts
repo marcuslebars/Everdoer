@@ -27,7 +27,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       {
         ok: false,
         reason: "error",
-        say: "I hit a snag pricing that. Someone from the team will text you the number within the hour.",
+        say: "I hit a snag pricing that. Someone from the team will text you the number as soon as they can.",
       },
       { status: 500 },
     );

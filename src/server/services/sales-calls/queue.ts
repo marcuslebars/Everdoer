@@ -32,6 +32,7 @@ import { salesAgentId } from "@/server/services/voice/sales-agent";
 
 import { addDoNotCall, callingWindow, findCallConsent, isDoNotCall, nextCallableAt } from "./compliance";
 import { buildEverdoerDemoCallPrompt, isEverdoerCallbackCompany } from "./everdoer-callback";
+import { loadQuoteForCall, quoteCallContext, quoteOpenForFollowUp, type QuoteForCall } from "./quote-call";
 import { loadSalesCallSettings, type SalesCallSettings } from "./settings";
 
 export type SalesCallRow = Tables<"sales_calls">;
@@ -52,7 +53,8 @@ export type SkipReason =
   | "no_business_number"
   | "already_in_touch"
   | "no_plan"
-  | "no_minutes";
+  | "no_minutes"
+  | "quote_closed";
 
 /** What the owner is told when a call they asked for was skipped. PURE. */
 export function skipReasonText(reason: SkipReason): string {
@@ -75,6 +77,8 @@ export function skipReasonText(reason: SkipReason): string {
       return "calls need the Front Desk plan";
     case "no_minutes":
       return "this month's AI minutes are used up";
+    case "quote_closed":
+      return "the quote was already accepted, paid or closed";
   }
 }
 
@@ -96,16 +100,30 @@ export function cleanInstructions(text: string | null | undefined): string | nul
   return t ? t.slice(0, SALES_CALL_INSTRUCTIONS_MAX) : null;
 }
 
+export type SalesCallReason = "speed_to_lead" | "owner_request" | "quote_follow_up";
+
+/** A row's reason (an unknown value reads as owner_request). PURE. */
+export function salesCallReason(row: Pick<SalesCallRow, "reason">): SalesCallReason {
+  return row.reason === "speed_to_lead" || row.reason === "quote_follow_up" ? row.reason : "owner_request";
+}
+
+/** The owner asked for this call (by text or in the app), rather than an automatic one. PURE. */
+export function ownerAsked(row: Pick<SalesCallRow, "reason" | "requested_by_phone" | "requested_by_profile_id">): boolean {
+  return row.reason === "owner_request" || Boolean(row.requested_by_phone || row.requested_by_profile_id);
+}
+
 export async function scheduleSalesCall(
   admin: AdminClient,
   input: {
     scope: Scope;
     contactId: string;
-    reason: "speed_to_lead" | "owner_request";
+    reason: SalesCallReason;
     runAtMs: number;
     maxAttempts: number;
     attempt?: number;
     note?: string | null;
+    /** quote_follow_up: the quote the call is about. */
+    quoteId?: string | null;
     /** The owner's instructions for the call (owner_request only; ≤ 1000 chars). */
     instructions?: string | null;
     rawLeadId?: string | null;
@@ -127,6 +145,7 @@ export async function scheduleSalesCall(
       max_attempts: Math.max(input.attempt ?? 1, input.maxAttempts),
       note: input.note ? input.note.replace(/\s+/g, " ").trim().slice(0, 400) : null,
       instructions,
+      quote_id: input.reason === "quote_follow_up" ? (input.quoteId ?? null) : null,
       raw_lead_id: input.rawLeadId ?? null,
       requested_by_phone: input.requestedByPhone ?? null,
       requested_by_profile_id: input.requestedByProfileId ?? null,
@@ -187,16 +206,19 @@ interface CallInputs {
   businessNumber: string | null;
   contact: { id: string; name: string; phone: string | null };
   settings: SalesCallSettings;
+  /** quote_follow_up: the quote, or null when it's gone. */
+  quote: QuoteForCall | null;
 }
 
 async function loadInputs(admin: AdminClient, row: SalesCallRow): Promise<CallInputs | null> {
   const scope = { organizationId: row.organization_id, companyId: row.company_id };
-  const [{ data: company }, { data: org }, { data: contact }, { data: number }, settings] = await Promise.all([
+  const [{ data: company }, { data: org }, { data: contact }, { data: number }, settings, quote] = await Promise.all([
     admin.from("companies").select("id, name, timezone, owner_phone_e164").eq("organization_id", scope.organizationId).eq("id", scope.companyId).maybeSingle(),
     admin.from("organizations").select("platform_brand").eq("id", scope.organizationId).maybeSingle(),
     admin.from("contacts").select("id, first_name, last_name, phone").eq("organization_id", scope.organizationId).eq("company_id", scope.companyId).eq("id", row.contact_id).maybeSingle(),
     admin.from("voice_numbers").select("phone_e164").eq("organization_id", scope.organizationId).eq("company_id", scope.companyId).eq("provider", "retell").eq("active", true).limit(1).maybeSingle(),
     loadSalesCallSettings(admin, scope),
+    row.reason === "quote_follow_up" && row.quote_id ? loadQuoteForCall(admin, scope, row.quote_id) : Promise.resolve(null),
   ]);
   const c = company as { name: string; timezone: string | null; owner_phone_e164: string | null } | null;
   const k = contact as { id: string; first_name: string | null; last_name: string | null; phone: string | null } | null;
@@ -210,6 +232,7 @@ async function loadInputs(admin: AdminClient, row: SalesCallRow): Promise<CallIn
     businessNumber: (number as { phone_e164: string | null } | null)?.phone_e164 ?? null,
     contact: { id: k.id, name: name && name !== "Lead" ? name : "", phone: k.phone },
     settings,
+    quote,
   };
 }
 
@@ -237,8 +260,13 @@ export async function decideDial(admin: AdminClient, row: SalesCallRow, inputs: 
   if (await isDoNotCall(admin, scope, phone, nowMs)) return { kind: "skip", reason: "do_not_call" };
   if (!(await findCallConsent(admin, scope, inputs.contact))) return { kind: "skip", reason: "no_consent" };
   if (row.reason === "speed_to_lead" && !inputs.settings.enabled) return { kind: "skip", reason: "turned_off" };
+  if (row.reason === "quote_follow_up") {
+    if (!inputs.quote || inputs.quote.contact_id !== row.contact_id || !quoteOpenForFollowUp(inputs.quote, nowMs)) return { kind: "skip", reason: "quote_closed" };
+    // An automatic follow-up stops when the business turns them off.
+    if (!ownerAsked(row) && !inputs.settings.quoteFollowUp) return { kind: "skip", reason: "turned_off" };
+  }
   if (!inputs.businessNumber) return { kind: "skip", reason: "no_business_number" };
-  if (row.reason === "speed_to_lead" && (await alreadyInTouch(admin, row))) return { kind: "skip", reason: "already_in_touch" };
+  if ((row.reason === "speed_to_lead" || (row.reason === "quote_follow_up" && !ownerAsked(row))) && (await alreadyInTouch(admin, row))) return { kind: "skip", reason: "already_in_touch" };
   const window = callingWindow(nowMs, inputs.timeZone, inputs.settings.anyTime);
   if (!window.open) return { kind: "defer", runAtMs: window.nextOpenMs };
   return { kind: "dial" };
@@ -340,7 +368,8 @@ export async function placeSalesCall(admin: AdminClient, row: SalesCallRow, opti
           serviceArea: facts?.serviceArea ?? null,
           transferNumber: null,
           persona,
-          reason: claimed.reason === "owner_request" ? "owner_request" : "speed_to_lead",
+          reason: salesCallReason(claimed),
+          quote: claimed.reason === "quote_follow_up" && inputs.quote ? quoteCallContext(inputs.quote, clock(), inputs.timeZone) : null,
           note: claimed.note,
           instructions: claimed.instructions,
           callbackNumber,
@@ -403,7 +432,7 @@ export async function processDueSalesCalls(admin: AdminClient, fixedNowMs?: numb
       else if (outcome.status === "skipped") result.skipped += 1;
       else if (outcome.status === "failed") result.failed += 1;
       // The owner who asked hears about a skip or failure; "placed" is followed by the result text.
-      if (row.reason === "owner_request" && (outcome.status === "skipped" || outcome.status === "failed")) {
+      if (ownerAsked(row) && (outcome.status === "skipped" || outcome.status === "failed")) {
         await notifyOwner(admin, row, outcome.message);
       }
     }
@@ -489,7 +518,7 @@ const OUTCOME_LABEL: Record<SalesOutcome, string> = {
 /** The owner's result text. Customer speech only lands inside fixed templates, clipped. PURE. */
 export function salesCallResultText(input: {
   who: string;
-  reason: "speed_to_lead" | "owner_request";
+  reason: SalesCallReason;
   reached: boolean;
   inVoicemail: boolean;
   analysis: SalesAnalysis;
@@ -497,7 +526,7 @@ export function salesCallResultText(input: {
   durationMs: number | null;
   attempt: number;
 }): string {
-  const head = input.reason === "speed_to_lead" ? `New-lead call - ${input.who}` : `Sales call - ${input.who}`;
+  const head = input.reason === "speed_to_lead" ? `New-lead call - ${input.who}` : input.reason === "quote_follow_up" ? `Quote follow-up call - ${input.who}` : `Sales call - ${input.who}`;
   const sentence = (t: string) => (/[.!?]$/.test(t) ? t : `${t}.`);
   if (!input.reached) {
     const missed = input.inVoicemail ? "voicemail" : "no answer";
@@ -610,7 +639,8 @@ export async function recordSalesCallOutcome(admin: AdminClient, input: SalesCal
       const next = await scheduleSalesCall(admin, {
         scope,
         contactId: row.contact_id,
-        reason: row.reason === "owner_request" ? "owner_request" : "speed_to_lead",
+        reason: salesCallReason(row),
+        quoteId: row.quote_id,
         runAtMs,
         maxAttempts: row.max_attempts,
         attempt: row.attempt + 1,
@@ -630,7 +660,7 @@ export async function recordSalesCallOutcome(admin: AdminClient, input: SalesCal
     if (((claimed ?? []) as unknown[]).length === 0) return { notified: false, retryId };
     const text = salesCallResultText({
       who: whoOf(inputs),
-      reason: row.reason === "owner_request" ? "owner_request" : "speed_to_lead",
+      reason: salesCallReason(row),
       // Someone spoke (they asked not to be called / it's not their number) even if Retell
       // judged the call unsuccessful.
       reached: reached || analysis.doNotCall || wrongNumber,

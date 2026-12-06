@@ -21,6 +21,7 @@ import { reissueQuote, type QuoteListItem } from "@/lib/quotes-api";
 import { useOrgId } from "@/lib/org-context";
 import { cn } from "@/lib/utils";
 
+import { QuoteCallButton } from "./QuoteCallButton";
 import { QuoteConfirmDialog } from "./QuoteConfirmDialog";
 import { QuoteLinesTable } from "./QuotePricingPanel";
 import { QuoteStatusBadge } from "./QuoteStatusBadge";
@@ -396,6 +397,17 @@ export function QuoteDetailPanel({
                 <Copy className="w-3.5 h-3.5" /> Copy link
               </button>
             </div>
+          )}
+
+          {/* The AI calls the customer about an open quote (docs/sales-calls.md → "Quote follow-ups"). */}
+          {(status === "sent" || status === "viewed" || (status === "approved" && !quote.deposit_paid_at)) && quote.contact_id && (
+            <QuoteCallButton
+              orgId={orgId}
+              quoteId={quote.id}
+              contactId={quote.contact_id}
+              firstName={contactName?.split(" ")[0] || "them"}
+              className={cn(actionBtnCls, "w-full")}
+            />
           )}
 
           {/* Only a quote the customer approved can be invoiced — its approved lines are what we bill. */}

@@ -137,9 +137,32 @@ export function buildOutboundCallPrompt(ctx: OutboundCallContext, brief: OwnerCa
 
 // ── Sales calls (docs/sales-calls.md) ─────────────────────────────────────────
 
+/** The quote a follow-up call is about (sales-calls/quote-follow-up.ts → quoteCallContext). */
+export interface QuoteCallContext {
+  /** The quote's id: send_deposit_link takes it. */
+  id: string;
+  /** "shrink wrap, winterizing" — what's on it, or "". */
+  services: string;
+  /** "$1,153.25 before HST". */
+  total: string;
+  /** "2 days ago". */
+  sentAgo: string;
+  /** They've opened the quote page. */
+  viewed: boolean;
+  /** They approved it but haven't paid the deposit. */
+  approvedUnpaid: boolean;
+  /** "$200", when the quote takes a deposit. */
+  deposit: string | null;
+}
+
 export interface SalesCallContext extends OutboundCallContext {
-  /** speed_to_lead: they enquired and ticked "you can call me"; owner_request: the owner asked. */
-  reason: "speed_to_lead" | "owner_request";
+  /**
+   * speed_to_lead: they enquired and ticked "you can call me"; owner_request: the owner asked;
+   * quote_follow_up: their quote has sat unanswered (or the owner asked to follow it up).
+   */
+  reason: "speed_to_lead" | "owner_request" | "quote_follow_up";
+  /** quote_follow_up: the quote. */
+  quote?: QuoteCallContext | null;
   /** What they asked about / what the owner wants covered (≤ 400 chars), or null. */
   note: string | null;
   /**
@@ -218,8 +241,10 @@ export function buildSalesCallPrompt(ctx: SalesCallContext): string {
   const name = ctx.customerName ?? "the customer";
   const about = ctx.note ? quoted(ctx.note) : null;
   const instructions = ctx.reason === "owner_request" && ctx.instructions?.trim() ? ctx.instructions.trim() : null;
-  const why =
-    ctx.reason === "speed_to_lead"
+  const quote = ctx.reason === "quote_follow_up" ? (ctx.quote ?? null) : null;
+  const why = quote
+    ? `${capitalize(ownerRef(ctx))} sent ${name} a quote ${quote.sentAgo}${quote.services ? ` for ${quote.services}` : ""} (${quote.total})${quote.approvedUnpaid ? ". They approved it but haven't paid the deposit yet" : quote.viewed ? ". They've opened it but haven't replied" : ". They haven't replied yet"}. You're calling to see if they have any questions and whether they'd like to go ahead. They said it was OK to call them.`
+    : ctx.reason === "speed_to_lead"
       ? `${name} just enquired with ${ctx.companyName}${about ? ` about ${about}` : ""} and said it was OK to call them.`
       : instructions
         ? `${ownerAsker(ctx)} asked you to call ${name} and gave you instructions for the call (below).`
@@ -227,7 +252,7 @@ export function buildSalesCallPrompt(ctx: SalesCallContext): string {
   const lines = [
     `You are ${voiceName(ctx.persona)}, the AI phone assistant for ${ctx.companyName}. This is a call YOU placed to ${name}. ${why}`,
     ...(toneLine(ctx.persona) ? [toneLine(ctx.persona) as string] : []),
-    `Start with: "${salesOpeningLine(ctx)}" (say it naturally, keeping your name, the business, and that calls are recorded). Then say why you're calling in a few casual words${ctx.reason === "speed_to_lead" ? " (they asked about it a moment ago)" : ""} and check it's an OK time. ${aiHonestyLine(ctx.companyName)}`,
+    `Start with: "${salesOpeningLine(ctx)}" (say it naturally, keeping your name, the business, and that calls are recorded). Then say why you're calling in a few casual words${ctx.reason === "speed_to_lead" ? " (they asked about it a moment ago)" : quote ? ` ("just following up on the quote ${ownerRef(ctx)} sent over")` : ""} and check it's an OK time. ${aiHonestyLine(ctx.companyName)}`,
     ...ownerNameLines(ctx),
     "",
     ...NATURAL_SPEECH_LINES,
@@ -244,7 +269,16 @@ export function buildSalesCallPrompt(ctx: SalesCallContext): string {
           "",
           "If they want something else along the way (a price, a booking, a question), you can help:",
         ]
-      : ["Your goal is to help them get what they need, not to pressure them:"]),
+      : quote
+        ? [
+            "This call is about their quote. Your goal is to help them decide, not to pressure them:",
+            `- Ask if they had a chance to look at it and whether they have any questions. Answer only from what's on the quote${quote.services ? ` (${quote.services}, ${quote.total})` : ` (${quote.total})`}, the facts below and business_notes. If they want changes to the scope or price, or ask something you can't answer, use message_owner with exactly what they want and tell them ${ownerRef(ctx)} will get back to them. Never change, lower or re-price the quote yourself.`,
+            `- If they're ready to go ahead: offer to book (check_availability, then book_job) and${quote.deposit ? ` text the link to approve the quote and pay the ${quote.deposit} deposit that holds their spot (send_deposit_link with quote_id "${quote.id}")` : ` text them the link to approve the quote (send_deposit_link with quote_id "${quote.id}")`}. Never take card details on the phone.`,
+            "- If they're still deciding, that's fine: ask if there's anything that would help, and leave it there. If they've gone with someone else or don't need it any more, thank them warmly and wrap up.",
+            "",
+            "If something else comes up along the way:",
+          ]
+        : ["Your goal is to help them get what they need, not to pressure them:"]),
     "1. Understand what they need, one question at a time.",
     "2. Recommend the service that fits (use find_services). Only describe services this business offers.",
     "3. If they want a price, use quote_services — it prices from the company's own price list and texts them the quote. Only say prices exactly as a tool returns them (before HST).",
@@ -262,7 +296,7 @@ export function buildSalesCallPrompt(ctx: SalesCallContext): string {
     ...voicemailLines({
       hangUp: ctx.voicemail === "hang_up",
       who: `${voiceName(ctx.persona)} from ${ctx.companyName}`,
-      about: ctx.reason === "speed_to_lead" ? "returning their enquiry" : null,
+      about: ctx.reason === "speed_to_lead" ? "returning their enquiry" : quote ? "following up on the quote we sent" : null,
       callbackNumber: ctx.callbackNumber,
       keepOut: `Don't mention prices or details${instructions ? `, or anything from ${ownerPossessive(ctx)} instructions` : ""}.`,
     }),

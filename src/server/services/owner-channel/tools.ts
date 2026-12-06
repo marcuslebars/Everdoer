@@ -294,7 +294,7 @@ export const SALES_CALL_TOOLS: Anthropic.Messages.Tool[] = [
   {
     name: "lead_call_settings",
     description:
-      "Turn automatic new-lead calls on or off, or change them: the AI calls web leads who ticked 'you can call me' this many minutes after they enquire, with this many tries. any_time: true lets every AI sales call (new leads and the owner's own requests) go out at any hour, after hours included; false keeps them to standard calling hours. Leave out what the owner didn't mention. Applied right away.",
+      "Turn automatic new-lead calls on or off, or change them: the AI calls web leads who ticked 'you can call me' this many minutes after they enquire, with this many tries. quote_follow_up: the AI calls customers whose quote has gone unanswered for quote_follow_up_hours (default 48), to answer questions and help them book or pay the deposit. any_time: true lets every AI sales call (new leads and the owner's own requests) go out at any hour, after hours included; false keeps them to standard calling hours. Leave out what the owner didn't mention. Applied right away.",
     input_schema: {
       type: "object",
       properties: {
@@ -302,6 +302,8 @@ export const SALES_CALL_TOOLS: Anthropic.Messages.Tool[] = [
         delay_minutes: { type: "integer", minimum: 1, maximum: 1440 },
         attempts: { type: "integer", minimum: 1, maximum: 3 },
         any_time: { type: "boolean", description: "True: call at any time of day, after hours included. False: standard calling hours only." },
+        quote_follow_up: { type: "boolean", description: "True: call customers whose quote has gone unanswered (only those who agreed to automated calls). False: stop." },
+        quote_follow_up_hours: { type: "integer", minimum: 4, maximum: 336, description: "Hours after sending a quote before the follow-up call." },
       },
     },
   },
@@ -617,11 +619,13 @@ async function leadCallSettingsTool(state: ToolRunState, input: Input) {
     ...(typeof input.delay_minutes === "number" ? { delayMinutes: input.delay_minutes } : {}),
     ...(typeof input.attempts === "number" ? { maxAttempts: input.attempts } : {}),
     ...(typeof input.any_time === "boolean" ? { anyTime: input.any_time } : {}),
+    ...(typeof input.quote_follow_up === "boolean" ? { quoteFollowUp: input.quote_follow_up } : {}),
+    ...(typeof input.quote_follow_up_hours === "number" ? { quoteFollowUpHours: input.quote_follow_up_hours } : {}),
   };
   const hours = (anyTime: boolean) => (anyTime ? "any time of day, evenings and weekends included" : "standard hours only (weekdays 9-9:30, weekends 10-6)");
   if (Object.keys(patch).length === 0) {
     const current = await loadSalesCallSettings(state.admin, state.scope);
-    return { ok: true, lead_calls: current.enabled ? "on" : "off", delay_minutes: current.delayMinutes, attempts: current.maxAttempts, call_hours: hours(current.anyTime) };
+    return { ok: true, lead_calls: current.enabled ? "on" : "off", delay_minutes: current.delayMinutes, attempts: current.maxAttempts, call_hours: hours(current.anyTime), quote_follow_up: current.quoteFollowUp ? `on, ${current.quoteFollowUpHours} hours after the quote` : "off" };
   }
   const next = await saveSalesCallSettings(state.admin, state.scope, patch);
   return {
@@ -630,6 +634,7 @@ async function leadCallSettingsTool(state: ToolRunState, input: Input) {
     delay_minutes: next.delayMinutes,
     attempts: next.maxAttempts,
     call_hours: hours(next.anyTime),
+    quote_follow_up: next.quoteFollowUp ? `on, ${next.quoteFollowUpHours} hours after the quote` : "off",
     note: next.anyTime
       ? "Only leads who tick the automated call-back box on the website form are called. Canada's telemarketing rules limit unsolicited sales calls to weekdays 9-9:30 and weekends 10-6, so after-hours calls are the owner's call."
       : "Only leads who tick the automated call-back box on the website form are called, and only during calling hours (weekdays 9-9:30, weekends 10-6).",

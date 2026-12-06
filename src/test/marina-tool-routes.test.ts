@@ -94,7 +94,7 @@ describe("POST /api/retell/functions/quote", () => {
     h.runPhoneQuote.mockRejectedValue(new Error("boom"));
     const res = await quote(post("https://x/q", { args: {} }, { "x-empirevu-retell-secret": SECRET }));
     expect(res.status).toBe(500);
-    expect(await res.json()).toMatchObject({ ok: false, say: expect.stringMatching(/within the hour/) });
+    expect(await res.json()).toMatchObject({ ok: false, say: expect.stringMatching(/as soon as they can/) });
   });
 });
 
