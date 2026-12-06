@@ -27,6 +27,8 @@ import { getPack } from "@/server/services/packs";
 import { parseAppliedIndustryPack } from "@/server/services/packs/types";
 import { normalizePhoneLast10 } from "@/server/services/lead-intake/matching";
 import { toE164 } from "@/server/services/retell/payload";
+import { lookupCaller, UNKNOWN_CALLER } from "@/server/services/retell/caller-lookup";
+import type { RetellAdminClient } from "@/server/services/retell/tenant";
 import { bookingPageUrl } from "@/server/services/scheduling/urls";
 import { businessTypeSuffix } from "@/server/services/voice/message-agent";
 import { readCallAnsweringSettings, type CallAnsweringSettings } from "@/server/services/voice/answering-settings";
@@ -287,6 +289,27 @@ export function buildAnswerDynamicVariables(company: CompanyFacts, companyName: 
   };
 }
 
+/** How long the answering decision waits for a returning caller's history before going without. */
+export const CALLER_LOOKUP_BUDGET_MS = 700;
+
+/** caller_known / caller_first_name / caller_history for an AI-answered call; blanks when unknown, slow or failing. */
+export async function callerVariables(
+  admin: unknown,
+  input: { organizationId: string; companyId: string; from: string | null; timeZone: string | null },
+  now: Date,
+): Promise<Record<string, string>> {
+  const blank = { caller_known: "false", caller_first_name: "", caller_history: "" };
+  if (!input.from) return blank;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const profile = await Promise.race([
+    lookupCaller(admin as RetellAdminClient, { organizationId: input.organizationId, companyId: input.companyId, phone: input.from, timeZone: input.timeZone ?? "America/Toronto", now }),
+    new Promise<typeof UNKNOWN_CALLER>((resolve) => {
+      timer = setTimeout(() => resolve(UNKNOWN_CALLER), CALLER_LOOKUP_BUDGET_MS);
+    }),
+  ]).finally(() => clearTimeout(timer));
+  return profile.known ? { caller_known: "true", caller_first_name: profile.firstName, caller_history: profile.history } : blank;
+}
+
 // ── The decision ─────────────────────────────────────────────────────────────
 
 export type VoicemailReason =
@@ -491,13 +514,17 @@ export async function decideCallAnswering(admin: AdminClient, input: DecideInput
       if (remaining < MIN_AI_CALL_SECONDS / 60) return { kind: "voicemail", reason: "minutes_reserved", allowance, timeZone };
     }
 
+    const dynamicVariables = buildAnswerDynamicVariables(state.company, input.companyName, isDoneForYou(state.org.platform_brand) || state.org.crankleads_tier ? "crankleads" : state.org.platform_brand);
+    // The business's own receptionist knows returning callers ({{caller_history}}): a quick,
+    // fail-open lookup that never holds the call up for long.
+    if (ownAgent) Object.assign(dynamicVariables, await callerVariables(admin, { organizationId: input.organizationId, companyId: input.companyId, from: input.from ?? null, timeZone }, now));
     return {
       kind: "ai",
       agentId,
       agentKind: ownAgent ? "receptionist" : "message",
       allowance,
       timeLimitSeconds: aiCallTimeLimitSeconds(remaining),
-      dynamicVariables: buildAnswerDynamicVariables(state.company, input.companyName, isDoneForYou(state.org.platform_brand) || state.org.crankleads_tier ? "crankleads" : state.org.platform_brand),
+      dynamicVariables,
       timeZone,
     };
   } catch (err) {

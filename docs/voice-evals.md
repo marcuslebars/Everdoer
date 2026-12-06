@@ -4,8 +4,8 @@ Two jobs for making the phone agents better without guessing:
 
 - **`job:voice-evals`** runs a test suite against a Retell agent: scripted callers (a price
   question, a booking, an emergency, "can I talk to a person", a discount push, "are you a
-  robot", a trick prompt, a sales pitch, out of area, a reschedule, a complaint, French, a vague
-  caller; and for the outbound agent: books, bad time, "take me off your list", wrong person,
+  robot", a trick prompt, a sales pitch, out of area, a reschedule, a complaint, French, a
+  returning customer with a booked visit and a balance, a vague caller; and for the outbound agent: books, bad time, "take me off your list", wrong person,
   "are you a robot") and grades each call against a checklist. It can compare models side by side
   without touching the live agent.
 - **`job:retell-copy-settings`** copies one agent's model and conversation feel onto another,
@@ -50,6 +50,9 @@ npm run job:voice-evals -- --list
   if the run fails). The live agent is never changed.
 - **Retell credit.** Tests are billed to the Retell account; with no credit left Retell refuses
   the batch (402 "Credit balance exhausted") and the report says so.
+- **Call variables.** A scenario can carry its own (the `returning` one sets `caller_known`,
+  `greeting` and a `caller_history`); they're also filled into the instructions the grader
+  sees, so facts from the caller's records count as given.
 - **The caller** is played by `gpt-5.5` (`--caller-model` to change). The outbound scenarios use
   a sample per-call prompt (`sampleSalesPrompt`: Northshore Snow & Lawn, Jamie, a speed-to-lead
   call about snow plowing).
@@ -118,10 +121,12 @@ emergency: texts and emails the owner right now, once per call) and **message_ow
 message to the owner while the caller waits). `--only` picks others (`business_notes`, the
 invoice skills…). Her other tools stay as they are; a tool with the same name is refreshed.
 
-It also adds a short section at the end of the prompt, "## Emergencies and messages (added by
-Everdoer)", saying when to use them (an emergency: alert the team right away, then confirm the
-callback number; 9-1-1 first if anyone's in danger). A rerun replaces that section instead of
-adding another. Like the settings copy, `--apply` writes to a new draft and publishes it.
+It also adds a short section at the end of the prompt, "## Emergencies, messages and returning
+callers (added by Everdoer)", saying when to use them (an emergency: alert the team right away,
+then confirm the callback number; 9-1-1 first if anyone's in danger) and handing the agent the
+caller's records (`{{caller_history}}`, filled by the inbound webhook: next visit, open quote,
+last visit, what's owing, last call) with how to use them. A rerun replaces that section (or the
+older "## Emergencies and messages" one) instead of adding another. Like the settings copy, `--apply` writes to a new draft and publishes it.
 
 The test suite fakes both skills and, when the agent has alert_owner, checks the emergency call
 uses it.

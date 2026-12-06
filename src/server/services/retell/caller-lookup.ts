@@ -35,6 +35,12 @@ export interface CallerProfile {
   bookedWindow: string;
   depositPaid: boolean;
   depositLinkSent: boolean;
+  /**
+   * What the business knows about this caller, in a few short sentences for the agent
+   * ({{caller_history}}): next and last visit, open quote, what's owing, the last call.
+   * Empty for a new caller.
+   */
+  history: string;
 }
 
 export const UNKNOWN_CALLER: CallerProfile = {
@@ -49,6 +55,7 @@ export const UNKNOWN_CALLER: CallerProfile = {
   bookedWindow: "",
   depositPaid: false,
   depositLinkSent: false,
+  history: "",
 };
 
 export interface GreetingContext {
@@ -137,7 +144,71 @@ export function toDynamicVariables(p: CallerProfile, g: GreetingContext): Record
     booked_window: p.bookedWindow,
     deposit_paid: p.depositPaid ? "true" : "false",
     deposit_link_sent: p.depositLinkSent ? "true" : "false",
+    caller_full_name: p.fullName,
+    caller_history: p.history,
   };
+}
+
+/**
+ * The prompt lines that hand the agent the caller's history ({{caller_history}}) and say how
+ * to use it. In the provisioned receptionist's prompt and the section job:retell-add-skills
+ * adds to a hand-tuned agent.
+ */
+export const CALLER_HISTORY_PROMPT = [
+  "What your records say about this caller (blank for a new caller): {{caller_history}}",
+  "Use it like a good receptionist would: if they have a visit booked or a quote open, ask if that's what they're calling about, and don't ask for details you already have. Don't read the records out. Only mention money owing if they ask about their account or a bill, or want more work booked, and then just once, kindly. If someone says they're calling for another person, don't share that person's details.",
+].join("\n");
+
+/** Calls older than this aren't "the last call" any more. */
+const LAST_CALL_LOOKBACK_DAYS = 90;
+const HISTORY_MAX = 700;
+
+export interface CallerHistoryParts {
+  nextVisit?: { title: string | null; spoken: string } | null;
+  lastVisit?: { title: string | null; completedAt: string } | null;
+  quote?: { total: string; services: string; ageLabel: string; depositPaid: boolean; depositLinkSent: boolean } | null;
+  unpaid?: Array<{ balanceCents: number; dueDate: string | null }>;
+  lastCall?: { summary: string | null; at: string } | null;
+}
+
+/** "October 14" in the business's zone. */
+function spokenDate(at: string, timeZone: string): string {
+  const d = new Date(at.length === 10 ? `${at}T12:00:00Z` : at);
+  if (!Number.isFinite(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-CA", { timeZone, month: "long", day: "numeric" }).format(d);
+}
+
+/**
+ * The caller's history as short sentences for the agent. PURE. Each part is optional; the
+ * whole thing stays under ~700 characters (the last call's summary is trimmed first).
+ */
+export function callerHistory(parts: CallerHistoryParts, now: Date, timeZone: string): string {
+  const out: string[] = [];
+  if (parts.nextVisit?.spoken) out.push(`Next visit booked: ${parts.nextVisit.title ? `${parts.nextVisit.title}, ` : ""}${parts.nextVisit.spoken}.`);
+  if (parts.quote?.total) {
+    const deposit = parts.quote.depositPaid ? ", deposit paid" : parts.quote.depositLinkSent ? ", deposit link sent but not paid yet" : "";
+    out.push(`Open quote: ${parts.quote.total}${parts.quote.services ? ` for ${parts.quote.services}` : ""}, sent ${parts.quote.ageLabel}${deposit}.`);
+  }
+  if (parts.lastVisit?.completedAt) {
+    out.push(`Last visit: ${parts.lastVisit.title || "a job"} on ${spokenDate(parts.lastVisit.completedAt, timeZone)} (${ageLabel(new Date(parts.lastVisit.completedAt), now, timeZone)}).`);
+  }
+  const unpaid = (parts.unpaid ?? []).filter((u) => u.balanceCents > 0);
+  if (unpaid.length) {
+    const total = unpaid.reduce((n, u) => n + u.balanceCents, 0);
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+    const dues = unpaid.map((u) => u.dueDate).filter((d): d is string => Boolean(d)).sort();
+    const overdue = dues.filter((d) => d.slice(0, 10) < today);
+    const when = overdue.length ? `, overdue since ${spokenDate(overdue[0], timeZone)}` : dues.length ? `, due ${spokenDate(dues[0], timeZone)}` : "";
+    out.push(`Owing: ${formatDollars(total)} on ${unpaid.length === 1 ? "1 invoice" : `${unpaid.length} invoices`}${when}.`);
+  }
+  let text = out.join(" ");
+  const summary = parts.lastCall?.summary?.replace(/\s+/g, " ").trim();
+  if (parts.lastCall && summary) {
+    const lead = `Last call ${ageLabel(new Date(parts.lastCall.at), now, timeZone)}: `;
+    const room = HISTORY_MAX - text.length - lead.length - 2;
+    if (room > 40) text = `${text}${text ? " " : ""}${lead}${summary.length > room ? `${summary.slice(0, room - 1).trimEnd()}…` : summary}${/[.!?…]$/.test(summary.slice(0, room)) ? "" : "."}`;
+  }
+  return text.length > HISTORY_MAX ? `${text.slice(0, HISTORY_MAX - 1).trimEnd()}…` : text;
 }
 
 /** "24 ft bowrider" from the quote's own pricing inputs. */
@@ -189,6 +260,49 @@ export async function lookupCaller(admin: RetellAdminClient, input: LookupInput)
     if (!contact) return UNKNOWN_CALLER;
 
     const since = new Date(now.getTime() - QUOTE_LOOKBACK_DAYS * 86_400_000).toISOString();
+    const callsSince = new Date(now.getTime() - LAST_CALL_LOOKBACK_DAYS * 86_400_000).toISOString();
+    // History for the agent ({{caller_history}}): best-effort, each part fails on its own.
+    const quiet = <T,>(p: PromiseLike<{ data: T }>): Promise<T | null> => Promise.resolve(p).then((r) => r.data ?? null, () => null);
+    const historyReads = Promise.all([
+      quiet<{ title: string | null; completed_at: string } | null>(
+        db
+          .from("bookings")
+          .select("title, completed_at")
+          .eq("organization_id", input.organizationId)
+          .eq("company_id", input.companyId)
+          .eq("contact_id", contact.id)
+          .not("completed_at", "is", null)
+          .order("completed_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ),
+      quiet<Array<{ balance_due_cents: number | null; due_date: string | null }>>(
+        db
+          .from("invoices")
+          .select("balance_due_cents, due_date")
+          .eq("organization_id", input.organizationId)
+          .eq("company_id", input.companyId)
+          .eq("contact_id", contact.id)
+          .is("voided_at", null)
+          .not("status", "in", "(draft,void,paid)")
+          .gt("balance_due_cents", 0)
+          .order("due_date", { ascending: true })
+          .limit(10),
+      ),
+      quiet<{ call_summary: string | null; created_at: string } | null>(
+        db
+          .from("retell_calls")
+          .select("call_summary, created_at")
+          .eq("organization_id", input.organizationId)
+          .eq("company_id", input.companyId)
+          .eq("caller_phone_last10", digits)
+          .not("call_summary", "is", null)
+          .gte("created_at", callsSince)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ),
+    ]);
     const [{ data: quote }, { data: booking }] = await Promise.all([
       db
         .from("quotes")
@@ -204,7 +318,7 @@ export async function lookupCaller(admin: RetellAdminClient, input: LookupInput)
         .maybeSingle(),
       db
         .from("bookings")
-        .select("scheduled_for")
+        .select("scheduled_for, title")
         .eq("organization_id", input.organizationId)
         .eq("company_id", input.companyId)
         .eq("contact_id", contact.id)
@@ -228,6 +342,22 @@ export async function lookupCaller(admin: RetellAdminClient, input: LookupInput)
     }
 
     const fullName = [contact.first_name, contact.last_name].filter(Boolean).join(" ");
+    const [lastVisit, unpaid, lastCall] = await historyReads;
+    const bookedWindow = booking ? spokenBooking(booking.scheduled_for, input.timeZone) : "";
+    const services = quote ? servicesFromLines(quote.line_items) : "";
+    const quoteTotal = quote ? formatDollars(Number(quote.subtotal_cents ?? 0)) : "";
+    const quoteAge = quote ? ageLabel(new Date(quote.created_at), now, input.timeZone) : "";
+    const history = callerHistory(
+      {
+        nextVisit: bookedWindow ? { title: booking?.title ?? null, spoken: bookedWindow } : null,
+        lastVisit: lastVisit ? { title: lastVisit.title, completedAt: lastVisit.completed_at } : null,
+        quote: quote ? { total: quoteTotal, services, ageLabel: quoteAge, depositPaid: Boolean(quote.deposit_paid_at), depositLinkSent } : null,
+        unpaid: (unpaid ?? []).map((u) => ({ balanceCents: Number(u.balance_due_cents ?? 0), dueDate: u.due_date })),
+        lastCall: lastCall ? { summary: lastCall.call_summary, at: lastCall.created_at } : null,
+      },
+      now,
+      input.timeZone,
+    );
     return {
       known: true,
       firstName: contact.first_name ?? "",
@@ -240,6 +370,7 @@ export async function lookupCaller(admin: RetellAdminClient, input: LookupInput)
       bookedWindow: booking ? spokenBooking(booking.scheduled_for, input.timeZone) : "",
       depositPaid: Boolean(quote?.deposit_paid_at),
       depositLinkSent,
+      history,
     };
   } catch (err) {
     console.error("[retell:inbound] caller lookup failed:", err instanceof Error ? err.message : err);

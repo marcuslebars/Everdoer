@@ -45,6 +45,25 @@ describe("adding phone skills", () => {
     expect(() => planAddSkills(marinaLlm, { ...input, only: ["launch_rockets"] })).toThrow(/Unknown phone skill: launch_rockets/);
   });
 
+  it("hands the agent the caller's history and replaces the older section in place", () => {
+    const plan = planAddSkills(marinaLlm, input);
+    expect(plan.llmPatch.general_prompt as string).toContain("{{caller_history}}");
+    const old = `${marinaLlm.general_prompt}\n\n## Emergencies and messages (added by Everdoer)\nUse alert_owner for emergencies.\n`;
+    const p = planAddSkills({ ...marinaLlm, general_prompt: old }, input).llmPatch.general_prompt as string;
+    expect(p).not.toContain("## Emergencies and messages (added by Everdoer)");
+    expect(p).not.toContain("Use alert_owner for emergencies.");
+    expect(p.split(SKILLS_SECTION_START)).toHaveLength(2);
+    expect(p.startsWith(marinaLlm.general_prompt)).toBe(true);
+  });
+
+  it("a returning-caller test carries its own call variables, and the grader sees them", () => {
+    const returning = RECEPTIONIST_SCENARIOS.find((s) => s.id === "returning")!;
+    expect(returning.variables).toMatchObject({ caller_known: "true", caller_first_name: "Pat" });
+    const metrics = scenarioMetrics(returning, readAgentTools(marinaLlm), "Records: {{caller_history}} Unknown: {{nope}}");
+    expect(metrics.join("\n")).toContain("Owing: $240 on 1 invoice");
+    expect(metrics.join("\n")).toContain("{{nope}}");
+  });
+
   it("the test suite fakes the new skills and checks the emergency alert", () => {
     const plan = planAddSkills(marinaLlm, input);
     const llm = { ...marinaLlm, general_tools: plan.llmPatch.general_tools };

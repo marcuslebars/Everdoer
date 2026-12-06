@@ -10,13 +10,16 @@
  * planAddSkills() is PURE: the tools to add or refresh, and a short section appended to the
  * prompt (replaced, not repeated, on a rerun).
  */
+import { CALLER_HISTORY_PROMPT } from "@/server/services/retell/caller-lookup";
 import { skillTools } from "@/server/services/retell/receptionist-tools";
 
 type Json = Record<string, unknown>;
 
 export const DEFAULT_SKILLS = ["alert_owner", "message_owner"] as const;
 
-export const SKILLS_SECTION_START = "## Emergencies and messages (added by Everdoer)";
+export const SKILLS_SECTION_START = "## Emergencies, messages and returning callers (added by Everdoer)";
+/** The section's first heading before returning callers were added: replaced in place on a rerun. */
+const OLD_SECTION_STARTS = ["## Emergencies and messages (added by Everdoer)"];
 const SKILLS_SECTION_END = "## (end of Everdoer section)";
 
 /** The prompt section that tells the agent when to use the skills it has. PURE. */
@@ -32,13 +35,15 @@ export function skillsPromptSection(names: string[]): string {
       "- When a caller asks for the owner or a person, a transfer didn't connect, or they need something you can't handle: call message_owner with what they need (and their name), then tell them it's been sent.",
     );
   }
+  // What the business knows about this caller (filled in when the call comes in).
+  lines.push(...CALLER_HISTORY_PROMPT.split("\n").map((l, i) => (i === 0 ? `- ${l}` : `  ${l}`)));
   lines.push(SKILLS_SECTION_END);
   return lines.join("\n");
 }
 
 /** The prompt with the Everdoer section added, or replaced if it's already there. PURE. */
 export function withSkillsSection(prompt: string, section: string): string {
-  const start = prompt.indexOf(SKILLS_SECTION_START);
+  const start = [SKILLS_SECTION_START, ...OLD_SECTION_STARTS].map((h) => prompt.indexOf(h)).find((i) => i !== -1) ?? -1;
   if (start === -1) return `${prompt.trimEnd()}\n\n${section}\n`;
   const endAt = prompt.indexOf(SKILLS_SECTION_END, start);
   const end = endAt === -1 ? prompt.length : endAt + SKILLS_SECTION_END.length;

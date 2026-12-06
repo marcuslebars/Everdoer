@@ -277,7 +277,7 @@ export async function runVoiceEvals(
           response_engine: engine,
           user_prompt: s.caller,
           metrics: scenarioMetrics(s, tools, instructions),
-          dynamic_variables: dynamicVariables,
+          dynamic_variables: { ...dynamicVariables, ...(s.variables ?? {}) },
           tool_mocks: mocks,
           llm_model: opts.callerModel ?? DEFAULT_CALLER_MODEL,
         });

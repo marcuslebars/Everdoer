@@ -97,11 +97,25 @@ API key like the post-call webhook. Answers within 1.5 s with the same dynamic v
 Care site returned, so the agent prompt does not change:
 
 `greeting`, `caller_known`, `caller_first_name`, `caller_boat`, `caller_services`, `quote_id`,
-`quote_total`, `quote_age`, `booked_window`, `deposit_paid`, `deposit_link_sent`.
+`quote_total`, `quote_age`, `booked_window`, `deposit_paid`, `deposit_link_sent`, plus
+`caller_full_name` and **`caller_history`**.
 
 The lookup matches the caller's last 10 digits against **that company's** contacts only, then
 their latest live quote (120 days) and next booking. Fail-open everywhere: a bad signature, the
 flag off, an unmapped number or a slow database all answer as a new caller.
+
+**`caller_history`** is a few plain sentences (under 700 characters, blank for a new caller)
+built by `callerHistory` in `caller-lookup.ts`: the next booked visit, the open quote (and
+whether its deposit is paid), the last completed visit, what's owing on unpaid invoices (and
+since when it's overdue), and a one-line summary of their last call in the past 90 days. Each
+extra read is best-effort: one failing just leaves its sentence out. The receptionist prompt
+(`CALLER_HISTORY_PROMPT`, in provisioned prompts and in the section `job:retell-add-skills`
+adds) tells the agent to use it quietly: ask whether they're calling about the booked visit or
+open quote, don't read records out, mention money owing only if asked or when booking more
+work (once, kindly), and share nothing with someone calling on another person's behalf.
+A Front Desk call the AI answers on the company's own receptionist gets the same three
+variables (`caller_known`, `caller_first_name`, `caller_history`) from `ai-answer.ts`, with a
+700 ms budget so the answer never waits on the lookup.
 
 **Greeting.** Default: *"Thanks for calling {company}, this is Marina. How can I help you
 today?"* / *"… Hi Dana — are you calling about the 24 ft bowrider?"*. Owners can override both
