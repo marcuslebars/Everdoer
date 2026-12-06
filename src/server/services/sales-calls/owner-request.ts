@@ -100,6 +100,10 @@ export async function startOwnerSalesCall(
     contactId: string;
     who: string;
     instructions: string | null;
+    /** A quote follow-up the owner asked for (the call is about this quote). */
+    quoteId?: string | null;
+    /** The call's note (a quote follow-up's summary). */
+    note?: string | null;
     customerAsked: boolean;
     /** Kept with the consent row when the owner attests the customer asked. */
     consentEvidence: string;
@@ -142,7 +146,9 @@ export async function startOwnerSalesCall(
   const row = await scheduleSalesCall(admin, {
     scope,
     contactId: contact.id,
-    reason: "owner_request",
+    reason: input.quoteId ? "quote_follow_up" : "owner_request",
+    quoteId: input.quoteId ?? null,
+    note: input.note ?? null,
     runAtMs,
     maxAttempts: settings.maxAttempts,
     instructions: input.instructions,

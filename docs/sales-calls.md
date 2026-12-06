@@ -1,4 +1,4 @@
-# Sales calls: speed-to-lead and owner-requested
+# Sales calls: speed-to-lead, owner-requested and quote follow-ups
 
 The AI phones a lead to help them buy: it answers their questions, recommends the right service,
 quotes from the company's own price list, books a time and texts a deposit link. It calls:
@@ -7,6 +7,9 @@ quotes from the company's own price list, books a time and texts a deposit link.
   automated assistant", when the business has lead calls turned on.
 - **When the owner asks:** "call Dave and see if he wants to book the spring cleanup", confirmed
   with a code, like every other call.
+- **Quote follow-ups:** when a quote has sat unanswered for a while (automatic, when the business
+  turns it on), or when the owner taps "Have Everly call about it" on a quote. See
+  [Quote follow-ups](#quote-follow-ups).
 
 The owner gets one text with the result, for example `New-lead call - Sam Lee: booked. Interested
 in: gutter cleaning. …`, or `voicemail after 2 tries`.
@@ -143,6 +146,38 @@ repeat-customer discount."* It's an `owner_request` sales call that carries the 
   the instructions, answers to anything it was asked to find out). The owner's text leads with
   "Your instructions: …", and the app shows it on the call. After deploying, re-run
   `npm run job:retell-sales-agent -- --apply` so Retell's agent gets the new analysis field.
+
+## Quote follow-ups
+
+The AI calls a customer about a quote they haven't answered: asks if they had a chance to look,
+answers questions from what's on the quote, offers to book, and texts the link to approve it and
+pay the deposit (`send_deposit_link` with the quote's id). It never changes or lowers the price:
+a change of scope or price goes to the owner with `message_owner`. A `quote_follow_up` row in the
+same queue (`sales_calls.quote_id`; migration `20261207100000_sales_call_quote_follow_up.sql`,
+rollback in `supabase/rollback/`), so every rule above applies, plus:
+
+- **Automatic** (`sales_call_settings.quoteFollowUp`, off by default; `quoteFollowUpHours`,
+  default 48, 4–336). By text: "follow up on quotes by phone", "call 3 days after the quote"
+  (`lead_call_settings` → `quote_follow_up`, `quote_follow_up_hours`). The scheduler
+  (`sales-calls/quote-follow-up.ts → scheduleQuoteFollowUps`, at most every 10 minutes) queues
+  one call per quote for quotes sent between `quoteFollowUpHours` and 14 days ago that are still
+  open (sent / viewed, or approved with a deposit to pay; not expired), whose customer agreed to
+  automated calls and isn't on the do-not-call list. Customers who can't be called get no row at
+  all. Never twice for the same quote (a partial unique index on quote + attempt). Up to 2 tries.
+- **From the app:** "Have Everly call about it" on a sent, opened or approved-unpaid quote
+  (`components/quotes/QuoteCallButton.tsx` → `POST /api/organizations/[orgId]/quotes/[quoteId]/ai-call`
+  → `requestQuoteFollowUpFromApp`). Works whether or not automatic follow-ups are on. Owners and
+  admins only; with no consent on file the owner ticks that the customer asked to be called
+  (`owner_attested`).
+- **At dial time** (`decideDial`): the quote must still be open and the customer's (otherwise
+  `quote_closed`); an automatic one also stops if the setting was turned off or the customer
+  booked or called in since it was queued (`already_in_touch`). A skipped automatic follow-up
+  doesn't text the owner; one the owner asked for does.
+- **The call** (`buildSalesCallPrompt` with `quote`, from `sales-calls/quote-call.ts →
+  quoteCallContext`): what's on the quote, the total before HST, when it was sent, whether they
+  opened or approved it, and the deposit. Voicemail: who's calling, "following up on the quote we
+  sent", and the number to call back.
+- **The result:** the owner's text reads `Quote follow-up call - Sam Lee: booked. …`.
 
 ## How the calls sound
 

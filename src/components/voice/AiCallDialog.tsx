@@ -220,7 +220,7 @@ function CallRow({ call, onCancel, cancelling }: { call: AiCallSummary; onCancel
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-foreground">
           {STATUS_LABEL[call.status]} · {when}
-          {call.reason === "speed_to_lead" ? " · new-lead call" : ""}
+          {call.reason === "speed_to_lead" ? " · new-lead call" : call.reason === "quote_follow_up" ? " · quote follow-up" : ""}
         </span>
         {call.status === "scheduled" && (
           <button type="button" onClick={onCancel} disabled={cancelling} aria-label="Cancel this call" className="text-muted-foreground hover:text-destructive disabled:opacity-50">

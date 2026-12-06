@@ -18,6 +18,6 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json(await runAvailability(guard.data), { status: 200 });
   } catch (error) {
     console.error("[retell:availability] unexpected failure:", error instanceof Error ? error.message : error);
-    return NextResponse.json({ ok: false, reason: "error", say: "I can't see the calendar right now — the owner will call you within the hour to set the date." }, { status: 500 });
+    return NextResponse.json({ ok: false, reason: "error", say: "I can't see the calendar right now — the owner will call you as soon as they can to set the date." }, { status: 500 });
   }
 }

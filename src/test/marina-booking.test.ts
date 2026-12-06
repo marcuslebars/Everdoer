@@ -200,7 +200,7 @@ describe("check_availability", () => {
 
   it("promises a callback if the calendar can't be read", async () => {
     const { deps } = fakeDeps({ loadBusy: vi.fn(async () => { throw new Error("db"); }) });
-    expect(await runAvailability(req({}), deps)).toMatchObject({ ok: false, reason: "error", say: expect.stringMatching(/within the hour/) });
+    expect(await runAvailability(req({}), deps)).toMatchObject({ ok: false, reason: "error", say: expect.stringMatching(/as soon as they can/) });
   });
 });
 

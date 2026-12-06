@@ -153,7 +153,11 @@ describe("settings", () => {
       dailyCap: 200,
       voicemail: "hang_up",
       anyTime: false,
+      quoteFollowUp: false,
+      quoteFollowUpHours: 48,
     });
+    expect(parseSalesCallSettings({ quoteFollowUp: true, quoteFollowUpHours: 1 })).toMatchObject({ quoteFollowUp: true, quoteFollowUpHours: 4 });
+    expect(parseSalesCallSettings({ quoteFollowUp: "yes", quoteFollowUpHours: 9999 })).toMatchObject({ quoteFollowUp: false, quoteFollowUpHours: 336 });
     expect(applySalesCallPatch(DEFAULT_SALES_CALL_SETTINGS, { enabled: true, delayMinutes: 10, maxAttempts: undefined })).toMatchObject({ enabled: true, delayMinutes: 10, maxAttempts: 2 });
     expect(parseSalesCallSettings({ anyTime: "true" }).anyTime).toBe(false); // only a real true turns it on
     expect(applySalesCallPatch(DEFAULT_SALES_CALL_SETTINGS, { anyTime: true }).anyTime).toBe(true);

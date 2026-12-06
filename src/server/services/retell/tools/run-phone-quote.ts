@@ -60,7 +60,7 @@ export interface PhoneQuoteDeps {
   ): Promise<QuoteRow>;
 }
 
-const SAY_ERROR = "I hit a snag pricing that. Someone from the team will text you the number within the hour.";
+const SAY_ERROR = "I hit a snag pricing that. Someone from the team will text you the number as soon as they can.";
 const SAY_UNSUPPORTED =
   "I can't price that one on the phone, but I've got your details and someone will call you back with a number.";
 

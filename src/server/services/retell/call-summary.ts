@@ -121,7 +121,7 @@ export function buildCallSummary(input: CallSummaryInput): string {
     [name || "Unknown caller", boat, services].filter(Boolean).join(" · "),
     status.join(" · "),
     callbackPromised(a, summary, input.disconnectionReason)
-      ? `☎️ CALL BACK ${from} — ${input.agentName} told them you'd call within the hour.`
+      ? `☎️ CALL BACK ${from} — ${input.agentName} told them you'd call back as soon as you can.`
       : "",
     summary ? truncate(summary) : "",
   ];

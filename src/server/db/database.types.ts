@@ -10566,6 +10566,7 @@ export type Database = {
           outcome: Json | null
           owner_notified_at: string | null
           placed_at: string | null
+          quote_id: string | null
           raw_lead_id: string | null
           reason: string
           requested_by_phone: string | null
@@ -10593,6 +10594,7 @@ export type Database = {
           outcome?: Json | null
           owner_notified_at?: string | null
           placed_at?: string | null
+          quote_id?: string | null
           raw_lead_id?: string | null
           reason: string
           requested_by_phone?: string | null
@@ -10619,6 +10621,7 @@ export type Database = {
           outcome?: Json | null
           owner_notified_at?: string | null
           placed_at?: string | null
+          quote_id?: string | null
           raw_lead_id?: string | null
           reason?: string
           requested_by_phone?: string | null

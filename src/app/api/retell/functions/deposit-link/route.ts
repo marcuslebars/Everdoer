@@ -18,6 +18,6 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json(await runDepositLink(guard.data), { status: 200 });
   } catch (error) {
     console.error("[retell:deposit-link] unexpected failure:", error instanceof Error ? error.message : error);
-    return NextResponse.json({ ok: false, reason: "error", say: "The link didn't send just now, so I've noted the spot as held — the owner will text it to you within the hour." }, { status: 500 });
+    return NextResponse.json({ ok: false, reason: "error", say: "The link didn't send just now, so I've noted the spot as held — the owner will text it to you as soon as they can." }, { status: 500 });
   }
 }

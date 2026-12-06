@@ -57,7 +57,7 @@ describe("call summary text", () => {
       analysis: { callback_requested: true, caller_name: "ignored when the contact is known" },
     });
     expect(text).toContain("Quoted $1,153.25 · deposit PAID · URGENT");
-    expect(text).toContain("☎️ CALL BACK 705-555-1234 — Marina told them you'd call within the hour.");
+    expect(text).toContain("☎️ CALL BACK 705-555-1234 — Marina told them you'd call back as soon as you can.");
   });
 
   it("marks a transfer instead of a callback", () => {

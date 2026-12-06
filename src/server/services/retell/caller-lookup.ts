@@ -222,7 +222,8 @@ export function boatFromSnapshot(snapshot: unknown): string {
   return length ? `${length} ft ${hull}` : snap.hullType && snap.hullType !== "other" ? snap.hullType : "";
 }
 
-function servicesFromLines(lines: unknown): string {
+/** "shrink wrap, winterizing": the selected lines of a quote. PURE. */
+export function servicesFromLines(lines: unknown): string {
   if (!Array.isArray(lines)) return "";
   return lines
     .filter((l) => l && l.selected !== false)

@@ -129,7 +129,7 @@ export interface NewBooking {
 
 const SAY_NO_CALENDAR =
   "I can't book that from here, but I've got your details — the owner will call you to set the date.";
-const SAY_CALENDAR_ERROR = "I can't see the calendar right now — the owner will call you within the hour to set the date.";
+const SAY_CALENDAR_ERROR = "I can't see the calendar right now — the owner will call you as soon as they can to set the date.";
 const SAY_QUOTE_NOT_FOUND = "I couldn't find that quote on my end. Let me redo it quickly.";
 
 function text(v: unknown): string | null {
@@ -321,7 +321,7 @@ export async function bookForTenant(
     };
   } catch (err) {
     console.error("[retell:book] failed:", err instanceof Error ? err.message : err);
-    return { ok: false, reason: "error", say: "The booking didn't save. The owner will call you within the hour to lock it in." };
+    return { ok: false, reason: "error", say: "The booking didn't save. The owner will call you as soon as they can to lock it in." };
   }
 }
 
@@ -356,7 +356,7 @@ export type DepositLinkResponse =
     };
 
 const SAY_LINK_FAILED =
-  "The link didn't send just now, so I've noted the spot as held — the owner will text it to you within the hour. Is this the best number for that?";
+  "The link didn't send just now, so I've noted the spot as held — the owner will text it to you as soon as they can. Is this the best number for that?";
 
 export async function runDepositLink(
   req: RetellFunctionRequest<DepositLinkArgs>,
