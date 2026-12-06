@@ -666,8 +666,8 @@ DFY number retry as before.)
 
 ### Asking the owner during a call (`agent/skills/ask-owner.ts`)
 
-"Can he fit me in Saturday?" The agent asks the caller to hold, calls **ask_owner** with the
-question, and the owner gets a text: *"❓ Caller on the line now for A1 Marine Care: Dana Lee ·
+"Can he fit me in Saturday?" The agent says it'll check (a few seconds) and calls **ask_owner**
+with the question in the same turn, and the owner gets a text: *"❓ Caller on the line now for A1 Marine Care: Dana Lee ·
 (705) 555-0123 asks "Can you wrap a 24 ft bowrider Saturday?". Text back your answer and I'll
 tell them while they hold. (Or call them back.)"* The owner just texts back ("yes sat morning
 ~10"); the skill waits up to 10 s and the agent tells the caller in its own words, adding
