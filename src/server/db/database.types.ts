@@ -3780,6 +3780,7 @@ export type Database = {
       }
       do_not_call: {
         Row: {
+          added_by: string | null
           company_id: string
           contact_id: string | null
           created_at: string
@@ -3788,10 +3789,14 @@ export type Database = {
           note: string | null
           organization_id: string
           phone_last10: string
+          removed_at: string | null
+          removed_by: string | null
+          removed_reason: string | null
           source: string
         }
         ComputedFields: never
         Insert: {
+          added_by?: string | null
           company_id: string
           contact_id?: string | null
           created_at?: string
@@ -3800,9 +3805,13 @@ export type Database = {
           note?: string | null
           organization_id: string
           phone_last10: string
+          removed_at?: string | null
+          removed_by?: string | null
+          removed_reason?: string | null
           source: string
         }
         Update: {
+          added_by?: string | null
           company_id?: string
           contact_id?: string | null
           created_at?: string
@@ -3811,6 +3820,9 @@ export type Database = {
           note?: string | null
           organization_id?: string
           phone_last10?: string
+          removed_at?: string | null
+          removed_by?: string | null
+          removed_reason?: string | null
           source?: string
         }
         Relationships: [

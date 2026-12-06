@@ -11,6 +11,7 @@ import { useOrg } from "@/lib/org-context";
 import { useAuth } from "@/lib/auth-context";
 import { useCompanies } from "@/lib/api-hooks";
 import { AiReadinessCard } from "@/components/front-desk/AiReadinessCard";
+import { DoNotCallCard } from "@/components/your-ai/DoNotCallCard";
 import { cn } from "@/lib/utils";
 import { PerBusinessPicker } from "@/components/layout/PerBusinessPicker";
 import { Switch } from "@/components/ui/switch";
@@ -403,6 +404,7 @@ export default function YourAiPage() {
               </section>
             );
           })}
+          <DoNotCallCard orgId={organizationId} companyId={effectiveCompanyId} canManage={canManage} />
           <p className="text-center text-xs text-muted-foreground pb-2">
             Everything else your AI can do is in{" "}
             <Link to="/settings?section=front-desk" className="text-primary hover:underline">
