@@ -140,6 +140,21 @@ older Everdoer one) instead of adding another. Like the settings copy, `--apply`
 The test suite fakes both skills and, when the agent has alert_owner, checks the emergency call
 uses it.
 
+## Editing a prompt
+
+Change one phrase everywhere a hand-tuned agent says it (the main prompt, every state prompt and
+the opening line) without opening the Retell dashboard. The dry run shows each changed line;
+`--apply` writes a new draft and publishes it, like the jobs above. Phrases need no quotes.
+
+```
+railway run --service Everdoer -- npm run job:retell-prompt-replace -- --to agent_… --callback-promise --replace as soon as he can
+railway run --service Everdoer -- npm run job:retell-prompt-replace -- --to agent_… --find within the hour --replace as soon as he can --apply
+```
+
+`--callback-promise` matches any callback-time promise ("within the hour", "within an hour", "in
+under an hour", "within 60 minutes"); `--find` takes a plain phrase, any case. Read the dry run:
+a sentence like "we'll call you within the hour" would read "we'll call you as soon as he can".
+
 ## Plan: Marina on the outbound agent's settings
 
 1. Baseline: `job:voice-evals --agent <Marina> --models <Marina's model>,<sales agent's model>`.
