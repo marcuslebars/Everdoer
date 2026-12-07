@@ -65,10 +65,14 @@ function shownNote(row: Pick<Row, "source" | "note">): string | null {
   return row.note;
 }
 
+/**
+ * The contacts with each number at this business: the newest one's id, and every name (one
+ * number can belong to several contacts, e.g. "Tristen" and "Travis Lennon's Father").
+ */
 async function contactNames(admin: AdminClient, scope: Scope, rows: Row[]): Promise<Map<string, { id: string; name: string | null }>> {
-  const byLast10 = new Map<string, { id: string; name: string | null }>();
+  const byLast10 = new Map<string, { id: string; names: string[] }>();
   const last10s = [...new Set(rows.map((r) => r.phone_last10))];
-  if (last10s.length === 0) return byLast10;
+  if (last10s.length === 0) return new Map();
   const { data } = await admin
     .from("contacts")
     .select("id, first_name, last_name, phone_last10, updated_at")
@@ -77,11 +81,13 @@ async function contactNames(admin: AdminClient, scope: Scope, rows: Row[]): Prom
     .in("phone_last10", last10s)
     .order("updated_at", { ascending: false });
   for (const c of (data ?? []) as Array<{ id: string; first_name: string | null; last_name: string | null; phone_last10: string | null }>) {
-    if (!c.phone_last10 || byLast10.has(c.phone_last10)) continue;
+    if (!c.phone_last10) continue;
     const name = [c.first_name, c.last_name].filter(Boolean).join(" ").trim();
-    byLast10.set(c.phone_last10, { id: c.id, name: name && name !== "Lead" ? name : null });
+    const entry = byLast10.get(c.phone_last10) ?? { id: c.id, names: [] };
+    if (name && name !== "Lead" && !entry.names.includes(name)) entry.names.push(name);
+    byLast10.set(c.phone_last10, entry);
   }
-  return byLast10;
+  return new Map([...byLast10].map(([k, v]) => [k, { id: v.id, name: v.names.length ? v.names.slice(0, 3).join(", ") : null }]));
 }
 
 /** The list, plus the last 20 numbers taken off. */

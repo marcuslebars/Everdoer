@@ -76,6 +76,13 @@ describe("the do-not-call list", () => {
     expect(await findCallConsent(db.client, scope, { id: "ct-1", phone: "+17055550123" })).toBeNull();
   });
 
+  it("names every contact with the number (one number, several contacts)", async () => {
+    db.tables.contacts.push({ id: "ct-2", organization_id: ORG, company_id: CO, first_name: "Tristen", last_name: null, phone: "+17055550199", phone_last10: "7055550199", updated_at: "2026-12-06T00:00:00Z" });
+    db.tables.contacts.push({ id: "ct-3", organization_id: ORG, company_id: CO, first_name: "Travis Lennon's Father", last_name: null, phone: "+17055550199", phone_last10: "7055550199", updated_at: "2026-11-27T00:00:00Z" });
+    const [entry] = (await listDoNotCall(db.client, scope, NOW)).entries;
+    expect(entry).toMatchObject({ contactName: "Tristen, Travis Lennon's Father", contactId: "ct-2" });
+  });
+
   it("adding a number back clears its removal", async () => {
     await removeDoNotCallFromApp(db.client, scope, "d-call", "Mistake", { label: "Marcus" }, NOW);
     await addDoNotCallFromApp(db.client, scope, { phone: "(705) 555-0199" }, { label: "Marcus" }, NOW + 1000);
