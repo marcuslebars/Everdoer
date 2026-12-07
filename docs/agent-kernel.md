@@ -124,6 +124,7 @@ runs, timeout), and `run(ctx, input)`.
 | `ask_owner` | voice | Texts the owner the caller's question while they hold, waits up to 10 s for the text reply, and hands it to the agent to relay (docs/front-desk-ai.md → "Asking the owner during a call"). Max 3 a call. |
 | `check_owner_reply` | voice | Waits up to 15 s more for that reply. |
 | `text_caller` | voice | Texts the caller the business's booking page, website, address or hours (its own details only). Max 3 a call. |
+| `my_visits`, `visit_times`, `move_visit`, `cancel_visit` | voice | The caller's upcoming visits; move one to an offered time or cancel it, under the business's visit settings, with a confirmation text (docs/front-desk-ai.md → "Moving or cancelling a visit"). |
 | `business_notes` | voice | The owner's saved business notes (the texting agents get them in their prompts already). |
 
 By text, invoices stay with the Bookkeeper role (`staff/bookkeeper/agent-tools.ts`: its own

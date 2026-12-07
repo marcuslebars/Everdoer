@@ -110,6 +110,7 @@ describe("what the agent can do", () => {
       { id: "book", why: "the agent doesn't have the tools for it" },
       { id: "ask-owner", why: "the agent doesn't have the tools for it" },
       { id: "text-me", why: "the agent doesn't have the tools for it" },
+      { id: "move-visit", why: "the agent doesn't have the tools for it" },
     ]);
     const midCallLlm = { general_tools: [custom("ask_owner"), custom("check_owner_reply"), custom("text_caller")] };
     const withMidCall = readAgentTools(midCallLlm);

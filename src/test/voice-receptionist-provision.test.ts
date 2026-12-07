@@ -106,6 +106,10 @@ describe("buildReceptionistTools", () => {
       "ask_owner",
       "check_owner_reply",
       "text_caller",
+      "my_visits",
+      "visit_times",
+      "move_visit",
+      "cancel_visit",
       "business_notes",
       "end_call",
     ]);

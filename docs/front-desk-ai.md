@@ -643,7 +643,7 @@ with the `x-empirevu-retell-secret` header (`x-everdoer-retell-secret` once `EVE
 | `check_availability`, `book_job` / `book_wrap_date` | `/availability`, `/book` |
 | `send_deposit_link` | `/deposit-link` |
 | `capture_lead` | `/capture-lead` |
-| `find_services`, `my_invoices`, `send_invoice_link`, `message_owner`, `alert_owner`, `ask_owner`, `check_owner_reply`, `text_caller`, `business_notes` | `/skill` — the shared skills (docs/agent-kernel.md → "Skills"); works on catcher-routed and direct calls |
+| `find_services`, `my_invoices`, `send_invoice_link`, `message_owner`, `alert_owner`, `ask_owner`, `check_owner_reply`, `text_caller`, `my_visits`, `visit_times`, `move_visit`, `cancel_visit`, `business_notes` | `/skill` — the shared skills (docs/agent-kernel.md → "Skills"); works on catcher-routed and direct calls |
 | `transfer_call` (only when the owner's phone is valid E.164) | built in — warm transfer to the owner: rings 25 s, waits for a person (not voicemail, up to 35 s), briefs them privately, then connects; if they don't answer, the agent uses `message_owner` |
 | `end_call` | built in |
 
@@ -693,6 +693,19 @@ picks which; it can't pass words or links). To the number on file for a known ca
 caller ID; it answers their request on the call, so it isn't gated on marketing consent, but a
 number opted out on any contact of the business is never texted, nor a private number. At most
 3 a call.
+
+### Moving or cancelling a visit (`agent/skills/visits.ts`)
+
+"Can you move my wrap to Thursday?" **my_visits** finds the caller's upcoming visits (contacts at
+this business with their caller ID) and whether each can be moved or cancelled; **visit_times**
+offers open times (`on_or_after` for "Thursday or later"); **move_visit** moves it to the one they
+pick; **cancel_visit** cancels it once they clearly confirm (the agent offers to move it first).
+The work is done by the customer's own visit-link code (`services/visits/public.ts`), so the same
+rules apply: the business's visit settings (moving / cancelling allowed, the cut-off before a
+visit), only offered times, the owner notified, and a follow-up task on a cancel. The visit id the
+model passes is checked against the caller's own visits on every call. After a change the
+customer gets a text at the number on file, with their visit link to change it again. Phone only
+for now (the texting assistant books through the owner).
 
 ### Setup Marcus must do (once)
 

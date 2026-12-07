@@ -17,9 +17,9 @@ const marinaLlm = {
 describe("adding phone skills", () => {
   it("adds the default phone skills on the skill route, keeps her tools, and appends the section", () => {
     const plan = planAddSkills(marinaLlm, input);
-    expect(plan.added).toEqual(["message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller"]);
+    expect(plan.added).toEqual(["message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller", "my_visits", "visit_times", "move_visit", "cancel_visit"]);
     const tools = plan.llmPatch.general_tools as Array<Record<string, unknown>>;
-    expect(tools.map((t) => t.name)).toEqual(["quote_shrink_wrap", "end_call", "message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller"]);
+    expect(tools.map((t) => t.name)).toEqual(["quote_shrink_wrap", "end_call", "message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller", "my_visits", "visit_times", "move_visit", "cancel_visit"]);
     expect(tools[3]).toMatchObject({ type: "custom", url: "https://app.everdoer.com/api/retell/functions/skill", method: "POST", args_at_root: false });
     expect(Object.values(tools[3].headers as Record<string, string>)).toEqual(["s3cret"]);
     const prompt = plan.llmPatch.general_prompt as string;
@@ -30,6 +30,7 @@ describe("adding phone skills", () => {
     expect(prompt).toContain("call ask_owner");
     expect(prompt).toContain("check_owner_reply once");
     expect(prompt).toContain("call text_caller");
+    expect(prompt).toContain("call move_visit with the one they pick (never book a new visit instead)");
     expect(prompt).not.toContain("transfer_call");
   });
 
@@ -37,7 +38,7 @@ describe("adding phone skills", () => {
     const once = planAddSkills(marinaLlm, input);
     const again = planAddSkills({ general_prompt: once.llmPatch.general_prompt, general_tools: once.llmPatch.general_tools }, input);
     expect(again.added).toEqual([]);
-    expect(again.refreshed).toEqual(["message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller"]);
+    expect(again.refreshed).toEqual(["message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller", "my_visits", "visit_times", "move_visit", "cancel_visit"]);
     expect(again.promptChanged).toBe(false);
     expect(again.llmPatch).not.toHaveProperty("general_prompt");
     // A rerun with fewer skills keeps the lines for the ones she already has.

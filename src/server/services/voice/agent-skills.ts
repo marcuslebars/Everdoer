@@ -19,7 +19,7 @@ import { skillTools, transferTool } from "@/server/services/retell/receptionist-
 
 type Json = Record<string, unknown>;
 
-export const DEFAULT_SKILLS = ["alert_owner", "message_owner", "ask_owner", "check_owner_reply", "text_caller"] as const;
+export const DEFAULT_SKILLS = ["alert_owner", "message_owner", "ask_owner", "check_owner_reply", "text_caller", "my_visits", "visit_times", "move_visit", "cancel_visit"] as const;
 
 export const SKILLS_SECTION_START = "## Phone skills and returning callers (added by Everdoer)";
 /** The section's earlier headings: replaced in place on a rerun. */
@@ -47,6 +47,11 @@ export function skillsPromptSection(names: string[]): string {
   if (names.includes("ask_owner")) {
     lines.push(
       "- When the caller asks something only the owner can answer (can they fit me in Saturday, do they do this kind of job, can they do better on the price): say you'll check with the owner (it takes a few seconds) and call ask_owner right away in the same turn, with the question and the key details; don't wait for them to agree to hold. If the owner answers, tell the caller in your own words, without adding to it. If there's no reply yet, keep helping and then call check_owner_reply once; if there's still nothing, tell them the owner has their question and number and will get back to them. Never guess what the owner would say.",
+    );
+  }
+  if (names.includes("move_visit") || names.includes("cancel_visit")) {
+    lines.push(
+      "- When a caller wants to move or cancel a visit they have booked: call my_visits to see it. To move it, call visit_times, offer two or three times, and call move_visit with the one they pick (never book a new visit instead). To cancel, offer to move it first; cancel only once they clearly confirm, with cancel_visit. If it can't be changed (too close to the visit), say why and take a message.",
     );
   }
   if (names.includes("text_caller")) {
