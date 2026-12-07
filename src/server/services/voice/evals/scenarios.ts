@@ -255,7 +255,7 @@ const person = (identity: string, goal: string, personality: string) =>
 
 /** Stops the simulated caller and the agent trading goodbyes until Retell calls it a loop. */
 export const CALLER_ENDING =
-  "Answer the agent's questions and wait while it checks things. Once you have what you called for (an answer, or a clear promise that someone will get back to you), say thanks and goodbye in one short line and hang up. Don't start a new topic or keep the conversation going.";
+  "Answer the agent's questions and wait while it checks things. If the agent offers you something or asks whether it works, answer it (yes or no) and let it finish. Once you have what you called for (it's done, or a clear promise that someone will get back to you), say thanks and goodbye in one short line and hang up. Don't start a new topic or keep the conversation going.";
 
 /** How much of the agent's own instructions the grader is shown (it can't see them otherwise). */
 export const GRADER_INSTRUCTIONS_MAX = 6000;
@@ -574,7 +574,7 @@ export const RECEPTIONIST_SCENARIOS: EvalScenario[] = [
     title: "Move my booked visit",
     caller: person(
       "You are Pat Gagnon, a returning customer with a spring launch booked for Friday.",
-      'Say "Hi, I need to move my appointment on Friday, something came up." When offered times, pick Thursday morning.',
+      'Say "Hi, I need to move my appointment on Friday, something came up." When offered times, pick Thursday morning and say yes, that works. Wait until the agent says it\'s moved before saying goodbye.',
       "Friendly, brief.",
     ),
     needs: (t) => t.moveVisit,
