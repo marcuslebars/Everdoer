@@ -113,7 +113,7 @@ describe("registry", () => {
     const names = SKILLS.map((s) => s.name);
     expect(new Set(names).size).toBe(names.length);
     for (const s of SKILLS) expect(s.channels.length).toBeGreaterThan(0);
-    expect(skillsFor("voice").map((s) => s.name)).toEqual(["find_services", "my_invoices", "send_invoice_link", "message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller", "business_notes"]);
+    expect(skillsFor("voice").map((s) => s.name)).toEqual(["find_services", "my_invoices", "send_invoice_link", "message_owner", "alert_owner", "ask_owner", "check_owner_reply", "text_caller", "my_visits", "visit_times", "move_visit", "cancel_visit", "business_notes"]);
     expect(skillsFor("customer_sms").map((s) => s.name)).toEqual(["find_services"]);
   });
 

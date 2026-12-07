@@ -6,11 +6,12 @@
 import { businessNotes, alertOwner, messageOwner } from "./owner";
 import { askOwner, checkOwnerReply } from "./ask-owner";
 import { textCaller } from "./text-caller";
+import { cancelVisitSkill, moveVisit, myVisits, visitTimes } from "./visits";
 import { myInvoices, sendInvoiceLink } from "./invoices";
 import { findServices } from "./services";
 import type { Skill, SkillChannel, SkillContext, SkillResult } from "./types";
 
-export const SKILLS: Skill[] = [findServices, myInvoices, sendInvoiceLink, messageOwner, alertOwner, askOwner, checkOwnerReply, textCaller, businessNotes];
+export const SKILLS: Skill[] = [findServices, myInvoices, sendInvoiceLink, messageOwner, alertOwner, askOwner, checkOwnerReply, textCaller, myVisits, visitTimes, moveVisit, cancelVisitSkill, businessNotes];
 
 export function skillsFor(channel: SkillChannel): Skill[] {
   return SKILLS.filter((s) => s.channels.includes(channel));

@@ -1,7 +1,8 @@
 /**
  * Add Everdoer's phone skills to a hand-tuned Retell agent (docs/voice-evals.md → "Adding phone
  * skills"): by default alert_owner (emergencies), message_owner, ask_owner + check_owner_reply
- * (ask the owner a caller's question mid-call) and text_caller, plus a short prompt section on
+ * (ask the owner a caller's question mid-call), text_caller and the visit skills (move or cancel
+ * a booked visit), plus a short prompt section on
  * when to use them. Dry run first; --apply writes it to a new draft and publishes it.
  *
  *   npm run job:retell-add-skills -- --to agent_abc                    # dry run

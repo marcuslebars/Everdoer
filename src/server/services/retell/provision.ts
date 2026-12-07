@@ -215,6 +215,7 @@ function toolLines(tools: "marine" | "price_list", canTransfer: boolean): string
     ...(canTransfer ? ["- message_owner: when they'd rather leave a message, or a transfer didn't connect — it texts the owner right away."] : []),
     "- ask_owner: when the caller asks something only the owner can answer (can they fit me in Saturday, do they do this kind of job, can they do better on the price). Say you'll check (it takes a few seconds) and call it right away in the same turn; don't wait for them to agree to hold. If the owner answers, tell the caller in your own words without adding to it; if not yet, keep helping and call check_owner_reply once, then tell them the owner has their question and number. Never guess what the owner would say.",
     "- text_caller: when the caller asks you to text the booking page, website, address or hours. Never read out or make up a link.",
+    "- my_visits, visit_times, move_visit, cancel_visit: when a caller wants to move or cancel a visit they have booked. Find it with my_visits; to move it, offer two or three times from visit_times and move_visit the one they pick (never book a new visit instead); cancel only after they clearly confirm (offer to move it first). If it can't be changed, say why and take a message.",
     "- alert_owner: right away for an emergency (flooding, no heat in winter, gas smell, anything unsafe), then confirm their number. If anyone is in danger or they smell gas, tell them to hang up and call 9-1-1 first.",
   ];
 }

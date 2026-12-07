@@ -6,7 +6,7 @@ Two jobs for making the phone agents better without guessing:
   question, a booking, an emergency, "can I talk to a person", a discount push, "are you a
   robot", a trick prompt, a sales pitch, out of area, a reschedule, a complaint, French, a
   returning customer with a booked visit and a balance, a question only the owner can answer
-  (ask_owner), "text me your address" (text_caller), a vague caller; and for the outbound agent: books, bad time, "take me off your list", wrong person,
+  (ask_owner), "text me your address" (text_caller), moving a booked visit (move_visit), a vague caller; and for the outbound agent: books, bad time, "take me off your list", wrong person,
   "are you a robot") and grades each call against a checklist. It can compare models side by side
   without touching the live agent.
 - **`job:retell-copy-settings`** copies one agent's model and conversation feel onto another,
@@ -128,7 +128,8 @@ agent id, so they work on a dedicated line as they are): by default **alert_owne
 emergency: texts and emails the owner right now, once per call), **message_owner** (a
 message to the owner while the caller waits), **ask_owner** + **check_owner_reply** (text the
 owner the caller's question and tell the caller the reply while they hold) and **text_caller**
-(text the booking page, website, address or hours). `--only` picks others (`business_notes`,
+(text the booking page, website, address or hours) and **my_visits**, **visit_times**,
+**move_visit**, **cancel_visit** (move or cancel a booked visit). `--only` picks others (`business_notes`,
 the invoice skills…). `--transfer +1…` adds a warm transfer (`transfer_call`) to that number.
 Her other tools stay as they are; a tool with the same name is refreshed.
 

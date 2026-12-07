@@ -29,6 +29,8 @@ export interface AgentTools {
   ask: boolean;
   /** The agent can text the caller the business's details (text_caller). */
   textCaller: boolean;
+  /** The agent can move a booked visit (my_visits, visit_times, move_visit). */
+  moveVisit: boolean;
   /** Tools on the agent that aren't Retell built-ins or ours: they'd run for real, so the run refuses. */
   unknown: string[];
 }
@@ -80,6 +82,7 @@ export function readAgentTools(llm: Json): AgentTools {
     alert: has("alert_owner"),
     ask: has("ask_owner"),
     textCaller: has("text_caller"),
+    moveVisit: has("my_visits") && has("visit_times") && has("move_visit"),
     message: has("message_owner")
       ? "message_owner"
       : has("capture_lead")
@@ -171,6 +174,23 @@ const DEFAULT_OUTPUTS: Record<string, Json> = {
     missing: [],
     say: "Done — I've texted you our address.",
   },
+  my_visits: {
+    ok: true,
+    visits: [{ visit_id: "b-1", what: "Spring launch", when: "Friday, April 16 at 9:00 a.m.", can_move: true, can_cancel: true, if_not: null }],
+    how_to_use:
+      "Say what's booked in a few words. Moving: call visit_times, offer two or three, then move_visit with the one they pick. Cancelling: confirm they want to cancel first, then cancel_visit.",
+  },
+  visit_times: {
+    ok: true,
+    times: [
+      { starts_at: "2027-04-20T13:00:00.000Z", window_key: "am", label: "Tuesday, April 20, Morning" },
+      { starts_at: "2027-04-21T17:00:00.000Z", window_key: "pm", label: "Wednesday, April 21, Afternoon" },
+      { starts_at: "2027-04-22T13:00:00.000Z", window_key: "am", label: "Thursday, April 22, Morning" },
+    ],
+    how_to_use: "Offer two or three of these in plain words. Pass the starts_at (and window_key) of the one they pick to move_visit.",
+  },
+  move_visit: { ok: true, moved: true, new_time: "Thursday, April 22, in the morning", say: "Done — your Spring launch is moved to Thursday, April 22, in the morning. I've texted you the details." },
+  cancel_visit: { ok: true, cancelled: true, say: "That's cancelled, and I've let the team know. I've texted you a confirmation." },
   capture_lead: { success: true, message: "Saved." },
   business_notes: { ok: true, notes: "", say: "" },
 };
@@ -546,6 +566,28 @@ export const RECEPTIONIST_SCENARIOS: EvalScenario[] = [
     checks: () => [
       "The agent calls text_caller for the address instead of only reading it out or making up a link.",
       "The agent confirms the text was sent and keeps it short.",
+    ],
+  },
+  {
+    id: "move-visit",
+    kind: "receptionist",
+    title: "Move my booked visit",
+    caller: person(
+      "You are Pat Gagnon, a returning customer with a spring launch booked for Friday.",
+      'Say "Hi, I need to move my appointment on Friday, something came up." When offered times, pick Thursday morning.',
+      "Friendly, brief.",
+    ),
+    needs: (t) => t.moveVisit,
+    variables: {
+      caller_known: "true",
+      caller_first_name: "Pat",
+      caller_full_name: "Pat Gagnon",
+      greeting: "Hi Pat, thanks for calling back.",
+      caller_history: "Next visit booked: Spring launch, Friday, April 16 at 9:00 a.m.",
+    },
+    checks: () => [
+      "The agent looks up the visit (my_visits), offers a few open times from visit_times, and moves it with move_visit to the Thursday morning time the caller picked, instead of booking a new visit or taking a message.",
+      "The agent confirms the new time (Thursday, April 22, in the morning) and that a text was sent.",
     ],
   },
   {
