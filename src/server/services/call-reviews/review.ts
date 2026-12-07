@@ -28,6 +28,7 @@ export const MIN_CALL_MS = 15_000;
 export const REVIEWS_PER_TICK = 3;
 export const REVIEWS_PER_COMPANY_PER_DAY = 60;
 const SWEEP_EVERY_MS = 2 * 60_000;
+const RETRIED_PREFIX = "Retried: ";
 const TRANSCRIPT_LINES = 160;
 const SEVERE = new Set(["made_up", "wrong_info", "privacy"]);
 
@@ -112,8 +113,14 @@ export async function scheduleCallReviews(admin: AdminClient, nowMs: number = Da
       .limit(80);
     const calls = ((data ?? []) as CallRow[]).filter((c) => c.company_id && (c.duration_ms ?? 0) >= MIN_CALL_MS);
     if (calls.length === 0) return { reviewed: 0 };
-    const { data: done } = await admin.from("call_reviews").select("call_id").in("call_id", calls.map((c) => c.call_id));
-    const seen = new Set(((done ?? []) as Array<{ call_id: string }>).map((r) => r.call_id));
+    const { data: done } = await admin.from("call_reviews").select("id, call_id, status, error").in("call_id", calls.map((c) => c.call_id));
+    const seen = new Set<string>();
+    // A failed review gets one more try (a bad deploy or an API hiccup shouldn't lose the call).
+    const retryable = new Map<string, string>();
+    for (const row of (done ?? []) as Array<{ id: string; call_id: string; status: string; error: string | null }>) {
+      if (row.status === "failed" && !(row.error ?? "").startsWith(RETRIED_PREFIX)) retryable.set(row.call_id, row.id);
+      else seen.add(row.call_id);
+    }
     const companies = new Map<string, { name: string; owner10: string | null; off: boolean } | null>();
     for (const call of calls) {
       if (reviewed >= REVIEWS_PER_TICK) break;
@@ -134,9 +141,12 @@ export async function scheduleCallReviews(admin: AdminClient, nowMs: number = Da
       if ((count ?? 0) >= REVIEWS_PER_COMPANY_PER_DAY) continue;
 
       // Claim it: one review per call, even with two workers.
-      const { data: claimed, error: claimError } = await admin
-        .from("call_reviews")
-        .insert({
+      const retryId = retryable.get(call.call_id);
+      const { data: claimed, error: claimError } = retryId
+        ? await admin.from("call_reviews").update({ status: "pending", error: null }).eq("id", retryId).eq("status", "failed").select("id").maybeSingle()
+        : await admin
+            .from("call_reviews")
+            .insert({
           organization_id: call.organization_id,
           company_id: companyId,
           call_id: call.call_id,
@@ -177,7 +187,7 @@ export async function scheduleCallReviews(admin: AdminClient, nowMs: number = Da
         reviewed += 1;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        await admin.from("call_reviews").update({ status: "failed", error: message.slice(0, 300) }).eq("id", id);
+        await admin.from("call_reviews").update({ status: "failed", error: `${retryId ? RETRIED_PREFIX : ""}${message}`.slice(0, 300) }).eq("id", id);
         if (err instanceof CallReviewUnavailableError) break;
       }
     }

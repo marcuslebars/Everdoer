@@ -11,7 +11,7 @@ vi.mock("@/server/services/owner-channel/common", async (importOriginal) => ({
 }));
 vi.mock("@/server/services/usage", () => ({ recordAiUsageSafe: vi.fn(), recordUsageSafe: vi.fn() }));
 
-import type { CallReview } from "@/server/ai/call-reviewer";
+import { callReviewSchema, REVIEW_JSON_SCHEMA, type CallReview } from "@/server/ai/call-reviewer";
 import {
   businessFactsText,
   callReviewTranscript,
@@ -115,12 +115,29 @@ describe("reviewing calls", () => {
     expect(d.review).not.toHaveBeenCalled();
   });
 
-  it("a failed review is recorded and not retried; no transcript is skipped", async () => {
+  it("a failed review is tried once more, then left; no transcript is skipped", async () => {
     seed([call("c1"), call("empty", { raw_payload: {}, transcript: null })]);
     const d = { review: vi.fn(async () => { throw new Error("overloaded"); }), loadFacts: vi.fn(async () => facts) };
     await scheduleCallReviews(db.client, MON_930, { force: true, deps: d });
     expect(db.tables.call_reviews.find((r) => r.call_id === "c1")).toMatchObject({ status: "failed", error: "overloaded" });
     expect(db.tables.call_reviews.find((r) => r.call_id === "empty")).toMatchObject({ status: "skipped" });
+
+    await scheduleCallReviews(db.client, MON_930 + 180_000, { force: true, deps: d });
+    expect(d.review).toHaveBeenCalledTimes(2);
+    expect(db.tables.call_reviews.filter((r) => r.call_id === "c1")).toHaveLength(1);
+    expect(db.tables.call_reviews.find((r) => r.call_id === "c1")).toMatchObject({ status: "failed", error: "Retried: overloaded" });
+
+    await scheduleCallReviews(db.client, MON_930 + 360_000, { force: true, deps: d });
+    expect(d.review).toHaveBeenCalledTimes(2);
+  });
+
+  it("a review that failed can succeed on the retry", async () => {
+    seed([call("c1")]);
+    const failing = { review: vi.fn(async () => { throw new Error("400 bad schema"); }), loadFacts: vi.fn(async () => facts) };
+    await scheduleCallReviews(db.client, MON_930, { force: true, deps: failing });
+    const d = deps();
+    expect(await scheduleCallReviews(db.client, MON_930 + 180_000, { force: true, deps: d })).toEqual({ reviewed: 1 });
+    expect(db.tables.call_reviews.find((r) => r.call_id === "c1")).toMatchObject({ status: "done", error: null });
   });
 });
 
@@ -176,5 +193,26 @@ describe("what Your AI shows", () => {
     expect(weeklyReviewText({ assistant: "Marina", company: "A1", reviewed: 10, average: 4.2, flagged: [1, 2, 3, 4].map((n) => ({ caller: `C${n}`, what: `w${n}` })) })).toBe(
       "Marina's week at A1: 10 calls reviewed, average 4.2/5. 4 to look at: C1: w1; C2: w2; C3: w3 (+1 more). Open Your AI → Calls to review.",
     );
+  });
+});
+
+describe("the review schema sent to Claude", () => {
+  it("uses no keywords structured outputs reject (min/max, maxItems)", () => {
+    const text = JSON.stringify(REVIEW_JSON_SCHEMA);
+    for (const word of ["minimum", "maximum", "maxItems", "minItems", "maxLength", "minLength"]) expect(text).not.toContain(`"${word}"`);
+  });
+
+  it("clamps instead of failing when the model overshoots", () => {
+    const parsed = callReviewSchema.parse({
+      outcome: "quoted",
+      score: 9,
+      summary: "x".repeat(500),
+      issues: Array.from({ length: 8 }, () => ({ kind: "other", what: "w", quote: null })),
+      fix: null,
+    });
+    expect(parsed.score).toBe(5);
+    expect(parsed.summary).toHaveLength(400);
+    expect(parsed.issues).toHaveLength(6);
+    expect(callReviewSchema.parse({ outcome: "other", score: 0, summary: "s", issues: [], fix: null }).score).toBe(1);
   });
 });
