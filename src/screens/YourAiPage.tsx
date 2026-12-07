@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useCompanies } from "@/lib/api-hooks";
 import { AiReadinessCard } from "@/components/front-desk/AiReadinessCard";
 import { AiValueCard } from "@/components/your-ai/AiValueCard";
+import { CallReviewsCard } from "@/components/your-ai/CallReviewsCard";
 import { DoNotCallCard } from "@/components/your-ai/DoNotCallCard";
 import { cn } from "@/lib/utils";
 import { PerBusinessPicker } from "@/components/layout/PerBusinessPicker";
@@ -375,6 +376,8 @@ export default function YourAiPage() {
       <AiReadinessCard orgId={organizationId} companyId={effectiveCompanyId} hideDuringSetup={false} omit={["texts", "calls"]} />
 
       <AiValueCard orgId={organizationId} companyId={effectiveCompanyId} assistantName={data?.persona.name ?? null} />
+
+      <CallReviewsCard orgId={organizationId} companyId={effectiveCompanyId} canManage={canManage} />
 
       {isError ? (
         <ErrorBanner message="Couldn't load your AI's settings." onRetry={() => refetch()} />

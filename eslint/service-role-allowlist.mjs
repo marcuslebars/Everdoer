@@ -60,6 +60,8 @@ export const SERVICE_ROLE_ALLOWLIST = [
   "src/app/api/organizations/[organizationId]/companies/[companyId]/your-ai/route.ts",
   // "Call with Everly" + instructions: membership/role + contact visibility on the RLS client first (SANCTIONED EXCEPTION header).
   "src/app/api/organizations/[organizationId]/contacts/[contactId]/ai-call/route.ts",
+  // "Calls to review": membership/role + company-in-org on the RLS client first (SANCTIONED EXCEPTION header).
+  "src/app/api/organizations/[organizationId]/companies/[companyId]/call-reviews/route.ts",
   // "What your AI did": membership + company-in-org on the RLS client first; read-only (SANCTIONED EXCEPTION header).
   "src/app/api/organizations/[organizationId]/companies/[companyId]/ai-value/route.ts",
   // The do-not-call list: membership/role + company-in-org on the RLS client first (SANCTIONED EXCEPTION header).

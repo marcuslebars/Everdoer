@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/components/front-desk/AiReadinessCard", () => ({ AiReadinessCard: () => null }));
 vi.mock("@/components/your-ai/DoNotCallCard", () => ({ DoNotCallCard: () => null }));
 vi.mock("@/components/your-ai/AiValueCard", () => ({ AiValueCard: () => null }));
+vi.mock("@/components/your-ai/CallReviewsCard", () => ({ CallReviewsCard: () => null }));
 
 import type { YourAiView } from "@/lib/your-ai-api";
 

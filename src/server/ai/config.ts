@@ -55,3 +55,11 @@ export function getSmsAgentModel(): string {
 export function getOwnerAgentModel(): string {
   return process.env.AI_MODEL_OWNER_AGENT?.trim() || FRONT_DESK_DEFAULT_MODEL;
 }
+
+/**
+ * Reviewing each real AI call (docs/call-reviews.md): reads a transcript and grades it. The fast
+ * front-desk model by default; if you change it, set AI_PRICE_* to match.
+ */
+export function getCallReviewsModel(): string {
+  return process.env.AI_MODEL_CALL_REVIEWS?.trim() || FRONT_DESK_DEFAULT_MODEL;
+}

@@ -1385,6 +1385,81 @@ export type Database = {
           },
         ]
       }
+      call_reviews: {
+        Row: {
+          call_id: string
+          call_started_at: string | null
+          caller_phone_last10: string | null
+          company_id: string
+          contact_id: string | null
+          created_at: string
+          direction: string | null
+          dismissed_at: string | null
+          dismissed_by: string | null
+          error: string | null
+          fix: string | null
+          id: string
+          issues: Json
+          model: string | null
+          notified_at: string | null
+          organization_id: string
+          outcome: string | null
+          reviewed_at: string | null
+          score: number | null
+          status: string
+          summary: string | null
+          verdict: string | null
+        }
+        Insert: {
+          call_id: string
+          call_started_at?: string | null
+          caller_phone_last10?: string | null
+          company_id: string
+          contact_id?: string | null
+          created_at?: string
+          direction?: string | null
+          dismissed_at?: string | null
+          dismissed_by?: string | null
+          error?: string | null
+          fix?: string | null
+          id?: string
+          issues?: Json
+          model?: string | null
+          notified_at?: string | null
+          organization_id: string
+          outcome?: string | null
+          reviewed_at?: string | null
+          score?: number | null
+          status?: string
+          summary?: string | null
+          verdict?: string | null
+        }
+        Update: {
+          call_id?: string
+          call_started_at?: string | null
+          caller_phone_last10?: string | null
+          company_id?: string
+          contact_id?: string | null
+          created_at?: string
+          direction?: string | null
+          dismissed_at?: string | null
+          dismissed_by?: string | null
+          error?: string | null
+          fix?: string | null
+          id?: string
+          issues?: Json
+          model?: string | null
+          notified_at?: string | null
+          organization_id?: string
+          outcome?: string | null
+          reviewed_at?: string | null
+          score?: number | null
+          status?: string
+          summary?: string | null
+          verdict?: string | null
+        }
+        Relationships: []
+      }
       care_case_bookings: {
         Row: {
           booking_id: string

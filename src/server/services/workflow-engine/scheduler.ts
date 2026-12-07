@@ -11,6 +11,7 @@ import { processOwnerDigests } from "@/server/services/owner-digest";
 import { processDueOwnerCalls } from "@/server/services/owner-channel/calls";
 import { processDueSalesCalls } from "@/server/services/sales-calls/queue";
 import { scheduleQuoteFollowUps } from "@/server/services/sales-calls/quote-follow-up";
+import { scheduleCallReviews, sendWeeklyCallReviewTexts } from "@/server/services/call-reviews/review";
 import { sweepOwnerApprovals } from "@/server/services/owner-channel/notify";
 import { sweepUnansweredTexts } from "@/server/services/sms-agent/entry";
 import { sweepReceptionistDrift } from "@/server/services/voice/receptionist-drift";
@@ -409,6 +410,8 @@ export async function runScheduler(
   await guarded("owner calls", null, () => processDueOwnerCalls(admin, nowMs)); // scheduled "call Dave at 9" (docs/owner-call-requests.md)
   await guarded("quote follow-up calls", null, () => scheduleQuoteFollowUps(admin)); // queues follow-up calls on unanswered quotes (docs/sales-calls.md → "Quote follow-ups")
   await guarded("sales calls", null, () => processDueSalesCalls(admin)); // speed-to-lead, owner-requested and quote follow-up calls (docs/sales-calls.md)
+  await guarded("call reviews", null, () => scheduleCallReviews(admin)); // Claude reviews finished AI calls (docs/call-reviews.md)
+  await guarded("call review texts", null, () => sendWeeklyCallReviewTexts(admin)); // Monday text when calls needed a look
   await guarded("unanswered texts", null, () => sweepUnansweredTexts(admin, nowMs)); // re-run lost SMS-agent turns, else tell the owner once
   await guarded("receptionist drift", null, () => sweepReceptionistDrift(admin, nowMs)); // ≤ every 15 min: re-sync receptionists whose prices / hours / area changed
   // Daily operator health email (docs/operator-health.md) — at/after 07:30 BUSINESS_TIMEZONE,

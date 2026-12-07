@@ -172,7 +172,7 @@ function transcriptLine(m: Json): string | null {
  * The simulated call from a Retell test run's `transcript_snapshot` (its shape isn't documented,
  * so: the first list of turns found inside it), trimmed. PURE.
  */
-export function runTranscript(snapshot: unknown): string[] {
+export function runTranscript(snapshot: unknown, maxLines: number = MAX_TRANSCRIPT_LINES): string[] {
   const seen = new Set<unknown>();
   const find = (v: unknown, depth: number): Json[] | null => {
     if (!v || typeof v !== "object" || depth > 5 || seen.has(v)) return null;
@@ -194,7 +194,7 @@ export function runTranscript(snapshot: unknown): string[] {
   };
   const turns = find(snapshot, 0) ?? [];
   const lines = turns.map(transcriptLine).filter((l): l is string => !!l);
-  return lines.length > MAX_TRANSCRIPT_LINES ? [...lines.slice(0, MAX_TRANSCRIPT_LINES), `… (${lines.length - MAX_TRANSCRIPT_LINES} more)`] : lines;
+  return lines.length > maxLines ? [...lines.slice(0, maxLines), `… (${lines.length - maxLines} more)`] : lines;
 }
 
 export interface ModelResult {
