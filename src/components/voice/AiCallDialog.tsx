@@ -48,7 +48,7 @@ export function AiCallDialog({
   const blocker = !contact.phone?.trim()
     ? "Add a phone number to this contact to call them."
     : data?.doNotCall
-      ? `${firstName} is on your do-not-call list.`
+      ? `${firstName}'s number is on this business's do-not-call list (Your AI → Do-not-call list).`
       : hasInstructions && data && data.availability !== "enabled"
         ? data.unavailableReason
         : null;

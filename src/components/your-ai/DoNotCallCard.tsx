@@ -16,7 +16,7 @@ const smallBtn = "px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center
  * A "don't call me" on an AI call adds itself; the owner can add one (a customer asked by text or
  * in person) and take one off, with the reason (they asked to be called again, or a mistake).
  */
-export function DoNotCallCard({ orgId, companyId, canManage }: { orgId: string; companyId: string | null; canManage: boolean }) {
+export function DoNotCallCard({ orgId, companyId, companyName, canManage }: { orgId: string; companyId: string | null; companyName?: string | null; canManage: boolean }) {
   const list = useDoNotCallList(orgId, companyId);
   const add = useAddDoNotCall(orgId, companyId);
   const remove = useRemoveDoNotCall(orgId, companyId);
@@ -62,10 +62,10 @@ export function DoNotCallCard({ orgId, companyId, canManage }: { orgId: string; 
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-foreground flex items-center gap-2">
-            <PhoneOff className="w-4 h-4 text-muted-foreground" /> Do-not-call list
+            <PhoneOff className="w-4 h-4 text-muted-foreground" /> Do-not-call list{companyName ? ` · ${companyName}` : ""}
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Numbers your AI never calls. Anyone who says "don't call me" on an AI call is added automatically and kept for 3 years and 14 days, as Canada's telemarketing rules require.
+            Numbers your AI never calls{companyName ? ` for ${companyName}` : ""}. Each business has its own list. Anyone who says "don't call me" on an AI call is added automatically and kept for 3 years and 14 days, as Canada's telemarketing rules require.
           </p>
         </div>
         {canManage && !adding && (
@@ -103,7 +103,7 @@ export function DoNotCallCard({ orgId, companyId, canManage }: { orgId: string; 
       ) : list.isError ? (
         <p className="text-xs text-destructive">Couldn't load the list.</p>
       ) : !data || data.entries.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nobody's on the list.</p>
+        <p className="text-sm text-muted-foreground">Nobody's on {companyName ? `${companyName}'s` : "the"} list.</p>
       ) : (
         <ul className="divide-y divide-border">
           {data.entries.map((e) => (

@@ -76,7 +76,7 @@ describe("AiCallDialog", () => {
       calls: [{ id: "sc-9", status: "scheduled", reason: "owner_request", runAt: "2030-04-02T14:30:00Z", createdAt: "2030-04-01T12:00:00Z", instructions: "Ask about Tuesday", result: null }],
     });
     wrap(<AiCallDialog orgId="org-1" contact={contact} onClose={() => {}} />);
-    expect(await screen.findByText(/on your do-not-call list/i)).toBeInTheDocument();
+    expect(await screen.findByText(/on this business.s do-not-call list/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /call now/i })).toBeDisabled();
     expect(screen.getByText(/“Ask about Tuesday”/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /cancel this call/i }));
