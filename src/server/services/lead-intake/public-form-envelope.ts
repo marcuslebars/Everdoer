@@ -102,6 +102,13 @@ export const publicFormSubmissionSchema = z
       .transform((v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) ? v.trim() : undefined)),
     smsConsent: z.boolean().optional(),
     callConsent: z.boolean().optional(),
+    /**
+     * The visitor's live-demo session (docs/live-demo.md → "The call"), so the call they ask for
+     * can show its state on their page. Both or neither; checked by the route against the stored
+     * token, used only for the company the sessions belong to, and never copied into the lead.
+     */
+    demoSessionId: z.string().uuid().optional(),
+    demoSessionToken: z.string().max(100).optional(),
     /** The page the form sits on (parent page when embedded). */
     page: optionalTrimmed(2000),
     /** Origin of the site embedding the iframe, as observed by the hosted page. */

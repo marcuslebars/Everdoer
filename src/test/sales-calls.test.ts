@@ -316,6 +316,99 @@ describe("Everdoer's own callback (EVERDOER_CALLBACK_COMPANY_ID)", () => {
     expect(db.tables.sales_calls[0]).toMatchObject({ status: "scheduled", run_at: "2026-10-29T13:00:00.000Z" });
   });
 
+  describe("a visitor's live-demo session (docs/live-demo.md → The call)", () => {
+    const SESSION = "33333333-3333-4333-8333-333333333333";
+    const session = { id: SESSION, organizationId: ORG, companyId: CB };
+    let events: Array<{ type: string; payload: unknown }>;
+    beforeEach(() => {
+      db.tables.demo_sessions = [{ id: SESSION, organization_id: ORG, company_id: CB, status: "open", sales_call_id: null }];
+      events = [];
+      // Real call ids are uuids (the link refuses anything else); the fake's are "id-N".
+      const client = db.client as unknown as { from: (table: string) => { insert: (row: Record<string, unknown>) => unknown } };
+      const from = client.from.bind(client);
+      let n = 0;
+      client.from = (table) => {
+        const q = from(table);
+        if (table !== "sales_calls") return q;
+        const insert = q.insert.bind(q);
+        q.insert = (row) => insert({ id: `44444444-4444-4444-8444-${String(++n).padStart(12, "0")}`, ...row });
+        return q;
+      };
+      db.onRpc((name, args) => {
+        if (name === "append_demo_session_event") {
+          events.push({ type: String(args.p_type), payload: args.p_payload });
+          return { data: events.length + 1, error: null };
+        }
+        return { data: true, error: null };
+      });
+      process.env.EVERDOER_LIVE_DEMO_ENABLED = "1";
+    });
+    afterEach(() => {
+      delete process.env.EVERDOER_LIVE_DEMO_ENABLED;
+    });
+    const run = (over: Record<string, unknown> = {}) =>
+      maybeScheduleSpeedToLead(db.client, { organizationId: ORG, companyId: CB, contactId: "ct-1", envelope: envelope(), leadId: "lead-9", nowMs: WED_10AM, demoSession: session, ...over });
+
+    it("the call is linked to the session and the page is told it's ringing", async () => {
+      const r = await run();
+      expect(r).toMatchObject({ scheduled: true, placedNow: true });
+      expect(db.tables.demo_sessions[0].sales_call_id).toBe(db.tables.sales_calls[0].id);
+      expect(events).toEqual([{ type: "call.state", payload: { state: "ringing" } }]);
+    });
+
+    it("outside calling hours the page is told she'll call later, in words for the visitor", async () => {
+      await run({ nowMs: Date.parse("2026-10-29T01:45:00Z") });
+      expect(callContactWithMarina).not.toHaveBeenCalled();
+      expect(events).toHaveLength(1);
+      expect(events[0].payload).toMatchObject({ state: "not_placed" });
+      expect(JSON.stringify(events[0].payload)).not.toMatch(/Didn't call|Dana/);
+    });
+
+    it("a call that fails to place says so; the lead still goes through", async () => {
+      callContactWithMarina.mockRejectedValue(new Error("retell 500"));
+      const r = await run();
+      expect(r.scheduled).toBe(true);
+      expect(events).toHaveLength(1);
+      expect(events[0].payload).toMatchObject({ state: "not_placed" });
+      expect(JSON.stringify(events[0].payload)).not.toContain("retell 500");
+    });
+
+    it("a session of another company or organization is not linked and hears nothing", async () => {
+      await run({ demoSession: { ...session, companyId: CO } });
+      expect(db.tables.demo_sessions[0].sales_call_id).toBeNull();
+      db.tables.sales_calls.length = 0;
+      await run({ demoSession: { ...session, organizationId: "org-2" } });
+      expect(db.tables.demo_sessions[0].sales_call_id).toBeNull();
+      expect(events).toEqual([]);
+      expect(callContactWithMarina).toHaveBeenCalledTimes(2);
+      // Refused here, before the database is asked.
+      expect(db.queries.filter((q) => q.table === "demo_sessions")).toHaveLength(0);
+    });
+
+    it("with no session the call-back is exactly what it was", async () => {
+      const r = await run({ demoSession: undefined });
+      expect(r).toMatchObject({ scheduled: true, placedNow: true });
+      expect(db.tables.demo_sessions[0].sales_call_id).toBeNull();
+      expect(events).toEqual([]);
+    });
+
+    it("a link that can't be written changes nothing about the call", async () => {
+      db.failNext("demo_sessions", "update", { message: "boom" });
+      const r = await run();
+      expect(r).toMatchObject({ scheduled: true, placedNow: true });
+      expect(events).toEqual([]);
+      // Not linked, so the page isn't looked for either: the failed write is the only query.
+      expect(db.queries.filter((q) => q.table === "demo_sessions").map((q) => q.op)).toEqual(["update"]);
+    });
+
+    it("for any other company's lead the session is ignored", async () => {
+      delete process.env.EVERDOER_CALLBACK_COMPANY_ID;
+      await run();
+      expect(db.tables.demo_sessions[0].sales_call_id).toBeNull();
+      expect(events).toEqual([]);
+    });
+  });
+
   it("any other company keeps the normal delay and the normal prompt", async () => {
     delete process.env.EVERDOER_CALLBACK_COMPANY_ID;
     const r = await maybeScheduleSpeedToLead(db.client, { organizationId: ORG, companyId: CB, contactId: "ct-1", envelope: envelope(), leadId: "lead-9", nowMs: WED_10AM });

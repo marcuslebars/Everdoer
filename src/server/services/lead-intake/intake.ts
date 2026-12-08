@@ -540,6 +540,12 @@ export interface HandleLeadIntakeOptions {
      */
     paidActionsVerified?: boolean;
   };
+  /**
+   * The live-demo session this submission came from, ALREADY verified by the caller (the public
+   * form route checked its token and its company). The call it asks for is linked to it so the
+   * visitor's page can show the call's state (demo-sessions/call.ts). Omitted everywhere else.
+   */
+  demoSession?: { id: string; organizationId: string; companyId: string };
 }
 
 export async function handleLeadIntake(
@@ -626,6 +632,7 @@ export async function handleLeadIntake(
         envelope,
         leadId,
         verified: options.workflowTrigger?.paidActionsVerified !== false,
+        demoSession: options.demoSession,
       });
     } catch (err) {
       console.error("[intake] enrichment failed (lead kept in raw_leads):", err);

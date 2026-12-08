@@ -1,3 +1,4 @@
+import { verifiedDemoSession } from "@/server/services/demo-sessions/call";
 import { NextResponse } from "next/server";
 
 import { handleLeadIntake } from "@/server/services/lead-intake/intake";
@@ -232,6 +233,12 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     companySlug: form.company.slug,
   });
 
+  // (8b) The live demo (docs/live-demo.md → "The call"): a visitor's session rides along so the
+  //      call they ask for can show its state on their page. Used only when the live demo is on,
+  //      the form is the company's the sessions belong to, and the token matches the session.
+  //      Anything else is ignored without a word: the lead and the call go ahead as always.
+  const demoSession = await verifiedDemoSession(parsed.data.demoSessionId, parsed.data.demoSessionToken, form);
+
   // (9) The SAME durable intake path as every other lead, with the tenant pinned. A throw
   //     here means the durable write failed → 500 (never a false success).
   let result;
@@ -241,6 +248,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       // Customer-facing paid automations (instant-reply SMS, call_lead) only run when
       // the bot check actually verified — not when Turnstile is unset or degraded.
       workflowTrigger: { source: PUBLIC_FORM_SOURCE, paidActionsVerified: turnstile.ok && !turnstile.degraded },
+      ...(demoSession ? { demoSession } : {}),
     });
   } catch (err) {
     console.error(

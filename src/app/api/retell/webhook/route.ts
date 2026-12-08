@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { noteDemoCallState } from "@/server/services/demo-sessions/call";
 import { enqueueInboundWebhookJob } from "@/server/services/inbound-webhook-jobs";
 import { logRetellPayload } from "@/server/services/retell/auth";
 import { getRetellConfig } from "@/server/services/retell/config";
@@ -54,6 +55,13 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   const event = readString(payload, ["event"]);
+  // The live demo (docs/live-demo.md → "The call"): a call a visitor's page is waiting on tells
+  // that page it connected, and that it ended. Retell sends call_started only for a call that
+  // connected, and call_ended for every call. The session is found from the id WE put in the
+  // call's metadata when we placed it. Best-effort and inert unless the live demo is on.
+  if (event === "call_started" || event === "call_ended") {
+    await noteDemoCallState(readString(payload, ["call.metadata.salesCallId"]), event === "call_started" ? "connected" : "ended");
+  }
   if (event === "call_started") {
     // The owner's "📞 answering a call from…" text. Best-effort: never fail or delay the ACK.
     try {

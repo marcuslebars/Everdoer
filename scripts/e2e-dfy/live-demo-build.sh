@@ -28,6 +28,11 @@ export EVERDOER_CALLBACK_COMPANY_ID="${EVERDOER_CALLBACK_COMPANY_ID:-e2e0d000-00
 export TURNSTILE_SECRET_KEY="e2e-turnstile-secret"
 export TURNSTILE_SITE_KEY="e2e-turnstile-site-key"
 export DEMO_BUILD_DAILY_CAP="${DEMO_BUILD_DAILY_CAP:-40}"
+# "Have Everly call me" from a page with a session (docs/live-demo.md → "The call"): outbound
+# calls go to the Retell fake, and the driver signs call_started / call_ended the way Retell does.
+export RETELL_OUTBOUND_ENABLED=1
+export RETELL_FROM_NUMBER="+12495550100"
+export RETELL_SALES_AGENT_ID="agent_e2e_sales"
 port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 if [ "${E2E_SKIP_START:-0}" != 1 ]; then
   scripts/e2e-dfy/stop.sh >/dev/null 2>&1 || true

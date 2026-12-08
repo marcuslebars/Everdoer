@@ -75,8 +75,8 @@ visitor who hasn't bought yet.
 | --- | --- | --- | --- | --- |
 | 29a | platform | Sessions, the event log, the stream, `screen.show`, the operator job | | **done** |
 | 29b | platform | Preview builds: the build runner, `build.*` events, the agent card | 29a | **done** (website only; a Google listing is still to come) |
-| 29c | site | The "watch it build" section and the agent card | 29b | planned (its one platform part, `GET /api/public/demo/config`, is done) |
-| 29d | platform | The call joins the session: `call.state` events, Everly's screen tools | 29a | planned |
+| 29c | site | The "watch it build" section and the agent card | 29b | built, open for review (crankleads-system #33); its platform part, `GET /api/public/demo/config`, is **done** (#325) |
+| 29d | platform | The call joins the session. Part 1: the link and `call.state` events. Part 2: Everly's screen tools | 29a | part 1 **built** (this branch); part 2 planned |
 | 29e | site | The call card and follow mode | 29d (can be built against the job in 29a) | planned |
 | 29f | platform | Practice chats and the score on the card | 29b | planned |
 | 29g | site | Homepage redesign around the live pieces | 29c, 29e | planned |
@@ -187,6 +187,12 @@ linked, the call's state shows on their page, and Everly can bring a section int
 `job:retell-sales-agent`), the tool plumbing (`retell/functions.ts`: the tenant and the call come
 from Retell's `call` object, never from the model's arguments), the webhook
 (`/api/retell/webhook`: `call_started`, `call_analyzed`).
+
+**Two parts.** Part 1 is everything below except the two tools and the prompt section: the
+form's two fields, the link, `call.state`, the session ending with the call. It changes nothing
+about the voice agent, so it ships with a migration and no Retell step. Part 2 is the two tools
+and the prompt section; it needs `job:retell-sales-agent` run again (yours to run) and the
+voice evals, so it is its own PR. 29e's call card needs only part 1.
 
 **Add.**
 - The call-back form may carry `{ demoSessionId, demoSessionToken }`. Only for the Everdoer

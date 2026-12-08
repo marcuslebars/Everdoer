@@ -36,6 +36,11 @@ vi.mock("@/server/services/rate-limit", () => ({
   enforceRateLimit: (...args: unknown[]) => enforceRateLimit(...args),
 }));
 
+const verifiedDemoSession = vi.fn();
+vi.mock("@/server/services/demo-sessions/call", () => ({
+  verifiedDemoSession: (...args: unknown[]) => verifiedDemoSession(...args),
+}));
+
 import { GET, OPTIONS, POST } from "@/app/api/public/forms/[formKey]/route";
 
 const KEY = `evpk_${"a".repeat(48)}`;
@@ -83,6 +88,7 @@ beforeEach(() => {
   listPublicServiceLabels.mockReset().mockResolvedValue(["Driveway clearing", "Salting"]);
   touchPublicFormKey.mockReset().mockResolvedValue(undefined);
   enforceRateLimit.mockReset().mockResolvedValue(null);
+  verifiedDemoSession.mockReset().mockResolvedValue(null);
   delete process.env.TURNSTILE_SECRET_KEY;
   delete process.env.APP_BASE_URL;
 });
@@ -387,5 +393,45 @@ describe("trustedClientIp", () => {
     expect(trustedClientIp(r("6.6.6.6, 198.51.100.7, 10.0.0.1, 100.64.0.3"))).toBe("198.51.100.7");
     expect(trustedClientIp(new Request("https://x/", { headers: { "x-real-ip": "198.51.100.8" } }))).toBe("198.51.100.8");
     expect(trustedClientIp(new Request("https://x/"))).toBeNull();
+  });
+});
+
+describe("POST — a live-demo session rides along (docs/live-demo.md → The call)", () => {
+  const SESSION = "33333333-3333-4333-8333-333333333333";
+  const TOKEN = `evds_${"t".repeat(43)}`;
+
+  it("a verified session is handed to intake; its token is in neither the envelope nor the stored body", async () => {
+    verifiedDemoSession.mockResolvedValue({ id: SESSION, organizationId: "org-K", companyId: "co-K" });
+    const res = await POST(post({ ...goodBody, demoSessionId: SESSION, demoSessionToken: TOKEN }), ctx);
+    expect(res.status).toBe(200);
+    expect(verifiedDemoSession).toHaveBeenCalledWith(SESSION, TOKEN, expect.objectContaining({ organizationId: "org-K", companyId: "co-K" }));
+    const [rawBody, envelope, options] = handleLeadIntake.mock.calls[0];
+    expect((options as { demoSession?: unknown }).demoSession).toEqual({ id: SESSION, organizationId: "org-K", companyId: "co-K" });
+    expect(String(rawBody) + JSON.stringify(envelope)).not.toContain(TOKEN);
+    expect(String(rawBody) + JSON.stringify(envelope)).not.toContain(SESSION);
+    expect(JSON.stringify(await res.json())).not.toContain(TOKEN);
+  });
+
+  it("a session that doesn't check out is dropped without a word: same 200, same lead, no session", async () => {
+    const res = await POST(post({ ...goodBody, demoSessionId: SESSION, demoSessionToken: TOKEN }), ctx);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { ok: true, leadId: "lead_abc" } });
+    expect(handleLeadIntake.mock.calls[0][2]).not.toHaveProperty("demoSession");
+  });
+
+  it("a refused submission never reaches the session check", async () => {
+    resolvePublicFormKey.mockResolvedValue(form({ allowedOrigins: ["https://kirksnow.ca"] }));
+    const refused = await POST(post({ ...goodBody, demoSessionId: SESSION, demoSessionToken: TOKEN }, { origin: "https://evil.example" }), ctx);
+    expect(refused.status).toBe(403);
+    resolvePublicFormKey.mockResolvedValue(null);
+    await POST(post({ ...goodBody, demoSessionId: SESSION, demoSessionToken: TOKEN }), ctx);
+    expect(verifiedDemoSession).not.toHaveBeenCalled();
+    expect(handleLeadIntake).not.toHaveBeenCalled();
+  });
+
+  it("a malformed session id is a 400 like any other bad field", async () => {
+    const res = await POST(post({ ...goodBody, demoSessionId: "nope", demoSessionToken: TOKEN }), ctx);
+    expect(res.status).toBe(400);
+    expect(handleLeadIntake).not.toHaveBeenCalled();
   });
 });
