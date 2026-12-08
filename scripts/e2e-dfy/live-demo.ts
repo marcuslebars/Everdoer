@@ -44,6 +44,7 @@ const ORG = "e2e0d000-0000-4000-8000-0000000000a1";
 const ANON_KEY = env("NEXT_PUBLIC_SUPABASE_ANON_KEY");
 const SITE = "https://everdoer.com";
 const SESSIONS = "/api/public/demo/sessions";
+const CONFIG = "/api/public/demo/config";
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -217,6 +218,25 @@ async function main(): Promise<number> {
   check("preflight from another site gets no allowed origin", !preflightEvil.headers["access-control-allow-origin"], `${preflightEvil.headers["access-control-allow-origin"]}`);
   const evil = await send(NEXT_PORT, "POST", SESSIONS, { origin: "https://evil.example", "x-forwarded-for": "203.0.113.2", "content-type": "application/json" }, "{}");
   check("a page on another site can't open a session", evil.status === 403, `${evil.status}`);
+  // ── 1b. what is on: the page's first question (docs/live-demo.md → "The routes") ────────
+  const fixedBefore = psql("select (select count(*) from public.rate_limit_buckets) || '|' || (select count(*) from public.demo_sessions)");
+  const config = await send(NEXT_PORT, "GET", CONFIG, fromSite("203.0.113.2"));
+  check(
+    "config → 200: the live demo is on and no preview is offered (its switch is off in this run)",
+    config.status === 200 && config.body === '{"data":{"preview":null}}' && config.headers["access-control-allow-origin"] === SITE,
+    `${config.status} ${config.body}`,
+  );
+  check(
+    "…a browser may keep that answer for a minute, per origin",
+    config.headers["cache-control"] === "public, max-age=60" && String(config.headers.vary ?? "").toLowerCase().includes("origin"),
+    `${config.headers["cache-control"]} vary=${config.headers.vary}`,
+  );
+  const configEvil = await send(NEXT_PORT, "GET", CONFIG, { origin: "https://evil.example", "x-forwarded-for": "203.0.113.2" });
+  check("config tells a page on another site nothing", configEvil.status === 403 && !configEvil.headers["access-control-allow-origin"] && !configEvil.body.includes("preview"), `${configEvil.status} ${configEvil.body}`);
+  const asked = await Promise.all(Array.from({ length: 40 }, () => send(NEXT_PORT, "GET", CONFIG, fromSite("203.0.113.2"))));
+  const fixedAfter = psql("select (select count(*) from public.rate_limit_buckets) || '|' || (select count(*) from public.demo_sessions)");
+  check("asking 40 more times is never limited and writes nothing (no limiter row, no session)", asked.every((r) => r.status === 200) && fixedAfter === fixedBefore, `${asked.filter((r) => r.status !== 200).length} refused; ${fixedBefore} → ${fixedAfter}`);
+
   // ── 14. preview builds have their own switch (off in this run) ─────────────────────────
   const buildOff = await send(NEXT_PORT, "POST", `${SESSIONS}/${warm.sessionId}/build`, fromSite("203.0.113.2", { "content-type": "application/json", authorization: `Bearer ${warm.token}` }), JSON.stringify({ website: "northshoresnow.ca", turnstileToken: "x" }));
   check("the preview-build route is off until its own switch is set → 404, nothing queued", buildOff.status === 404 && psql("select count(*) from public.demo_builds") === "0", `${buildOff.status}`);

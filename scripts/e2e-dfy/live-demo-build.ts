@@ -49,6 +49,7 @@ const ANON_KEY = env("NEXT_PUBLIC_SUPABASE_ANON_KEY");
 const SITE = "https://everdoer.com";
 const SESSIONS = "/api/public/demo/sessions";
 const PASS = "e2e-pass";
+const SITE_KEY = env("TURNSTILE_SITE_KEY");
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -296,6 +297,12 @@ async function main(): Promise<number> {
     "preflight from everdoer.com → 204, POST with Authorization allowed, no credentials",
     preflight.status === 204 && preflight.headers["access-control-allow-origin"] === SITE && String(preflight.headers["access-control-allow-methods"]).includes("POST") && allowHeaders.includes("authorization") && !preflight.headers["access-control-allow-credentials"],
     `${preflight.status} ${preflight.headers["access-control-allow-methods"]}`,
+  );
+  const config = await send(NEXT_PORT, "GET", "/api/public/demo/config", fromSite("203.0.113.2"));
+  check(
+    "config offers the preview with the bot check's site key, and never the secret",
+    config.status === 200 && config.body === JSON.stringify({ data: { preview: { turnstileSiteKey: SITE_KEY } } }) && !config.body.includes(env("TURNSTILE_SECRET_KEY")),
+    `${config.status} ${config.body}`,
   );
   const s1 = await openSession("203.0.113.2");
   const evil = await startBuild(s1, "northshoresnow.ca", { origin: "https://evil.example" });

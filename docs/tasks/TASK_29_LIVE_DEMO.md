@@ -75,7 +75,7 @@ visitor who hasn't bought yet.
 | --- | --- | --- | --- | --- |
 | 29a | platform | Sessions, the event log, the stream, `screen.show`, the operator job | | **done** |
 | 29b | platform | Preview builds: the build runner, `build.*` events, the agent card | 29a | **done** (website only; a Google listing is still to come) |
-| 29c | site | The "watch it build" section and the agent card | 29b | planned |
+| 29c | site | The "watch it build" section and the agent card | 29b | planned (its one platform part, `GET /api/public/demo/config`, is done) |
 | 29d | platform | The call joins the session: `call.state` events, Everly's screen tools | 29a | planned |
 | 29e | site | The call card and follow mode | 29d (can be built against the job in 29a) | planned |
 | 29f | platform | Practice chats and the score on the card | 29b | planned |
@@ -152,6 +152,12 @@ one thumb), working at 1280.
 `session.ended`; about 80 lines, unit-tested with a fake stream), the section, the card, and the
 states around them: off (platform says 404: the section is not rendered), busy (cap reached),
 failed (the platform's sentence, plus "try the call instead"), and reduced motion.
+
+**How the page knows what is on.** It asks `GET /api/public/demo/config` once when it loads
+([live-demo.md → The routes](../live-demo.md#the-routes)): 404 → the live demo is off, render
+none of it; `preview: null` → leave this section out; otherwise the answer carries the bot
+check's site key. The site needs no flag or key of its own, so the platform's switches are the
+only switches.
 
 **What 29b needs from the page** ([live-demo.md → Preview builds](../live-demo.md#preview-builds)):
 a Turnstile widget (the site key that pairs with the platform's secret, with everdoer.com in its

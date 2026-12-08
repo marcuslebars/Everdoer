@@ -44,6 +44,26 @@ export function previewBuildsEnabled(env: Env = process.env): boolean {
   return liveDemoEnabled(env) && env.EVERDOER_LIVE_DEMO_BUILDS?.trim() === "1";
 }
 
+/**
+ * The site key the page's bot check is drawn with: TURNSTILE_SITE_KEY, else
+ * VITE_TURNSTILE_SITE_KEY (the same two variables, in the same order, as
+ * dfy/site-public.ts → turnstileSiteKey). It pairs with TURNSTILE_SECRET_KEY and is public by
+ * design: every page that shows the check prints it.
+ */
+export function demoTurnstileSiteKey(env: Env = process.env): string | null {
+  return env.TURNSTILE_SITE_KEY?.trim() || env.VITE_TURNSTILE_SITE_KEY?.trim() || null;
+}
+
+/**
+ * Would a preview build be accepted for a visitor right now, limits and the daily cap aside?
+ * Both switches, the two secrets a build never runs without (the build route answers 503
+ * without them, read the same way) and a site key for the page's bot check: with no key the page
+ * can't get a token, so every build would be refused.
+ */
+export function previewOffered(env: Env = process.env): boolean {
+  return previewBuildsEnabled(env) && Boolean(env.ANTHROPIC_API_KEY) && Boolean(env.TURNSTILE_SECRET_KEY) && demoTurnstileSiteKey(env) !== null;
+}
+
 /** Builds allowed in any 24 hours, everyone together: DEMO_BUILD_DAILY_CAP (0 to 5000), default 60. 0 = none. */
 export function demoBuildDailyCap(env: Env = process.env): number {
   return wholeNumber(env.DEMO_BUILD_DAILY_CAP, 60, 0, 5000);

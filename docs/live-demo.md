@@ -73,6 +73,16 @@ plus a `retry: 3000` line at the start and a `: ping` comment every 15 seconds o
 All are public (no login), switched off unless `EVERDOER_LIVE_DEMO_ENABLED=1`, and callable
 from a browser only by the sites in `EVERDOER_SITE_ORIGINS` (CORS, never with credentials).
 
+**`GET /api/public/demo/config`** → `200 { data: { preview: { turnstileSiteKey } | null } }`:
+what is on right now. The page asks once when it loads, before it shows anything live. `preview`
+is `null` when a preview build would be refused for everyone (its switch is off, a key it needs
+isn't set, or there is no site key for the page's bot check); otherwise it carries that site key
+(`TURNSTILE_SITE_KEY`, else `VITE_TURNSTILE_SITE_KEY`: the one that pairs with
+`TURNSTILE_SECRET_KEY`). It reads the environment and nothing else, so it has no rate limit and
+a browser may keep the answer for a minute (`Cache-Control: public, max-age=60`). It says nothing
+about today's limits: a page that is offered the preview can still be told `daily_limit` or
+`busy` when it asks for a build.
+
 **`POST /api/public/demo/sessions`** with an optional `{ "source": "home" }` (a short label for
 the page, never an address) → `201 { data: { sessionId, token, expiresAt, eventsPath } }`.
 
@@ -85,14 +95,23 @@ and its own section: [Preview builds](#preview-builds).
 
 What a page should do:
 
+- Ask `config` when it loads. A 404 means the live demo is off: show none of the live parts.
+  `preview: null` means leave the preview out. An error or no answer is treated the same way
+  (nothing live is shown), so a platform outage never leaves a dead box on the page.
 - Open a session when the visitor starts something live (asks for the call, starts a preview),
   not on page load.
 - Read the stream with `fetch` and a reader. Keep the last `id` seen. When the connection
   closes without a `session.ended`, wait the `retry` time and reconnect with `Last-Event-ID`.
 - Stop for good on `session.ended`, and on a 404 (the session is gone: open a new one if the
   visitor starts again).
+- Hold the stream only while there is something to watch (a build, later a call). When the
+  build's card or failure has arrived, close it; for the next build in the same session, open it
+  again with `Last-Event-ID` set to the last event seen, before asking for the build. An open
+  stream is a query every two seconds on our side, and a visitor reading their card for ten
+  minutes needs none.
 - Show `label` as text, never as HTML.
-- If either route answers 404 on the first call, the feature is off: hide the live parts.
+- If a route answers 404 on the first call after `config` said yes, the feature has been switched
+  off since: hide the live parts.
 
 ## Limits
 
@@ -104,6 +123,7 @@ What a page should do:
 | Events in a session | 500 (ending a session always fits) |
 | An event's payload | 3,500 bytes (the database refuses over 4,000) |
 | Request body | 2 KB (6 KB for a build: it carries the bot-check token) |
+| `config` | no limit: it reads no database (the shared limiter would be its only query) |
 | A session | open for `DEMO_SESSION_TTL_MINUTES` (default 120) |
 | A stream connection | 5 minutes, then the page reconnects |
 | Preview builds | see [their own limits](#limits-on-builds) |
@@ -300,7 +320,7 @@ build is deleted with its session.
 
 1. Run migration `20261210100000_demo_sessions.sql`. Rollback:
    `supabase/rollback/20261210100000_demo_sessions.down.sql`.
-2. Deploy. With nothing else set, both routes answer 404 and nothing is written.
+2. Deploy. With nothing else set, every route answers 404 and nothing is written.
 3. Check it from a terminal before switching it on (this talks to the database directly):
    `npm run job:demo-session` says whose sessions these will be. It needs
    `EVERDOER_CALLBACK_COMPANY_ID` (printed by `job:everdoer-callback-setup`; already set where
@@ -308,6 +328,8 @@ build is deleted with its session.
 4. Set `EVERDOER_LIVE_DEMO_ENABLED=1` on the **web** service. `EVERDOER_SITE_ORIGINS` already
    lists everdoer.com; add a staging or local origin there if a page elsewhere needs to call.
 5. Test end to end:
+   - `curl -i https://api.everdoer.com/api/public/demo/config` answers 200 (404 = the switch or
+     `EVERDOER_CALLBACK_COMPANY_ID` isn't set on the web service).
    - `railway run --service Everdoer -- npm run job:demo-session -- --open` prints a session
      id, a token and a `curl` line. Run the `curl` line in a second terminal: you should see
      `session.started` straight away.
@@ -337,7 +359,10 @@ build is deleted with its session.
    [the runbook's warning](EVERDOER_RUNBOOK.md#abuse-controls-on-unauthenticated-routes) first:**
    setting it also starts enforcing the check on the booking, waitlist and website lead forms.
 6. Set `EVERDOER_LIVE_DEMO_BUILDS=1` on the **web** service, and `DEMO_BUILD_DAILY_CAP` if 60
-   a day isn't the number you want.
+   a day isn't the number you want. `curl https://api.everdoer.com/api/public/demo/config` now
+   shows `"preview":{"turnstileSiteKey":"…"}`. If it still shows `"preview":null`, one of the
+   four is missing there: this switch, `ANTHROPIC_API_KEY`, `TURNSTILE_SECRET_KEY`, or the site
+   key (`TURNSTILE_SITE_KEY` or `VITE_TURNSTILE_SITE_KEY`).
 7. To switch builds off: unset `EVERDOER_LIVE_DEMO_BUILDS`. A build that is running finishes.
 
 ## The operator job
@@ -370,7 +395,8 @@ counts toward the daily cap like any build. It refuses the addresses the route r
 
 - `npm run test`: `src/test/demo-session-{events,stream,store,routes}.test.ts` (the catalogue
   and wire format; replay, follow and every way a stream stops, on a test clock; the service
-  layer; both routes).
+  layer; both routes) and `demo-config-route` (off, origins, when the preview is offered, the
+  secret never sent, no database call).
 - `npm run test`, preview builds: `demo-card` (what the card may say, each rule line against
   the prompt, rows that always fit an event), `business-reader`, `demo-website` (the
   addresses), `demo-build-runner` (the event order, what is stored and never sent, every way a
@@ -400,7 +426,8 @@ counts toward the daily cap like any build. It refuses the addresses the route r
 the switches and limits, `store.ts` and `build-store.ts` the two service-role files, `stream.ts`
 the stream, `live.ts` this instance's open streams, `http.ts` what the routes share, `build.ts`
 the build's runner, `card.ts` the card and its rows, `website.ts` the addresses),
-`src/server/ai/business-reader.ts`, `src/app/api/public/demo/sessions/route.ts`,
+`src/server/ai/business-reader.ts`, `src/app/api/public/demo/config/route.ts`,
+`…/demo/sessions/route.ts`,
 `…/[sessionId]/events/route.ts` and `…/[sessionId]/build/route.ts`,
 `src/server/jobs/demo-session.ts` and `demo-build.ts`, `runLiveDemoPasses` in
 `workflow-engine/scheduler.ts`, migrations `20261210100000_demo_sessions.sql` and
