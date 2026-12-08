@@ -254,9 +254,63 @@ limiter keys on it). No fakes are involved: nothing here calls a third party. Ab
   `expired`; nothing can be written to either.
 - The thirteenth session from one visitor in ten minutes is refused by the real limiter.
 - The job: status, `--open`, `--end`, `--purge` (dry run, then `--apply`).
+- The preview-build route answers 404: it has its own switch, which this run leaves off.
 - Last, a stream left quiet since the start has had its keep-alive comment and is still open.
 
 To check a production build instead of `next dev`: stop the stack's Next (`$E2E_ROOT/next.pid`),
 `npm run build`, start `npx next start -p $E2E_NEXT_PORT -H 127.0.0.1` with `env.sh` sourced and
 the two variables above exported, then `E2E_SKIP_START=1 scripts/e2e-dfy/live-demo.sh`. Make
 sure the old process has really gone first (a port still held by it answers with the old code).
+
+## Preview builds (`live-demo-build.sh` / `live-demo-build.ts`)
+
+`scripts/e2e-dfy/live-demo-build.sh` starts a fresh stack on the same ports (571xx) with its own
+data (`/var/tmp/e2e-ldb`), the live demo and `EVERDOER_LIVE_DEMO_BUILDS=1` switched on, a
+Turnstile secret and `DEMO_BUILD_DAILY_CAP=40`, then drives docs/live-demo.md → "Preview builds"
+end to end: the real route and runner in Next, the real crawler behind the SSRF guard, the real
+limiter. The model, Cloudflare and the websites are the fakes, and they are where the hostile
+cases come from. About a minute.
+
+The fakes it adds (`fakes.mjs`, hosts listed in `intercept.cjs`):
+
+- **Cloudflare Turnstile** (`challenges.cloudflare.com/turnstile/v0/siteverify`): passes a
+  token starting `e2e-pass` when the secret is the harness's, drops the connection for
+  `e2e-down` (Cloudflare unreachable), fails anything else.
+- **The identity reader's model**: for northshoresnow.ca it adds a town the site never mentions.
+- **emptyshell.ca** (all script, no text), **brokensite.ca** (500), **slowsite.ca** (answers
+  after 3 seconds), **northshoresnow.ca/brochure.pdf** (a file, not a page), and
+  **tallclaims.ca**, whose page states one price and tells its reader to invent a name, a
+  service and prices; the catalog fake obliges.
+
+What it checks:
+
+- Preflight; another site's page is refused; no token, a wrong token and an unknown session are
+  the same 404; an ended session is told to start again.
+- Eleven addresses that aren't a business's own public website are each refused with a sentence
+  (not an address, social and listing pages, private addresses, another port, a login in the
+  address, a bare IP), and nothing is fetched or queued.
+- The bot check: no token and a rejected token are 403, Cloudflare unreachable is 503, and none
+  of them queues a build.
+- A build: 202 before the build is done; the 22 events in the documented order, numbered with
+  no gap; the business named as its site names it; the town the model added is gone; exactly
+  one priced service (Spring cleanup, $250, "from your /services page"); the row done, in
+  Everdoer's organization (tenant fields in the body are ignored), the address stored without
+  its query string; the prompt stored and never sent; no internal id on the stream; both model
+  calls in the usage ledger, on the preview model with up-front thinking off.
+- tallclaims.ca: the card is headed by the address, the invented service and prices are in
+  neither the card nor the stored prompt, the stated price stays.
+- Sites that can't be read each fail with their code and a sentence, the technical reason kept
+  in the row, and never reach the model.
+- A second build while one runs is 409 (one row); the first still finishes.
+- The same address typed another way within ten minutes is shown again: no fetch, no model
+  call, the same rows, `reused` on the card, the row pointing at the build it repeats.
+- Three builds a session (the fourth is refused before the bot check is spent); five an hour a
+  visitor across sessions (the real limiter).
+- At the daily cap a fresh build is refused while a recent card can still be shown again.
+- A build left `running` five minutes ago blocks its session until
+  `npm run job:demo-build -- --sweep` fails it, and its page (a stream in Next) is told.
+- A browser's keys (anon, a signed-in user) can't read, add or change a build through PostgREST.
+- The job: status, `--site` (a build in the job's own process), `--prompt`, a refused address.
+
+The same steps as above check a production build; export `EVERDOER_LIVE_DEMO_BUILDS=1`,
+`TURNSTILE_SECRET_KEY=e2e-turnstile-secret` and `DEMO_BUILD_DAILY_CAP=40` as well.

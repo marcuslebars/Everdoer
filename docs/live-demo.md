@@ -1,14 +1,15 @@
-# Live demo: sessions and the event stream
+# Live demo: sessions, the event stream and preview builds
 
 A visitor on everdoer.com can watch things happen on the page while they happen on our side:
-Everly bringing the pricing section into view while she is on the phone with them, and later a
-preview of their own receptionist being built from their website. This doc covers the part every
-one of those needs: a **session** for the visitor, a log of **events** the server writes to it,
-and one **stream** the page reads them from.
+Everly bringing the pricing section into view while she is on the phone with them, and a preview
+of their own receptionist being built from their website. This doc covers the part every one of
+those needs (a **session** for the visitor, a log of **events** the server writes to it, and one
+**stream** the page reads them from) and the first thing built on it, the
+[preview build](#preview-builds).
 
 The plan for the whole feature, PR by PR, is [tasks/TASK_29_LIVE_DEMO.md](tasks/TASK_29_LIVE_DEMO.md).
-What is live today is this foundation and one kind of event, the screen cue (`screen.show`).
-Nothing on everdoer.com uses it yet.
+What is live today: the foundation, the screen cue (`screen.show`) and preview builds. Nothing
+on everdoer.com uses them yet, and each has its own switch, off by default.
 
 ## How it works
 
@@ -18,8 +19,8 @@ Nothing on everdoer.com uses it yet.
    long response of Server-Sent Events: everything written so far, then each new event as it is
    written.
 3. The server writes events with `appendDemoEvent(sessionId, type, payload)`
-   (`services/demo-sessions/store.ts`). Today only the operator job does; the call and the
-   preview build will.
+   (`services/demo-sessions/store.ts`). Today the preview build and the operator job do; the
+   call will.
 4. The stream ends after `session.ended`, when the session runs out of time (2 hours by
    default), or after 5 minutes, when the page simply reconnects and carries on where it left
    off.
@@ -49,6 +50,12 @@ taken from the request.
 | --- | --- | --- | --- |
 | `session.started` | `{}` | opening the session (event 1) | The stream always has something to send. |
 | `screen.show` | `{ section, label? }` | a producer | Bring a section of the page into view. `section` is the page's own short name for it (`pricing`, `what-it-is`; lowercase letters, digits, `-`, `_`, at most 40). `label` is the few words shown beside it (at most 80). The page ignores names it doesn't know. |
+| `build.started` | `{ site }` | a preview build | A build began. `site` is the host being read (`northshoresnow.ca`). |
+| `build.step` | `{ step, state, label, detail? }` | a preview build | A step began, finished or failed. `step` is `read_site`, `identify`, `services`, `handoffs` or `write`; `state` is `running`, `done` or `failed`; `label` is what the page shows ("Reading your website"); `detail` is what a finished step found ("6 services, 1 with a price on your site"). |
+| `build.source` | `{ kind, label, state }` | a preview build | One page of their site, by its path (`/pricing`; `/` is the home page), `read` or `skipped`. `kind` is `page`. |
+| `build.record` | `{ section, items, part?, parts? }` | a preview build | Rows for one part of the card. `section` is `business`, `services`, `does`, `asks`, `never` or `questions`. Each row is `{ label, value?, note? }`: the row, what goes beside it, the small print ("Spring cleanup", "$250", "from your /services page"). At most 8 rows an event; a long list arrives as `part` 1 of `parts`. |
+| `build.card` | `{ name, site, trade?, services, priced, pages, greeting, reused? }` | a preview build | The build is finished: the card's headline facts (the rows arrived as `build.record`). `reused` is true when a card built for the same address in the last ten minutes was shown again. |
+| `build.failed` | `{ code, reason }` | a preview build, or the sweep | The build stopped. `reason` is a sentence for the visitor; `code` is for the page's logic (see [the codes](#when-a-build-fails)). |
 | `session.ended` | `{ reason }` | ending the session | Last event. `reason` is `call_ended`, `operator`, …, or `expired` when the session ran out of time (that one is sent, not stored, and has no number). |
 
 On the wire each event is one SSE message:
@@ -63,7 +70,7 @@ plus a `retry: 3000` line at the start and a `: ping` comment every 15 seconds o
 
 ## The routes
 
-Both are public (no login), switched off unless `EVERDOER_LIVE_DEMO_ENABLED=1`, and callable
+All are public (no login), switched off unless `EVERDOER_LIVE_DEMO_ENABLED=1`, and callable
 from a browser only by the sites in `EVERDOER_SITE_ORIGINS` (CORS, never with credentials).
 
 **`POST /api/public/demo/sessions`** with an optional `{ "source": "home" }` (a short label for
@@ -72,6 +79,9 @@ the page, never an address) → `201 { data: { sessionId, token, expiresAt, even
 **`GET /api/public/demo/sessions/{id}/events`** with `Authorization: Bearer <token>` and,
 when reconnecting, `Last-Event-ID: <n>` (or `?after=<n>`) → `200 text/event-stream`. No token, a
 wrong token and an unknown session are the same 404.
+
+**`POST /api/public/demo/sessions/{id}/build`** starts a preview build. It has its own switch
+and its own section: [Preview builds](#preview-builds).
 
 What a page should do:
 
@@ -93,9 +103,10 @@ What a page should do:
 | Streams open at once | 3 per session, 6 per visitor, 100 per web instance |
 | Events in a session | 500 (ending a session always fits) |
 | An event's payload | 3,500 bytes (the database refuses over 4,000) |
-| Request body | 2 KB |
+| Request body | 2 KB (6 KB for a build: it carries the bot-check token) |
 | A session | open for `DEMO_SESSION_TTL_MINUTES` (default 120) |
 | A stream connection | 5 minutes, then the page reconnects |
+| Preview builds | see [their own limits](#limits-on-builds) |
 
 The rate limits use the shared limiter (`services/rate-limit.ts`), so like every other public
 route they let requests through if the limiter itself is down. The "open at once" limits are
@@ -113,12 +124,177 @@ within 10 seconds gives its slot back for the same reason. A slot is also given 
 the browser goes away. A look that gets no answer from the database in 10 seconds counts as
 failed; after five failed looks in a row the connection is closed and the page reconnects.
 
+## Preview builds
+
+A visitor types their website; we read it and show them the receptionist we would set up for
+them: who they are, what they sell, the prices their own site states, and what the assistant
+would do on her own, check with them first, and never do. It is the setup a paying customer gets
+(the same crawler, the same catalog reader, the same receptionist prompt), run for someone who
+hasn't bought yet, and it takes no phone number, form or card.
+
+It is off unless `EVERDOER_LIVE_DEMO_BUILDS=1` is set as well as the live demo's own switch.
+
+### What happens
+
+1. The page posts the address and a bot-check token:
+   `POST /api/public/demo/sessions/{id}/build` with `Authorization: Bearer <token>` and
+   `{ "website": "acme.ca", "turnstileToken": "…" }` →
+   `202 { data: { status: "started", site: "acme.ca", reused: false } }`. The answer says only
+   that it started. Everything else arrives on the session's stream.
+2. The build runs in the web service (`services/demo-sessions/build.ts`), which is what lets
+   its events reach the page the moment they are written:
+
+   | Step | What it does |
+   | --- | --- |
+   | `read_site` | The home page and up to 5 pages that look like services, pricing, about or contact (`dfy/crawl.ts`), through the SSRF guard. One `build.source` per page. |
+   | `identify` | One model call: the business's name, its trade, the words it uses for what it does, where it works (`ai/business-reader.ts`). |
+   | `services` | One model call, at the same time as `identify`: the services and any prices (`ai/catalog-parser.ts`, the reader paid setups use). |
+   | `handoffs` | What the assistant does on her own, checks first, never does. No model: worked out from the card. |
+   | `write` | The receptionist prompt for this business (`buildReceptionistPrompt`, with the trade's pack notes). Stored with the build. Never sent. |
+
+3. The stream carries, in this order:
+
+   ```
+   build.started
+   build.step    read_site running
+   build.source  /            read        (one per page)
+   build.step    read_site done           "4 pages read"
+   build.step    identify running
+   build.step    services running
+   build.record  business
+   build.step    identify done            "Northshore Snow & Lawn · Plowing, salting and lawn care · Midland, …"
+   build.record  services                 (in parts when there are more than 8)
+   build.step    services done            "6 services, 1 with a price on your site"
+   build.step    handoffs running
+   build.record  does / asks / never / questions
+   build.step    handoffs done
+   build.step    write running
+   build.step    write done
+   build.card
+   ```
+
+   A build always ends with exactly one of `build.card` or `build.failed`. If neither has
+   arrived four minutes after the 202, the page should stop waiting and offer to try again.
+
+### What the card may say
+
+Every fact on the card was read from the visitor's own site and then found there again by code,
+or is a rule of the product. The model's answer on its own is never enough.
+
+| On the card | Kept only when |
+| --- | --- |
+| Business name | The site writes exactly that name. Otherwise the card is headed by the site's address and says "your site doesn't state a business name". |
+| What you do, where you work | The words are on the site; each town is checked on its own, and one the site never mentions is dropped. |
+| Phone, hours | Read from the page text by the crawler (no model). |
+| A service | At least 60% of its name's words are on the site (the same word or the same five-letter stem). A service the site never names is dropped. |
+| A price | One page states that dollar amount within 160 characters of that service's words (`priceStatedNearService`, the check paid setups use). The row says which page ("from your /pricing page"). No price on the site means the row says "no price on your site". |
+| Does / checks first / never | Product rules, worded for an owner. Each line is held by a test to the line of the receptionist prompt that makes it true (`src/test/demo-card.test.ts`), so the card can't promise what the receptionist isn't told to do. |
+| Up to two questions | What the site left unsaid: prices, hours, service area. |
+
+The price check proves the amount is on the page beside the service's words. It is a guard
+against an invented price. It can't tell which of two services listed side by side a price
+belongs to if the model mixes them up; that is the same limit paid setups have today.
+
+Text from a site is shown as text, cut to its row's length, and cleaned so the database will
+store it (no control characters, no half characters).
+
+### When a build is refused
+
+Before a build is queued, in this order. Each answer has `code` beside `error`; `error` is a
+sentence the page can show.
+
+| Status | `code` | When |
+| --- | --- | --- |
+| 404 | | Either switch is off; no token, a wrong token or an unknown session |
+| 403 | `origin` | The page isn't on a site in `EVERDOER_SITE_ORIGINS` |
+| 429 | | More than 30 requests to this route in 10 minutes from one visitor |
+| 409 | `session_ended` | The session has ended or run out of time: open a new one |
+| 413 / 400 | `too_large` / `invalid` | The body |
+| 400 | `invalid_website` | Not an address ("acme", an IP address, more than 300 characters) |
+| 400 | `not_a_site` | A social or listing page (Facebook, Instagram, Google Maps, Yelp, Linktree, …). A build reads the business's own website. |
+| 400 | `unreachable` | Not on the public internet (a private address, another port, a login in the address) |
+| 503 | `unavailable` | `ANTHROPIC_API_KEY` or `TURNSTILE_SECRET_KEY` isn't set on the web service. A build never runs without the bot check. |
+| 429 | `session_limit` | Three builds in this session already |
+| 403 | `challenge_failed` | The bot check didn't pass (no token, or Cloudflare rejected it). Get a new token and try again. |
+| 503 | `challenge_unavailable` | Cloudflare couldn't be reached. A form is let through on that; a build is not. |
+| 429 | | Five builds in the last hour from this visitor |
+| 503 | `daily_limit` | `DEMO_BUILD_DAILY_CAP` builds in the last 24 hours, everyone together (or the count couldn't be read) |
+| 503 | `busy` | This web instance is already running 4 builds |
+| 409 | `build_running` | This session's build is still running |
+
+### When a build fails
+
+`build.failed` carries a sentence and one of these codes. The technical reason stays in the
+build's row.
+
+| `code` | The visitor reads | Cause |
+| --- | --- | --- |
+| `unreachable` | "We couldn't open that website. Check the address, or ask Everly to call you instead." | No answer, an error status, a redirect to somewhere private |
+| `not_a_page` | "That address isn't a web page we can read. Try your home page." | A PDF, an image |
+| `too_little` | "There wasn't enough text on that site to work from. Ask Everly to call you instead." | Under 200 characters of text: a page that is all script |
+| `error` | "We read your site but couldn't finish the preview. Try again in a minute." | The services call failed, or an event couldn't be written |
+| `timeout` | "That took too long. Try again, or ask Everly to call you." | 90 seconds |
+| `interrupted` | "Something interrupted the preview. Try again." | The web service restarted mid-build (the sweep, below) |
+| `unavailable` | "The preview isn't available right now. Ask Everly to call you instead." | No model configured |
+
+If only the `identify` call fails, the build carries on: the card is headed by the site's
+address.
+
+### How a build ends
+
+The build's row decides, not the process running it. Marking it done and marking it failed are
+conditional updates (`running → done`, `queued | running → failed`), so exactly one wins
+whatever happens at the same moment, and whoever wins writes the last event. Once a build has
+been failed, work still in flight writes nothing more to the page, and a model call still in
+flight is cancelled.
+
+A deploy or a crash of the web service can leave a build unfinished. The worker's scheduler
+looks every minute (`sweepStuckDemoBuilds`): a build still `running` after 2 minutes, or still
+`queued` after 1, is failed with `interrupted` and its page is told. A build on a live instance
+has always ended by 90 seconds, so the sweep never touches one that could still finish.
+
+### The same address again
+
+A card built for the same address in the last ten minutes is shown again instead of the site
+being read again: the same events arrive at once, `build.card` has `reused: true`, nothing is
+fetched and no model is called. "The same address" is the host and the path (`acme.ca` and
+`https://www.acme.ca/` are the same; `sites.google.com/view/acme` and
+`sites.google.com/view/bob` are not). A repeat still needs the bot check and counts toward the
+session's and the visitor's limits. It doesn't count toward the daily cap.
+
+### Limits on builds
+
+| What | Limit |
+| --- | --- |
+| Builds per session | 3 |
+| Builds per visitor (IP) | 5 an hour; only requests that passed the bot check count |
+| Builds at once per session | 1 (a unique index in the database decides) |
+| Builds per 24 hours, everyone together | `DEMO_BUILD_DAILY_CAP`, default 60. Counts every build that read a website, failed ones included. 0 stops them all. If the count can't be read, the build is refused. |
+| Builds at once per web instance | 4 |
+| A build | 90 seconds |
+| A site | 6 pages, 400 KB a page, 8 seconds a page |
+| Text sent to the model | 60,000 characters to the services call, 16,000 to the identity call |
+| An address | 300 characters; the query string and the fragment are dropped and never stored |
+
+### What a build costs
+
+Two model calls, on `AI_MODEL_PREVIEW` (default `claude-sonnet-5-5`, the front desk's model),
+both recorded against Everdoer's own company in the usage ledger. By default neither call
+thinks before answering: a visitor is watching, and every fact is checked by code afterwards
+either way. `AI_PREVIEW_THINKING=1` lets the services call think first (slower; try it if
+services are being missed). The job below prints seconds, tokens and an estimate for a real
+site, so the model, that setting and the daily cap can be set from numbers.
+
 ## What is kept
 
 Per session: its id, the hash of its token, when it opened and expires, the page label, and its
 events. No IP address, no cookie, no user agent. Sessions are deleted
 `DEMO_SESSION_RETENTION_DAYS` (default 30) after they expire, with their events, by the
 worker's scheduler (a batch every 6 hours) or by hand with the job below.
+
+Per build (`demo_builds`): the address that was read (never its query string), the status, the
+card, the drafted prompt, the failure code and its technical reason, and the tokens used. A
+build is deleted with its session.
 
 ## Setup
 
@@ -141,6 +317,29 @@ worker's scheduler (a batch every 6 hours) or by hand with the job below.
 6. To switch it off again: unset `EVERDOER_LIVE_DEMO_ENABLED`. Open streams end within
    5 minutes (each connection's maximum age); new ones get 404.
 
+### Setup for preview builds
+
+1. Run migration `20261211100000_demo_builds.sql` **before** deploying the code. Rollback:
+   `supabase/rollback/20261211100000_demo_builds.down.sql` (unset `EVERDOER_LIVE_DEMO_BUILDS`
+   first).
+2. Deploy. With nothing else set the build route answers 404.
+3. `railway run --service Everdoer -- npm run job:demo-build` says whether the switches are on
+   and whether `ANTHROPIC_API_KEY` and `TURNSTILE_SECRET_KEY` are set there.
+4. Try it on real sites before switching it on. This makes real model calls and needs no
+   switch:
+   `railway run --service Everdoer -- npm run job:demo-build -- --site <a trades website>`.
+   It prints every event a page would get, the card, the seconds and the tokens. Do five
+   sites; run one again with `--thinking` to compare. Set `AI_PRICE_SONNET_*` if they aren't,
+   so the estimate is right.
+5. The bot check. Builds need `TURNSTILE_SECRET_KEY` on the **web** service, and the page on
+   everdoer.com needs the site key from the same Turnstile widget, with everdoer.com in that
+   widget's hostnames. **If the secret isn't set in production yet, read
+   [the runbook's warning](EVERDOER_RUNBOOK.md#abuse-controls-on-unauthenticated-routes) first:**
+   setting it also starts enforcing the check on the booking, waitlist and website lead forms.
+6. Set `EVERDOER_LIVE_DEMO_BUILDS=1` on the **web** service, and `DEMO_BUILD_DAILY_CAP` if 60
+   a day isn't the number you want.
+7. To switch builds off: unset `EVERDOER_LIVE_DEMO_BUILDS`. A build that is running finishes.
+
 ## The operator job
 
 ```
@@ -156,14 +355,38 @@ Event fields are `key=value` pairs, which work the same in PowerShell and bash. 
 through the same checks as any producer: an event that isn't in the catalogue's shape is
 refused. It is also how to drive a page's follow mode by hand while building it.
 
+```
+npm run job:demo-build                               # switches, keys, the daily cap, the last day's builds
+npm run job:demo-build -- --site acme.ca             # build it: every event, the card, seconds, tokens, cost
+npm run job:demo-build -- --site acme.ca --thinking  # the same with the model thinking first
+npm run job:demo-build -- --site acme.ca --prompt    # also print the receptionist prompt it drafted
+npm run job:demo-build -- --sweep                    # fail unfinished builds now (the scheduler does this every minute)
+```
+
+`--site` opens its own session, runs the build in the job's process and ends the session. It
+counts toward the daily cap like any build. It refuses the addresses the route refuses.
+
 ## Tests
 
 - `npm run test`: `src/test/demo-session-{events,stream,store,routes}.test.ts` (the catalogue
   and wire format; replay, follow and every way a stream stops, on a test clock; the service
   layer; both routes).
+- `npm run test`, preview builds: `demo-card` (what the card may say, each rule line against
+  the prompt, rows that always fit an event), `business-reader`, `demo-website` (the
+  addresses), `demo-build-runner` (the event order, what is stored and never sent, every way a
+  build stops including the time limit striking mid-finish), `demo-build-store`,
+  `demo-build-route` (each refusal, in order, before anything is queued), `demo-scheduler`.
 - `scripts/sql-tests/zz_demo_sessions.test.sql` (real Postgres): no table, column, sequence or
   function privilege for `anon` / `authenticated`, the functions run with the caller's rights,
   numbering, the cap, ending once, the checks, the composite keys, cascades.
+- `scripts/sql-tests/zz_demo_builds.test.sql` (real Postgres): no privilege for a client role,
+  one build at a time per session, the checks, a build can't hang off another organization's
+  session, cascades.
+- `scripts/e2e-dfy/live-demo-build.sh` (real Next + Postgres + PostgREST, the real crawler and
+  limiter; the model, Cloudflare and the websites are fakes): a build from the 202 to the card
+  on the stream, the one stated price with its page, a model that invents a name, a service
+  and a price (none reach the card or the prompt), sites that can't be read, every refusal,
+  one at a time, the repeat, the three limits, the sweep, and the job.
 - `scripts/e2e-dfy/live-demo.sh` (real Next + Postgres + PostgREST, see
   [the harness README](../scripts/e2e-dfy/README.md)): preflights and origins, the stored hash,
   a browser's keys reaching nothing through PostgREST, first event at once, an event from
@@ -174,15 +397,22 @@ refused. It is also how to drive a page's follow mode by hand while building it.
 ## Files
 
 `src/server/services/demo-sessions/` (`events.ts` the catalogue and wire format, `config.ts`
-the switch and limits, `store.ts` the only service-role file, `stream.ts` the stream, `live.ts`
-this instance's open streams, `http.ts` what the routes share),
-`src/app/api/public/demo/sessions/route.ts` and `…/[sessionId]/events/route.ts`,
-`src/server/jobs/demo-session.ts`, the purge call in `workflow-engine/scheduler.ts`, migration
-`20261210100000_demo_sessions.sql`.
+the switches and limits, `store.ts` and `build-store.ts` the two service-role files, `stream.ts`
+the stream, `live.ts` this instance's open streams, `http.ts` what the routes share, `build.ts`
+the build's runner, `card.ts` the card and its rows, `website.ts` the addresses),
+`src/server/ai/business-reader.ts`, `src/app/api/public/demo/sessions/route.ts`,
+`…/[sessionId]/events/route.ts` and `…/[sessionId]/build/route.ts`,
+`src/server/jobs/demo-session.ts` and `demo-build.ts`, `runLiveDemoPasses` in
+`workflow-engine/scheduler.ts`, migrations `20261210100000_demo_sessions.sql` and
+`20261211100000_demo_builds.sql`.
 
 ## Not yet
 
 - Anything on everdoer.com that uses it (the site is a separate repository).
-- Events from Everly's call, the preview build and the practice chats: see the plan.
-- A screen in the app for looking at sessions. They are in `demo_sessions` /
-  `demo_session_events`, readable with the service role only.
+- Events from Everly's call and the practice chats: see the plan.
+- A preview from a Google listing, for a business with no website of its own. A build reads a
+  website only.
+- Turning a preview into a purchase. The card and the prompt are kept with the build for that.
+- A screen in the app for looking at sessions and builds. They are in `demo_sessions` /
+  `demo_session_events` / `demo_builds`, readable with the service role only;
+  `npm run job:demo-build` lists the last day's builds.

@@ -18,6 +18,7 @@ import { sweepReceptionistDrift } from "@/server/services/voice/receptionist-dri
 import { processWeeklyReports } from "@/server/services/weekly-report/send";
 import { purgeAgentRuns } from "@/server/agent/run-log";
 import { purgeTurns } from "@/server/agent/memory";
+import { sweepStuckDemoBuilds } from "@/server/services/demo-sessions/build-store";
 import { purgeDemoSessions } from "@/server/services/demo-sessions/store";
 import { runDoneForYouSweep } from "@/server/services/dfy/orchestrator";
 import { processSetupFollowups, SETUP_FOLLOWUP_INTERVAL_MS } from "@/server/services/done-for-you/setup-followups";
@@ -377,6 +378,25 @@ export async function runDoneForYouPasses(admin: Admin, nowMs: number): Promise<
   }
 }
 
+/**
+ * The live demo (docs/live-demo.md). Neither part throws; each is wrapped again here so one
+ * can't stop the other:
+ *   1. old sessions    — delete sessions that expired more than DEMO_SESSION_RETENTION_DAYS
+ *                        (default 30) ago, a bounded batch, at most every 6 hours per process
+ *   2. preview builds  — every tick: a build runs in the web service, so a deploy or a crash
+ *                        there can leave one unfinished. Fail any that has sat too long and
+ *                        tell its page (two small indexed reads when there is nothing to do)
+ */
+export async function runLiveDemoPasses(admin: Admin, nowMs: number): Promise<void> {
+  if (nowMs - lastDemoSessionPurgeMs >= DEMO_SESSION_PURGE_INTERVAL_MS) {
+    lastDemoSessionPurgeMs = nowMs;
+    const purged = await guarded("demo session purge", 0, () => purgeDemoSessions(admin, nowMs));
+    if (purged) console.log(`[scheduler] demo sessions purged: ${purged}`);
+  }
+  const interrupted = await guarded("preview build sweep", 0, () => sweepStuckDemoBuilds(admin, nowMs));
+  if (interrupted) console.log(`[scheduler] preview builds interrupted: ${interrupted}`);
+}
+
 /** One scheduler pass — called ~once/minute by the worker. */
 export async function runScheduler(
   admin: Admin,
@@ -434,14 +454,8 @@ export async function runScheduler(
     const turns = await purgeTurns(admin, nowMs);
     if (purged || turns) console.log(`[scheduler] agent runs purged: ${purged}, memory turns purged: ${turns}`);
   }
-  // Live demo sessions (docs/live-demo.md): delete sessions that expired more than
-  // DEMO_SESSION_RETENTION_DAYS (default 30) ago, a bounded batch every 6 hours.
-  // purgeDemoSessions never throws.
-  if (nowMs - lastDemoSessionPurgeMs >= DEMO_SESSION_PURGE_INTERVAL_MS) {
-    lastDemoSessionPurgeMs = nowMs;
-    const purged = await purgeDemoSessions(admin, nowMs);
-    if (purged) console.log(`[scheduler] demo sessions purged: ${purged}`);
-  }
+  // The live demo: old sessions, and preview builds a restart left unfinished.
+  await runLiveDemoPasses(admin, nowMs);
   // Recurring jobs (docs/recurring-jobs.md): keep ~60 days of visits on the calendar.
   // Hourly; the sweep only touches series whose horizon is running out, and is idempotent.
   if (nowMs - lastRecurringRunMs >= RECURRING_INTERVAL_MS) {

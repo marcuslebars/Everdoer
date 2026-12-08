@@ -63,3 +63,24 @@ export function getOwnerAgentModel(): string {
 export function getCallReviewsModel(): string {
   return process.env.AI_MODEL_CALL_REVIEWS?.trim() || FRONT_DESK_DEFAULT_MODEL;
 }
+
+/**
+ * The live demo's preview build (docs/live-demo.md, "Preview builds"): reading a visitor's
+ * website into their agent card. It runs for people who haven't bought anything, so it defaults
+ * to the fast, cheaper front-desk model for both of its calls (the business's identity, and the
+ * services catalog that paying setups read with the workflows model). If you change it, set
+ * AI_PRICE_* to match.
+ */
+export function getPreviewModel(): string {
+  return process.env.AI_MODEL_PREVIEW?.trim() || FRONT_DESK_DEFAULT_MODEL;
+}
+
+/**
+ * Whether the preview build lets the model think before it lists a site's services. Off by
+ * default: a visitor is watching, and every price is checked against the page by code either
+ * way. AI_PREVIEW_THINKING=1 turns it on (slower; try it if services are being missed, and
+ * compare both with `npm run job:demo-build`).
+ */
+export function previewThinks(env: Record<string, string | undefined> = process.env): boolean {
+  return env.AI_PREVIEW_THINKING?.trim() === "1";
+}

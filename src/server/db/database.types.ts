@@ -3492,6 +3492,91 @@ export type Database = {
           },
         ]
       }
+      demo_builds: {
+        Row: {
+          card: Json | null
+          created_at: string
+          error: string | null
+          failure: string | null
+          finished_at: string | null
+          id: string
+          input_tokens: number
+          organization_id: string
+          output_tokens: number
+          pages: number | null
+          priced: number | null
+          prompt: string | null
+          reused_from: string | null
+          services: number | null
+          session_id: string
+          site_key: string
+          started_at: string | null
+          status: string
+          website: string
+        }
+        Insert: {
+          card?: Json | null
+          created_at?: string
+          error?: string | null
+          failure?: string | null
+          finished_at?: string | null
+          id?: string
+          input_tokens?: number
+          organization_id: string
+          output_tokens?: number
+          pages?: number | null
+          priced?: number | null
+          prompt?: string | null
+          reused_from?: string | null
+          services?: number | null
+          session_id: string
+          site_key: string
+          started_at?: string | null
+          status?: string
+          website: string
+        }
+        Update: {
+          card?: Json | null
+          created_at?: string
+          error?: string | null
+          failure?: string | null
+          finished_at?: string | null
+          id?: string
+          input_tokens?: number
+          organization_id?: string
+          output_tokens?: number
+          pages?: number | null
+          priced?: number | null
+          prompt?: string | null
+          reused_from?: string | null
+          services?: number | null
+          session_id?: string
+          site_key?: string
+          started_at?: string | null
+          status?: string
+          website?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "demo_builds_organization_id_fkey"
+            columns: ["organization_id"]
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "demo_builds_reused_from_fkey"
+            columns: ["reused_from"]
+            referencedRelation: "demo_builds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "demo_builds_session_id_organization_id_fkey"
+            columns: ["session_id", "organization_id"]
+            referencedRelation: "demo_sessions"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
       demo_session_events: {
         Row: {
           created_at: string

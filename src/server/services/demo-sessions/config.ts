@@ -32,6 +32,40 @@ export function demoSessionRetentionDays(env: Env = process.env): number {
   return wholeNumber(env.DEMO_SESSION_RETENTION_DAYS, 30, 1, 365);
 }
 
+// ── Preview builds ───────────────────────────────────────────────────────────
+
+/**
+ * The preview build's own switch, on top of the live demo's: EVERDOER_LIVE_DEMO_BUILDS=1. Off
+ * (the default) = the build route answers 404. A build spends money (model tokens), so it also
+ * needs ANTHROPIC_API_KEY and TURNSTILE_SECRET_KEY to be set: without either the route says the
+ * preview isn't available instead of running unguarded.
+ */
+export function previewBuildsEnabled(env: Env = process.env): boolean {
+  return liveDemoEnabled(env) && env.EVERDOER_LIVE_DEMO_BUILDS?.trim() === "1";
+}
+
+/** Builds allowed in any 24 hours, everyone together: DEMO_BUILD_DAILY_CAP (0 to 5000), default 60. 0 = none. */
+export function demoBuildDailyCap(env: Env = process.env): number {
+  return wholeNumber(env.DEMO_BUILD_DAILY_CAP, 60, 0, 5000);
+}
+
+/** Builds one session may start (the page offers "try another address" a couple of times, not forever). */
+export const DEMO_BUILDS_PER_SESSION = 3;
+/** Builds running at once on one web instance. */
+export const DEMO_BUILDS_PER_INSTANCE = 4;
+/** A build that hasn't finished by now is failed ("that took too long"). */
+export const DEMO_BUILD_TIMEOUT_MS = 90_000;
+/** A website built this recently is shown again instead of being read again. */
+export const DEMO_BUILD_REUSE_MS = 10 * 60_000;
+/**
+ * The sweep (the worker's scheduler, about once a minute) fails a build still `running` after
+ * this long, or still `queued` after this long. A build on a live web instance has always ended
+ * by DEMO_BUILD_TIMEOUT_MS and is claimed the moment it is queued, so only a build whose
+ * instance went away (a deploy, a crash) gets this old.
+ */
+export const DEMO_BUILD_STALE_RUNNING_MS = 2 * 60_000;
+export const DEMO_BUILD_STALE_QUEUED_MS = 60_000;
+
 /** The most events one session can hold (the database function enforces it). */
 export const DEMO_SESSION_MAX_EVENTS = 500;
 
