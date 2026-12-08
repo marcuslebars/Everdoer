@@ -1,4 +1,4 @@
--- Privilege tests for Outreach (the prospector role): 20261211100000_staff_prospector.sql.
+-- Privilege tests for Outreach (the prospector role): 20261211110000_staff_prospector.sql.
 --   • every new table has RLS on and no client write privilege; anon reads nothing; the sweep
 --     claims are service-role only;
 --   • campaigns, prospects, messages and suppressions are owner/admin-read only (a member or

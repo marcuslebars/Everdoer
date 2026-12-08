@@ -14,7 +14,7 @@
 -- interest and lead intake files it. Settings live in companies.ai_settings.outreach.
 -- Additive and re-runnable. Owners and admins READ their own org's rows; every write goes through
 -- the server (service role). Nothing here is client-writable.
--- Rollback: supabase/rollback/20261211100000_staff_prospector.down.sql
+-- Rollback: supabase/rollback/20261211110000_staff_prospector.down.sql
 
 -- ── Campaigns ───────────────────────────────────────────────────────────────────────
 create table if not exists public.outreach_campaigns (

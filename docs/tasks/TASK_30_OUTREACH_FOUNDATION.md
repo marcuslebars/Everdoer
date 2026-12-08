@@ -141,11 +141,12 @@ file in Prerequisites.
 
 ## Do
 
-### 1. Migration `supabase/migrations/20261211100000_staff_prospector.sql` (+ rollback, SQL test, types)
+### 1. Migration `supabase/migrations/20261211110000_staff_prospector.sql` (+ rollback, SQL test, types)
 
-`20261211100000` is the next stamp after the newest file on `main`
-(`20261210100000_demo_sessions.sql`). If `main` has a newer migration when you start, take the next
-free stamp after it for both files and use that name everywhere below.
+`20261211110000` is the next free stamp after the newest file on `main`
+(`20261211100000_demo_builds.sql`, which merged while this task was in review; the files were first
+written as `20261211100000_staff_prospector`). If `main` has a newer migration when you start, take
+the next free stamp after it for both files and use that name everywhere below.
 
 **Copy the SQL in Appendix A exactly.** It was applied to a throwaway Postgres 16 on top of all
 123 migrations at `c9459b4`, it is re-runnable, its rollback was run, and the whole
@@ -159,7 +160,7 @@ free stamp after it for both files and use that name everywhere below.
 | `outreach_suppressions` | Addresses and domains a company must never email again, with the reason | One per company, kind and value; lower-case; outlives its prospect and campaign | Task 34 writes, Tasks 31 and 33 read |
 | `outreach_sweep_claims` | Once-per-slot claims for the role's sweeps | Service role only | Tasks 31, 33 |
 
-- Rollback `supabase/rollback/20261211100000_staff_prospector.down.sql` (Appendix A, end).
+- Rollback `supabase/rollback/20261211110000_staff_prospector.down.sql` (Appendix A, end).
 - **SQL privilege test** `scripts/sql-tests/zz_prospector.test.sql`, in the shape of
   `zz_email_clerk.test.sql` (two orgs; a member and an admin in the first, an admin in the
   second). Assert, each with an `ok` notice:
@@ -437,7 +438,7 @@ the shape of the marketing route:
 
 ## Appendix A — the migration and its rollback (copy exactly)
 
-`supabase/migrations/20261211100000_staff_prospector.sql`:
+`supabase/migrations/20261211110000_staff_prospector.sql`:
 
 ```sql
 -- AI staff: OUTREACH, the `prospector` role (docs/outreach.md; docs/ai-staff.md → "Outreach").
@@ -456,7 +457,7 @@ the shape of the marketing route:
 -- interest and lead intake files it. Settings live in companies.ai_settings.outreach.
 -- Additive and re-runnable. Owners and admins READ their own org's rows; every write goes through
 -- the server (service role). Nothing here is client-writable.
--- Rollback: supabase/rollback/20261211100000_staff_prospector.down.sql
+-- Rollback: supabase/rollback/20261211110000_staff_prospector.down.sql
 
 -- ── Campaigns ───────────────────────────────────────────────────────────────────────
 create table if not exists public.outreach_campaigns (
@@ -683,10 +684,10 @@ comment on table public.outreach_suppressions is 'Outreach: addresses and domain
 comment on table public.outreach_sweep_claims is 'Outreach: once-per-slot claims for the role''s sweeps. Service role only.';
 ```
 
-`supabase/rollback/20261211100000_staff_prospector.down.sql`:
+`supabase/rollback/20261211110000_staff_prospector.down.sql`:
 
 ```sql
--- Rollback for 20261211100000_staff_prospector.sql (Outreach, the prospector role). Drops only
+-- Rollback for 20261211110000_staff_prospector.sql (Outreach, the prospector role). Drops only
 -- what it added. owner_approvals rows of kinds outreach_batch / outreach_lead are left in place
 -- (they're history); their executors are gone once the code is reverted. Contacts that lead
 -- intake filed from an outreach reply are ordinary contacts and are not touched.

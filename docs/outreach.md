@@ -40,7 +40,7 @@ with no vendor account.
 
 ## Data model
 
-Migration `supabase/migrations/20261211100000_staff_prospector.sql` (rollback in
+Migration `supabase/migrations/20261211110000_staff_prospector.sql` (rollback in
 `supabase/rollback/`). All five tables have RLS on and no client writes; the four data tables are
 **owner/admin-read** (`is_organization_admin`), because they hold other businesses' addresses and
 business mail. The claims are service-role only. SQL checks: `scripts/sql-tests/zz_prospector.test.sql`.

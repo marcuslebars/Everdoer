@@ -2163,7 +2163,7 @@ Cold email to business prospects, sent only in batches the owner approves by tex
 
 ### Schema
 
-`outreach_campaigns`, `outreach_prospects`, `outreach_messages`, `outreach_suppressions` (owner/admin-read, no client writes) and `outreach_sweep_claims` (service role only). Migration `20261211100000_staff_prospector.sql`; SQL checks `scripts/sql-tests/zz_prospector.test.sql`. Typed through `database.types.ts`, no `db-types.ts`.
+`outreach_campaigns`, `outreach_prospects`, `outreach_messages`, `outreach_suppressions` (owner/admin-read, no client writes) and `outreach_sweep_claims` (service role only). Migration `20261211110000_staff_prospector.sql`; SQL checks `scripts/sql-tests/zz_prospector.test.sql`. Typed through `database.types.ts`, no `db-types.ts`.
 
 ### Env
 
