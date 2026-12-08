@@ -18,6 +18,7 @@ import { EmailClerkSettingsSection } from "@/components/settings/staff/EmailCler
 import { CustomerCareSettingsSection } from "@/components/settings/staff/CustomerCareSettingsSection";
 import { ProfitAdvisorSettingsSection } from "@/components/settings/staff/ProfitAdvisorSettingsSection";
 import { FleetSettingsSection } from "@/components/settings/staff/FleetSettingsSection";
+import { OutreachSettingsSection } from "@/components/settings/staff/OutreachSettingsSection";
 
 /**
  * The sections that follow "Text conversations" in Settings → AI front desk, in order:
@@ -54,4 +55,5 @@ export const AI_FRONT_DESK_SECTIONS: AiFrontDeskSlot[] = [
   { id: "customer-care", render: (props) => <CustomerCareSettingsSection {...props} /> },
   { id: "profit-advisor", render: (props) => <ProfitAdvisorSettingsSection {...props} /> },
   { id: "fleet", render: (props) => <FleetSettingsSection {...props} /> },
+  { id: "outreach", render: (props) => <OutreachSettingsSection {...props} /> },
 ];

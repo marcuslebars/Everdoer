@@ -73,3 +73,7 @@ no SMS text changes with the Everdoer rebrand until one switch is turned on
 **Before turning it on, update the A2P campaign's brand and sample messages in the Twilio
 console** to the Everdoer wording. Unset it to roll back. Texts to end customers never carry a
 platform name; they name the company.
+
+## Cold email to business prospects (Outreach)
+
+The consent model above (`contacts`, `checkConsent`) is about people who contacted the business. Outreach prospects ([outreach.md](outreach.md)) are not contacts: they live in `outreach_prospects`, are emailed only at an address published on their own website and only on the owner's approval, and their stop requests go to `outreach_suppressions` for good. A prospect who replies with interest becomes a contact through lead intake with `implied_inquiry`, like any other lead.

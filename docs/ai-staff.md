@@ -28,7 +28,7 @@ Which roles come switched on with which done-for-you plan (`organizations.crankl
 - **Off until `STAFF_TIER_GATING=1`** ([web] + [worker]). Without it every role defaults on for every done-for-you org, exactly as before, so merging changes nobody's staff.
 - **Grandfathered:** a done-for-you org with no recorded tier (bought before tiers existed) keeps every role on, flag or not.
 - **Turning it on** changes the defaults of existing paying orgs whose plan doesn't include a role and who never touched its switch: the role's sweeps stop for them and its tools and prompt notes go away. Owners can switch any role back on in Settings. Check who is affected first: done-for-you orgs on `catch` / `close` that have never saved the role's section in `companies.ai_settings`.
-- Loaders read the tier with `ORG_STAFF_COLUMNS` (`platform_brand, crankleads_tier`) and `tierOf` / `orgTier`. A new role adds its feature to `StaffFeature` + `STAFF_DEFAULT_TIER` and reads its default through `staffDefaultOn`.
+- Loaders read the tier with `ORG_STAFF_COLUMNS` (`platform_brand, crankleads_tier`) and `tierOf` / `orgTier`. A new role adds its feature to `StaffFeature` + `STAFF_DEFAULT_TIER` and reads its default through `staffDefaultOn`. **Exception: Outreach** is not in the table and never defaults on; it is on only for allowlisted pilot companies whose owner switched it on ([outreach.md](outreach.md)).
 
 ## Estimator
 
@@ -2148,3 +2148,35 @@ None. (No approval kind, so no `approval-text.ts` case.)
 - The day's text is one per day (plus the rental-only afternoon text): something that becomes due after it waits for tomorrow's.
 - Vehicle insurance is Compliance's (shown read-only, never reminded here); it isn't tied to a particular vehicle.
 - No crew-facing view of the fleet beyond Settings (members can read it there).
+
+## Outreach
+
+Cold email to business prospects, sent only in batches the owner approves by text, and only to addresses the business publishes on its own website. **Pilot**, and so far only its foundation has shipped (Task 30): the role, the switch and the tables. The plan, data model and rules are in [outreach.md](outreach.md).
+
+### What the owner sees
+
+- **Nothing yet**, beyond a switch. Only companies in `OUTREACH_PILOT_COMPANY_IDS` get the Settings card; everyone else sees no section at all.
+
+### Settings
+
+`ai_settings.outreach` = `{ enabled }`, on only when saved as `true` (`staff/prospector/settings.ts`, the one reader). Active = on the pilot allowlist AND an active company AND the switch. No default-on path: not in `StaffFeature`, never asks `staffDefaultOn` (see "Tiers").
+
+### Schema
+
+`outreach_campaigns`, `outreach_prospects`, `outreach_messages`, `outreach_suppressions` (owner/admin-read, no client writes) and `outreach_sweep_claims` (service role only). Migration `20261211100000_staff_prospector.sql`; SQL checks `scripts/sql-tests/zz_prospector.test.sql`. Typed through `database.types.ts`, no `db-types.ts`.
+
+### Env
+
+`OUTREACH_PILOT_COMPANY_IDS` (web + worker).
+
+### Shared files edited
+
+`staff/types.ts` (`StaffRole`), `staff/registry.ts` (`prospectorRole`, just before `fleetRole`, which stays last), `components/settings/ai-front-desk-sections.tsx`, `eslint/service-role-allowlist.mjs` (the settings route).
+
+### Tests
+
+`src/test/staff-prospector.test.ts`, `outreach-route.test.ts`, `outreach-settings-section.test.tsx`; `scripts/sql-tests/zz_prospector.test.sql`.
+
+### Not yet
+
+Everything that does the work: list import and proof of publication (Task 31), drafts and the owner's Y (Task 32), sending (Task 33), replies and leads (Task 34), the scorecard (Task 35).
