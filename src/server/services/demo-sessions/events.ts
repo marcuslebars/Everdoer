@@ -17,6 +17,24 @@ export const DEMO_SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 export const DEMO_REASON_RE = /^[a-z][a-z0-9_]{0,39}$/;
 
 const slug = z.string().regex(DEMO_SLUG_RE);
+/** A short line of plain text (shown as text, never as HTML). */
+const line = (max: number) => z.string().trim().min(1).max(max);
+
+/** The steps of a preview build, in the order the page lists them. */
+export const DEMO_BUILD_STEPS = ["read_site", "identify", "services", "handoffs", "write"] as const;
+export type DemoBuildStep = (typeof DEMO_BUILD_STEPS)[number];
+
+/** The parts of the agent card a build fills in. */
+export const DEMO_BUILD_SECTIONS = ["business", "services", "does", "asks", "never", "questions"] as const;
+export type DemoBuildSection = (typeof DEMO_BUILD_SECTIONS)[number];
+
+/** Rows per `build.record` event: a long service list is sent in several (see `part`). */
+export const DEMO_RECORD_MAX_ITEMS = 8;
+/**
+ * The most events one list is sent in. Forty services of the heaviest rows a site could
+ * produce (four-byte text at every limit) still fit two to an event, so twenty holds any card.
+ */
+export const DEMO_RECORD_MAX_PARTS = 20;
 
 export const DEMO_EVENT_SCHEMAS = {
   /** Written by open_demo_session as event 1: the stream always has something to send. */
@@ -29,6 +47,48 @@ export const DEMO_EVENT_SCHEMAS = {
    * `label` is the few words shown beside it ("Plans and prices").
    */
   "screen.show": z.object({ section: slug, label: z.string().trim().min(1).max(80).optional() }).strict(),
+
+  // ── A preview build (docs/live-demo.md, "Preview builds"), in the order they are written ──
+  /** A build began. `site` is the host being read ("northshoresnow.ca"). */
+  "build.started": z.object({ site: line(120) }).strict(),
+  /** A step began, finished or failed. `label` is what the page shows; `detail` what it found. */
+  "build.step": z
+    .object({ step: z.enum(DEMO_BUILD_STEPS), state: z.enum(["running", "done", "failed"]), label: line(80), detail: line(140).optional() })
+    .strict(),
+  /** One page of their site: its path ("/pricing"), read or skipped. */
+  "build.source": z.object({ kind: z.enum(["page"]), label: line(120), state: z.enum(["read", "skipped"]) }).strict(),
+  /**
+   * Rows for one part of the card. `label` is the row ("Spring cleanup"), `value` what goes
+   * beside it ("$250"), `note` the small print ("from your /services page"). A long list
+   * arrives as several events: `part` 1 of `parts`.
+   */
+  "build.record": z
+    .object({
+      section: z.enum(DEMO_BUILD_SECTIONS),
+      part: z.number().int().min(1).max(DEMO_RECORD_MAX_PARTS).optional(),
+      parts: z.number().int().min(1).max(DEMO_RECORD_MAX_PARTS).optional(),
+      items: z
+        .array(z.object({ label: line(140), value: line(120).optional(), note: line(140).optional() }).strict())
+        .min(1)
+        .max(DEMO_RECORD_MAX_ITEMS),
+    })
+    .strict(),
+  /** The build is finished: the card's headline facts. The rows arrived as build.record events. */
+  "build.card": z
+    .object({
+      name: line(120),
+      site: line(120),
+      trade: line(60).optional(),
+      services: z.number().int().min(0).max(40),
+      priced: z.number().int().min(0).max(40),
+      pages: z.number().int().min(0).max(20),
+      greeting: line(300),
+      /** True when a build of the same website from the last few minutes was shown again. */
+      reused: z.boolean().optional(),
+    })
+    .strict(),
+  /** The build stopped. `reason` is a sentence for the visitor; `code` is for the page's logic. */
+  "build.failed": z.object({ code: z.string().regex(DEMO_REASON_RE), reason: line(200) }).strict(),
 } as const;
 
 export type DemoEventType = keyof typeof DEMO_EVENT_SCHEMAS;
@@ -42,6 +102,9 @@ export const DEMO_EVENT_TYPES = Object.keys(DEMO_EVENT_SCHEMAS) as DemoEventType
  */
 export const DEMO_PRODUCER_EVENT_TYPES = DEMO_EVENT_TYPES.filter((t) => !t.startsWith("session.")) as Array<Exclude<DemoEventType, `session.${string}`>>;
 export type DemoProducerEventType = (typeof DEMO_PRODUCER_EVENT_TYPES)[number];
+
+/** A producer's event, checked: its kind and its payload exactly as the catalogue shapes it. */
+export type DemoProducerEvent = { [T in DemoProducerEventType]: { type: T; payload: DemoEventPayload<T> } }[DemoProducerEventType];
 
 /** Stored payloads are small on purpose (the database refuses more than 4,000 bytes). */
 export const DEMO_EVENT_MAX_PAYLOAD_BYTES = 3_500;

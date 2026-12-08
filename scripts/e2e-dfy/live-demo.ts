@@ -21,6 +21,8 @@
  *  11. A session that ran out of time says so and closes.
  *  12. The thirteenth session from one visitor in ten minutes is refused (the real limiter).
  *  13. The operator job: --open, --emit, --end, and --purge (dry run, then --apply).
+ *  14. The preview-build route answers 404 here: it has its own switch, which this run leaves
+ *      off (live-demo-build.sh is the run with it on).
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -215,6 +217,9 @@ async function main(): Promise<number> {
   check("preflight from another site gets no allowed origin", !preflightEvil.headers["access-control-allow-origin"], `${preflightEvil.headers["access-control-allow-origin"]}`);
   const evil = await send(NEXT_PORT, "POST", SESSIONS, { origin: "https://evil.example", "x-forwarded-for": "203.0.113.2", "content-type": "application/json" }, "{}");
   check("a page on another site can't open a session", evil.status === 403, `${evil.status}`);
+  // ── 14. preview builds have their own switch (off in this run) ─────────────────────────
+  const buildOff = await send(NEXT_PORT, "POST", `${SESSIONS}/${warm.sessionId}/build`, fromSite("203.0.113.2", { "content-type": "application/json", authorization: `Bearer ${warm.token}` }), JSON.stringify({ website: "northshoresnow.ca", turnstileToken: "x" }));
+  check("the preview-build route is off until its own switch is set → 404, nothing queued", buildOff.status === 404 && psql("select count(*) from public.demo_builds") === "0", `${buildOff.status}`);
 
   // ── 2. opening a session ──────────────────────────────────────────────────────────────
   const s1 = await openSession("203.0.113.3", "home");

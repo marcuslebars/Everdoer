@@ -6,9 +6,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEMO_BUILD_SECTIONS,
+  DEMO_BUILD_STEPS,
   DEMO_EVENT_MAX_PAYLOAD_BYTES,
   DEMO_EVENT_TYPES,
   DEMO_PRODUCER_EVENT_TYPES,
+  DEMO_RECORD_MAX_ITEMS,
   encodeSseEvent,
   isDemoEventType,
   isDemoProducerEventType,
@@ -21,8 +24,9 @@ import {
 
 describe("the catalogue", () => {
   it("knows its kinds, and keeps session.* for the database functions", () => {
-    expect(DEMO_EVENT_TYPES).toEqual(["session.started", "session.ended", "screen.show"]);
-    expect(DEMO_PRODUCER_EVENT_TYPES).toEqual(["screen.show"]);
+    const build = ["build.started", "build.step", "build.source", "build.record", "build.card", "build.failed"];
+    expect(DEMO_EVENT_TYPES).toEqual(["session.started", "session.ended", "screen.show", ...build]);
+    expect(DEMO_PRODUCER_EVENT_TYPES).toEqual(["screen.show", ...build]);
     expect(isDemoEventType("session.ended")).toBe(true);
     expect(isDemoProducerEventType("session.ended")).toBe(false);
     expect(isDemoProducerEventType("session.started")).toBe(false);
@@ -45,7 +49,7 @@ describe("the catalogue", () => {
   it("refuses kinds a producer may not write", () => {
     expect(parseDemoEventInput("session.ended", { reason: "operator" })).toEqual({ ok: false, reason: "unknown_type" });
     expect(parseDemoEventInput("session.started", {})).toEqual({ ok: false, reason: "unknown_type" });
-    expect(parseDemoEventInput("build.step", {})).toEqual({ ok: false, reason: "unknown_type" });
+    expect(parseDemoEventInput("call.started", {})).toEqual({ ok: false, reason: "unknown_type" });
     expect(parseDemoEventInput(null, {})).toEqual({ ok: false, reason: "unknown_type" });
   });
 
@@ -73,11 +77,74 @@ describe("the catalogue", () => {
   });
 
   it("keeps payloads under the size the database accepts", () => {
-    // Nothing in today's catalogue can reach the limit; the limit itself must sit under the
-    // database's 4,000-byte check so a refusal comes from here, with a reason.
+    // The limit itself must sit under the database's 4,000-byte check so a refusal comes from
+    // here, with a reason.
     expect(DEMO_EVENT_MAX_PAYLOAD_BYTES).toBeLessThan(4000);
     const longest = parseDemoEventInput("screen.show", { section: "a".repeat(40), label: "é".repeat(80) });
     expect(longest.ok).toBe(true);
+    // A full build.record of the longest rows the schema allows does not fit: card.ts splits
+    // rows by size (chunkRecord), and this is the backstop if something else ever doesn't.
+    const row = { label: "é".repeat(140), value: "é".repeat(120), note: "é".repeat(140) };
+    expect(parseDemoEventInput("build.record", { section: "services", items: Array.from({ length: DEMO_RECORD_MAX_ITEMS }, () => row) })).toEqual({ ok: false, reason: "too_large" });
+  });
+});
+
+describe("a preview build's events", () => {
+  it("names the steps and the card's parts in the order the page lists them", () => {
+    expect(DEMO_BUILD_STEPS).toEqual(["read_site", "identify", "services", "handoffs", "write"]);
+    expect(DEMO_BUILD_SECTIONS).toEqual(["business", "services", "does", "asks", "never", "questions"]);
+  });
+
+  it("accepts each kind in its shape", () => {
+    const good: Array<[string, unknown]> = [
+      ["build.started", { site: "northshoresnow.ca" }],
+      ["build.step", { step: "read_site", state: "running", label: "Reading your website" }],
+      ["build.step", { step: "services", state: "done", label: "Finding your services and prices", detail: "6 services, 1 with a price on your site" }],
+      ["build.step", { step: "write", state: "failed", label: "Writing your receptionist" }],
+      ["build.source", { kind: "page", label: "/pricing", state: "read" }],
+      ["build.source", { kind: "page", label: "/contact", state: "skipped" }],
+      ["build.record", { section: "services", items: [{ label: "Spring cleanup", value: "$250", note: "from your /services page" }, { label: "Snow plowing" }] }],
+      ["build.record", { section: "services", part: 2, parts: 3, items: [{ label: "Salting" }] }],
+      ["build.card", { name: "North Shore Snow", site: "northshoresnow.ca", trade: "snow plowing", services: 6, priced: 1, pages: 4, greeting: "Thanks for calling North Shore Snow." }],
+      ["build.card", { name: "northshoresnow.ca", site: "northshoresnow.ca", services: 0, priced: 0, pages: 1, greeting: "Hello.", reused: true }],
+      ["build.failed", { code: "unreachable", reason: "We couldn't open that website." }],
+    ];
+    for (const [type, payload] of good) expect(parseDemoEventInput(type, payload).ok, `${type} ${JSON.stringify(payload)}`).toBe(true);
+  });
+
+  it("refuses anything outside those shapes: nothing rides along to a visitor's page", () => {
+    const bad: Array<[string, unknown]> = [
+      ["build.started", {}],
+      ["build.started", { site: "northshoresnow.ca", buildId: "b-1" }], // no internal ids
+      ["build.step", { step: "think", state: "running", label: "Thinking" }], // not a step
+      ["build.step", { step: "write", state: "paused", label: "Writing" }],
+      ["build.step", { step: "write", state: "done" }], // the page shows the label
+      ["build.step", { step: "write", state: "done", label: "Writing", prompt: "You are the receptionist for…" }], // never the prompt
+      ["build.source", { kind: "listing", label: "Google", state: "read" }], // only pages, for now
+      ["build.source", { kind: "page", label: "", state: "read" }],
+      ["build.record", { section: "prompt", items: [{ label: "x" }] }],
+      ["build.record", { section: "services", items: [] }],
+      ["build.record", { section: "services", items: Array.from({ length: DEMO_RECORD_MAX_ITEMS + 1 }, () => ({ label: "x" })) }],
+      ["build.record", { section: "services", items: [{ label: "Spring cleanup", priceCents: 25000 }] }],
+      ["build.record", { section: "services", items: [{ value: "$250" }] }],
+      ["build.record", { section: "services", part: 0, parts: 2, items: [{ label: "x" }] }],
+      ["build.card", { name: "North Shore Snow", site: "northshoresnow.ca", services: 41, priced: 0, pages: 1, greeting: "Hello." }],
+      ["build.card", { name: "North Shore Snow", site: "northshoresnow.ca", services: 1, priced: 0, pages: 1 }], // no greeting
+      ["build.card", { name: "North Shore Snow", site: "northshoresnow.ca", services: 1, priced: 0, pages: 1, greeting: "Hello.", prompt: "…" }],
+      ["build.failed", { code: "Unreachable!", reason: "x" }],
+      ["build.failed", { code: "error" }], // the visitor is always told something
+      ["build.failed", { code: "error", reason: "x".repeat(201) }],
+      ["build.failed", { code: "error", reason: "x", detail: "ECONNREFUSED 10.0.0.4" }], // never the technical detail
+    ];
+    for (const [type, payload] of bad) {
+      const result = parseDemoEventInput(type, payload);
+      expect(result.ok, `${type} ${JSON.stringify(payload)}`).toBe(false);
+    }
+  });
+
+  it("trims text and keeps it as text", () => {
+    const parsed = parseDemoEventInput("build.record", { section: "business", items: [{ label: "  Business ", value: " <b>North Shore</b> " }] });
+    expect(parsed).toEqual({ ok: true, type: "build.record", payload: { section: "business", items: [{ label: "Business", value: "<b>North Shore</b>" }] } });
   });
 });
 
