@@ -25,8 +25,8 @@ import {
 describe("the catalogue", () => {
   it("knows its kinds, and keeps session.* for the database functions", () => {
     const build = ["build.started", "build.step", "build.source", "build.record", "build.card", "build.failed"];
-    expect(DEMO_EVENT_TYPES).toEqual(["session.started", "session.ended", "screen.show", ...build]);
-    expect(DEMO_PRODUCER_EVENT_TYPES).toEqual(["screen.show", ...build]);
+    expect(DEMO_EVENT_TYPES).toEqual(["session.started", "session.ended", "screen.show", "call.state", ...build]);
+    expect(DEMO_PRODUCER_EVENT_TYPES).toEqual(["screen.show", "call.state", ...build]);
     expect(isDemoEventType("session.ended")).toBe(true);
     expect(isDemoProducerEventType("session.ended")).toBe(false);
     expect(isDemoProducerEventType("session.started")).toBe(false);

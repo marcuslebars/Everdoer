@@ -27,8 +27,15 @@
  *  12. A build a restart left unfinished is failed by the sweep, and its page is told.
  *  13. A browser's keys reach nothing in demo_builds.
  *  14. The operator job: status, --site (a build in the job's own process), --prompt.
+ *
+ *  The call (docs/live-demo.md → "The call"): a visitor with a session asks for a call through
+ *  the real form route (Cloudflare's check, consent, intake, the queue, every dial-time rule);
+ *  the call goes to the Retell fake; the page hears "ringing", then "connected" and "ended" from
+ *  webhooks signed the way Retell signs them, and the session ends with the call. A wrong token,
+ *  no session, a call that can't be placed, and an unsigned webhook.
  */
 import { execFileSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 
@@ -86,6 +93,12 @@ interface Capture {
   model?: string;
   thinking?: unknown;
   remoteip?: string | null;
+  ok?: boolean;
+  call_id?: string;
+  to?: string;
+  from?: string;
+  agent_id?: string | null;
+  metadata?: Record<string, unknown> | null;
 }
 function allCaptures(): Capture[] {
   return readFileSync(CAPTURE, "utf8")
@@ -234,6 +247,39 @@ function openStream(session: Session): Promise<Stream> {
     req.end();
   });
 }
+
+// ── the call ───────────────────────────────────────────────────────────────────────────
+const FORM_KEY = `evpk_${"e2e0ca11".repeat(6)}`;
+
+/** "Have Everly call me" from a page on the site: the real form route, Cloudflare's check passed, consent ticked. */
+function askForCall(ip: string, name: string, phone: string, session?: { sessionId: string; token: string }): Promise<Res> {
+  const body = {
+    name,
+    phone,
+    service: "Landscaping",
+    message: "Business: Green Acres",
+    callConsent: true,
+    turnstileToken: PASS,
+    formStartedAt: Date.now() - 20_000,
+    ...(session ? { demoSessionId: session.sessionId, demoSessionToken: session.token } : {}),
+  };
+  return send(NEXT_PORT, "POST", `/api/public/forms/${FORM_KEY}`, fromSite(ip, { "content-type": "application/json" }), JSON.stringify(body));
+}
+
+/** A webhook signed the way Retell signs them (its API key, body + timestamp). */
+function retellWebhook(payload: unknown, options: { sign?: boolean } = {}): Promise<Res> {
+  const body = JSON.stringify(payload);
+  const ts = String(Date.now());
+  const digest = createHmac("sha256", env("RETELL_API_KEY")).update(body + ts, "utf8").digest("hex");
+  return send(NEXT_PORT, "POST", "/api/retell/webhook", { "content-type": "application/json", "x-retell-signature": options.sign === false ? `v=${ts},d=${"0".repeat(64)}` : `v=${ts},d=${digest}` }, body);
+}
+
+async function fakeControl(patch: Record<string, unknown>): Promise<void> {
+  await fetch(`http://127.0.0.1:${env("E2E_FAKES_PORT")}/__control`, { method: "POST", body: JSON.stringify(patch) });
+}
+
+const callStates = (s: Stream): string[] => s.events.filter((e) => e.type === "call.state").map((e) => String(e.data.state));
+const callsPlaced = (): Capture[] => captures().filter((c) => c.kind === "retell_call");
 
 /** Short names for a stream's build events: "step read_site done", "record services", "source /about read". */
 function shape(events: DemoEvent[]): string[] {
@@ -594,6 +640,86 @@ async function main(): Promise<number> {
   check("the job's session is ended when it finishes", psql("select status from public.demo_sessions where source = 'operator' order by created_at desc limit 1") === "ended");
   const refusedSite = job("--site", "facebook.com/northshoresnow");
   check("job --site refuses an address the route would refuse", refusedSite.code === 1 && /social or listing page/.test(refusedSite.out), refusedSite.out.trim());
+
+  // ── 15. the call joins the session ────────────────────────────────────────────────────
+  // Everdoer's own company the way it is in production: an internal organization, the call-back
+  // on, a Retell number, and the site's form key.
+  psql(
+    `update public.organizations set plan = 'internal' where id = '${ORG}';
+     update public.companies set timezone = 'America/Toronto', sales_call_settings = '{"enabled":true,"anyTime":true,"delayMinutes":1}'::jsonb where id = '${COMPANY}';
+     insert into public.voice_numbers (organization_id, company_id, phone_e164, provider, active) values ('${ORG}', '${COMPANY}', '+12495550100', 'retell', true) on conflict do nothing;
+     insert into public.public_form_keys (organization_id, company_id, public_key, label, form_type) values ('${ORG}', '${COMPANY}', '${FORM_KEY}', 'e2e call me', 'contact') on conflict do nothing;
+     delete from public.sales_calls where company_id = '${COMPANY}'; delete from public.call_consents where company_id = '${COMPANY}'; delete from public.rate_limit_buckets where bucket_key like 'sales_calls:%';`,
+  );
+  const caller = await openSession("203.0.113.60");
+  const callerStream = await openStream(caller);
+  await callerStream.waitFor((s) => s.events.length >= 1, 5_000);
+  const callsBefore = callsPlaced().length;
+  const asked = await askForCall(caller.ip, "Dana Green", "705-555-0160", caller);
+  const rang = await callerStream.waitFor((s) => callStates(s).includes("ringing"), 5_000);
+  const linkedCall = psql(`select sales_call_id from public.demo_sessions where id = '${caller.sessionId}'`);
+  const placedCall = callsPlaced().slice(callsBefore);
+  check("a call asked for from a page with a session → 200, and the page hears it ringing", asked.status === 200 && rang, `${asked.status} ${asked.body.slice(0, 120)} / ${JSON.stringify(callStates(callerStream))}`);
+  check(
+    "one call went to Retell: to their number, from Everdoer's, on the sales agent, carrying the queued call's id",
+    placedCall.length === 1 && placedCall[0].to === "+17055550160" && placedCall[0].from === "+12495550100" && placedCall[0].agent_id === "agent_e2e_sales" && placedCall[0].metadata?.salesCallId === linkedCall && /^[0-9a-f-]{36}$/.test(linkedCall),
+    JSON.stringify(placedCall),
+  );
+  check(
+    "the session's token is stored nowhere but as its hash: not in the lead, not in the call",
+    psql(`select count(*) from public.raw_leads where raw_payload::text like '%${caller.token}%' or raw_payload::text like '%${caller.sessionId}%'`) === "0" &&
+      psql(`select count(*) from public.sales_calls where row_to_json(sales_calls)::text like '%${caller.token}%'`) === "0" &&
+      !JSON.stringify(placedCall).includes(caller.token) &&
+      !asked.body.includes(caller.token),
+  );
+  check("consent was recorded with the call (same wording as any call-back)", psql(`select count(*) from public.call_consents where company_id = '${COMPANY}' and phone_last10 = '7055550160' and source = 'form_optin'`) === "1");
+
+  const callId = placedCall[0]?.call_id ?? "call_missing";
+  const callObject = { call_id: callId, direction: "outbound", from_number: "+12495550100", to_number: "+17055550160", metadata: { salesCallId: linkedCall } };
+  const unsigned = await retellWebhook({ event: "call_started", call: callObject }, { sign: false });
+  await sleep(500);
+  check("an unsigned webhook is refused and tells the page nothing", unsigned.status === 401 && !callStates(callerStream).includes("connected"), `${unsigned.status}`);
+  const callStarted = await retellWebhook({ event: "call_started", call: callObject });
+  const connected = await callerStream.waitFor((s) => callStates(s).includes("connected"), 5_000);
+  check("Retell's call_started → the page hears connected", callStarted.status === 200 && connected, `${callStarted.status} ${JSON.stringify(callStates(callerStream))}`);
+  const over = await retellWebhook({ event: "call_ended", call: { ...callObject, disconnection_reason: "user_hangup" } });
+  const closed = await callerStream.waitFor((s) => s.events.some((e) => e.type === "session.ended"), 5_000);
+  const callerEvents = callerStream.events.filter((e) => e.type === "call.state" || e.type === "session.ended").map((e) => (e.type === "call.state" ? String(e.data.state) : `session.ended:${String(e.data.reason)}`));
+  check(
+    "call_ended → ended, then the session ends with the call, in that order",
+    over.status === 200 && closed && JSON.stringify(callerEvents) === JSON.stringify(["ringing", "connected", "ended", "session.ended:call_ended"]) && psql(`select status from public.demo_sessions where id = '${caller.sessionId}'`) === "ended",
+    JSON.stringify(callerEvents),
+  );
+  const eventsAfterEnd = psql(`select count(*) from public.demo_session_events where session_id = '${caller.sessionId}'`);
+  const callEndedAgain = await retellWebhook({ event: "call_ended", call: callObject });
+  check("the same webhook again changes nothing", callEndedAgain.status === 200 && psql(`select count(*) from public.demo_session_events where session_id = '${caller.sessionId}'`) === eventsAfterEnd);
+  callerStream.close();
+
+  // A wrong token: the lead and the call go ahead exactly as without a session; the session hears nothing.
+  const victim = await openSession("203.0.113.61");
+  const victimStream = await openStream(victim);
+  const forged = await askForCall("203.0.113.62", "Sam Other", "705-555-0162", { sessionId: victim.sessionId, token: `evds_${"x".repeat(43)}` });
+  await sleep(1_500);
+  check(
+    "someone else's session with a wrong token: their call is placed, the session is not linked and hears nothing",
+    forged.status === 200 && callsPlaced().some((c) => c.to === "+17055550162") && psql(`select sales_call_id is null from public.demo_sessions where id = '${victim.sessionId}'`) === "t" && callStates(victimStream).length === 0,
+    `${forged.status} ${JSON.stringify(callStates(victimStream))}`,
+  );
+  const plain = await askForCall("203.0.113.63", "Kim Plain", "705-555-0163");
+  check("no session at all: the call-back is what it always was", plain.status === 200 && callsPlaced().some((c) => c.to === "+17055550163") && plain.body === forged.body.replace(/"leadId":"[^"]+"/, plain.body.match(/"leadId":"[^"]+"/)?.[0] ?? ""), plain.body.slice(0, 120));
+
+  // Retell can't take the call: the page is told so in words meant for the visitor, and the session stays open.
+  await fakeControl({ retellCallFail: true });
+  const unlucky = await askForCall(victim.ip, "Lee Unlucky", "705-555-0161", victim);
+  const toldNot = await victimStream.waitFor((s) => callStates(s).includes("not_placed"), 5_000);
+  await fakeControl({ retellCallFail: false });
+  const notPlaced = last(victimStream, "call.state");
+  check(
+    "a call that can't be placed: the lead is kept, the page is told in a sentence for the visitor, the session stays open",
+    unlucky.status === 200 && toldNot && typeof notPlaced?.data.reason === "string" && !/Didn't call|Lee|503|fake/.test(String(notPlaced?.data.reason)) && psql(`select status from public.demo_sessions where id = '${victim.sessionId}'`) === "open",
+    JSON.stringify(notPlaced?.data),
+  );
+  victimStream.close();
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

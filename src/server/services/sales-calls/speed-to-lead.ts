@@ -10,6 +10,9 @@ import type { AdminClient } from "@/server/services/front-desk/contracts";
 import type { LeadEnvelope } from "@/server/services/lead-intake/envelope";
 import { normalizePhoneLast10 } from "@/server/services/lead-intake/matching";
 
+import { callPlacement, noteDemoCallState } from "@/server/services/demo-sessions/call";
+import { linkDemoSessionToCall } from "@/server/services/demo-sessions/store";
+
 import { recordCallConsent } from "./compliance";
 import { isEverdoerCallbackCompany } from "./everdoer-callback";
 import { placeSalesCall, scheduleSalesCall } from "./queue";
@@ -41,6 +44,12 @@ export async function maybeScheduleSpeedToLead(
      * consent nor the call is recorded. Signed intake (/api/intake) is verified.
      */
     verified?: boolean;
+    /**
+     * The visitor's live-demo session, already verified by the form route (docs/live-demo.md →
+     * "The call"). Only used for the company the sessions belong to: the call is linked to it
+     * and its page is told whether the call is ringing or why it wasn't placed.
+     */
+    demoSession?: { id: string; organizationId: string; companyId: string };
     nowMs?: number;
   },
 ): Promise<SpeedToLeadResult> {
@@ -90,6 +99,10 @@ export async function maybeScheduleSpeedToLead(
       rawLeadId: input.leadId,
     });
     if (row === "already_open") return { scheduled: false, reason: "already_open" };
+    // The live demo: this call is the one the visitor's page is waiting on. Linked before it is
+    // dialled, so "ringing" can't be missed. A failed link changes nothing about the call.
+    const demo = immediate && input.demoSession && input.demoSession.organizationId === scope.organizationId && input.demoSession.companyId === scope.companyId ? input.demoSession : null;
+    const linked = demo ? await linkDemoSessionToCall(demo, row.id, { admin }).catch((): boolean => false) : false;
     if (immediate) {
       // Every dial-time rule still runs (calling hours defer it to the next opening). A failure
       // here leaves the row to the queue's normal handling; it never fails the lead.
@@ -97,6 +110,10 @@ export async function maybeScheduleSpeedToLead(
         console.error("[speed-to-lead] immediate call failed:", err instanceof Error ? err.message : err);
         return null;
       });
+      if (linked) {
+        const told = callPlacement(placed);
+        await noteDemoCallState(row.id, told.state, told.reason, { admin });
+      }
       return { scheduled: true, salesCallId: row.id, runAtMs, placedNow: placed?.status === "placed" };
     }
     return { scheduled: true, salesCallId: row.id, runAtMs };

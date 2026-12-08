@@ -20,6 +20,10 @@ const slug = z.string().regex(DEMO_SLUG_RE);
 /** A short line of plain text (shown as text, never as HTML). */
 const line = (max: number) => z.string().trim().min(1).max(max);
 
+/** What a call can be doing, as the page shows it. */
+export const DEMO_CALL_STATES = ["ringing", "connected", "ended", "not_placed"] as const;
+export type DemoCallState = (typeof DEMO_CALL_STATES)[number];
+
 /** The steps of a preview build, in the order the page lists them. */
 export const DEMO_BUILD_STEPS = ["read_site", "identify", "services", "handoffs", "write"] as const;
 export type DemoBuildStep = (typeof DEMO_BUILD_STEPS)[number];
@@ -47,6 +51,12 @@ export const DEMO_EVENT_SCHEMAS = {
    * `label` is the few words shown beside it ("Plans and prices").
    */
   "screen.show": z.object({ section: slug, label: z.string().trim().min(1).max(80).optional() }).strict(),
+  /**
+   * Where the call this session asked for has got to. `ringing`: it is being dialled.
+   * `connected`: they picked up. `ended`: it is over. `not_placed`: it was not dialled now, and
+   * `reason` is a sentence written for the visitor that says why and what happens next.
+   */
+  "call.state": z.object({ state: z.enum(DEMO_CALL_STATES), reason: line(200).optional() }).strict(),
 
   // ── A preview build (docs/live-demo.md, "Preview builds"), in the order they are written ──
   /** A build began. `site` is the host being read ("northshoresnow.ca"). */

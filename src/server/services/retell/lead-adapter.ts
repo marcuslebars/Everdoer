@@ -1,3 +1,4 @@
+import { noteDemoCallState } from "@/server/services/demo-sessions/call";
 import { randomBytes } from "node:crypto";
 
 import type { Inserts, Json } from "@/server/db/database.types";
@@ -892,6 +893,9 @@ async function captureOutboundOutcome(fields: RetellCallFields, rawPayload: unkn
       // Raw outbound payload: to_number is the person we dialled.
       dialedNumber: fields.toNumber,
     });
+    // The live demo: if call_ended never reached us, the visitor's page still learns the call
+    // is over (a session that already ended is left alone). Never throws.
+    await noteDemoCallState(salesCallId, "ended");
   }
 }
 

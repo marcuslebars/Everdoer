@@ -252,6 +252,38 @@ export async function endDemoSession(sessionId: string, reason: string = "ended"
   return data;
 }
 
+// ── The call a session asked for (docs/live-demo.md → "The call") ─────────────────────────────
+
+/**
+ * Remember which queued call a session asked for. The caller has already checked the session's
+ * token and that the call is the session's company's. Only an open session with no call yet is
+ * linked (a second call from the same page gets no link: one call, one session). True = linked.
+ */
+export async function linkDemoSessionToCall(session: Pick<DemoSession, "id" | "organizationId" | "companyId">, salesCallId: string, deps: StoreDeps = {}): Promise<boolean> {
+  if (!isDemoSessionId(session.id) || !isDemoSessionId(salesCallId)) return false;
+  const admin = deps.admin ?? createSupabaseAdminClient();
+  const { data, error } = await admin
+    .from("demo_sessions")
+    .update({ sales_call_id: salesCallId })
+    .eq("id", session.id)
+    .eq("organization_id", session.organizationId)
+    .eq("company_id", session.companyId)
+    .eq("status", "open")
+    .is("sales_call_id", null)
+    .select("id");
+  if (error) throw new Error(`demo session link failed: ${error.message}`);
+  return (data ?? []).length === 1;
+}
+
+/** The open session that asked for this call, or null. Found by the call, never by an argument a caller or a model supplied. */
+export async function findDemoSessionForCall(salesCallId: string, deps: StoreDeps = {}): Promise<string | null> {
+  if (!isDemoSessionId(salesCallId)) return null;
+  const admin = deps.admin ?? createSupabaseAdminClient();
+  const { data, error } = await admin.from("demo_sessions").select("id").eq("sales_call_id", salesCallId).eq("status", "open").maybeSingle();
+  if (error) throw new Error(`demo session by call lookup failed: ${error.message}`);
+  return data?.id ?? null;
+}
+
 // ── Retention ────────────────────────────────────────────────────────────────
 
 /**

@@ -19,8 +19,8 @@ on everdoer.com uses them yet, and each has its own switch, off by default.
    long response of Server-Sent Events: everything written so far, then each new event as it is
    written.
 3. The server writes events with `appendDemoEvent(sessionId, type, payload)`
-   (`services/demo-sessions/store.ts`). Today the preview build and the operator job do; the
-   call will.
+   (`services/demo-sessions/store.ts`). The preview build, the call a visitor asked for
+   ([The call](#the-call)) and the operator job do.
 4. The stream ends after `session.ended`, when the session runs out of time (2 hours by
    default), or after 5 minutes, when the page simply reconnects and carries on where it left
    off.
@@ -56,6 +56,7 @@ taken from the request.
 | `build.record` | `{ section, items, part?, parts? }` | a preview build | Rows for one part of the card. `section` is `business`, `services`, `does`, `asks`, `never` or `questions`. Each row is `{ label, value?, note? }`: the row, what goes beside it, the small print ("Spring cleanup", "$250", "from your /services page"). At most 8 rows an event; a long list arrives as `part` 1 of `parts`. |
 | `build.card` | `{ name, site, trade?, services, priced, pages, greeting, reused? }` | a preview build | The build is finished: the card's headline facts (the rows arrived as `build.record`). `reused` is true when a card built for the same address in the last ten minutes was shown again. |
 | `build.failed` | `{ code, reason }` | a preview build, or the sweep | The build stopped. `reason` is a sentence for the visitor; `code` is for the page's logic (see [the codes](#when-a-build-fails)). |
+| `call.state` | `{ state, reason? }` | the call-back, Retell's webhook | Where the call this page asked for has got to. `state` is `ringing` (it was dialled), `connected` (they picked up, or voicemail did), `ended`, or `not_placed`, which carries `reason`: a sentence for the visitor ("Everly can't call this minute. She'll call you when calling hours next open."). |
 | `session.ended` | `{ reason }` | ending the session | Last event. `reason` is `call_ended`, `operator`, …, or `expired` when the session ran out of time (that one is sent, not stored, and has no number). |
 
 On the wire each event is one SSE message:
@@ -305,12 +306,72 @@ either way. `AI_PREVIEW_THINKING=1` lets the services call think first (slower; 
 services are being missed). The job below prints seconds, tokens and an estimate for a real
 site, so the model, that setting and the daily cap can be set from numbers.
 
+## The call
+
+A visitor who has a session and asks Everly to call them sees the call on their page: ringing,
+on the call, ended, or why it wasn't placed.
+
+### What happens
+
+1. The site's call-back form sends two more fields with the submission: `demoSessionId` and
+   `demoSessionToken`. Everything else about the form is unchanged (its key, its origins,
+   Cloudflare's check, the consent tick box).
+2. The form route uses the session only if the live demo is on, the form belongs to the
+   company the sessions belong to (`EVERDOER_CALLBACK_COMPANY_ID`), the token matches the stored
+   hash and the session is open. Anything else is dropped without a word: the answer, the lead
+   and the call are exactly what they are with no session. The two fields are never copied into
+   the lead.
+3. When the call is queued, the session is linked to it (`demo_sessions.sales_call_id`), before
+   it is dialled. One call per session: a second request from the same page still gets its call,
+   but the page follows the first.
+4. `call.state` is written at the places these things already happen:
+
+   | The page hears | When | Written from |
+   | --- | --- | --- |
+   | `ringing` | the call was handed to Retell | `speed-to-lead.ts`, after `placeSalesCall` |
+   | `not_placed` + a sentence | it was put off (calling hours, today's limit), refused (do-not-call, no number we can dial), or failed | the same place |
+   | `connected` | Retell's `call_started` (sent only for a call that connected) | `/api/retell/webhook` |
+   | `ended` | Retell's `call_ended` (sent for every call), or the call's outcome being recorded if that webhook never came | `/api/retell/webhook`, `retell/lead-adapter.ts` |
+
+5. When the call ends, the session ends with it (`session.ended`, reason `call_ended`) and the
+   stream closes. A call that was not placed leaves the session open: the visitor can still
+   build a preview.
+
+### Rules
+
+- **The call is not changed.** Same consent wording, same do-not-call list, same calling hours,
+  same daily cap, same prompt, same agent. This only tells a page what the call is doing.
+- **The page can't be told about a call that isn't its own.** The webhook finds the session
+  from the queued call's id, which the server put in the call's metadata when it placed it. The
+  id never comes from the visitor or from the model. The database refuses a call from another
+  organization and a second session for one call.
+- **Nothing here can fail a lead or a call.** Every step is best-effort: if the link or an event
+  can't be written, it is logged and the call goes on.
+- **The sentences are written for the visitor** (`CALL_NOT_PLACED` in
+  `demo-sessions/call.ts`). The lines the owner gets ("Didn't call Sam - …") are never sent.
+- **With the live demo off, none of it runs**: no lookup, no write.
+
+A call that was put off and placed later (the next morning) tells a page that is still open
+`connected` and `ended` when they happen. Most pages will be long closed, and the events are
+then simply stored with the session.
+
+### Not in this piece
+
+Everly can't yet bring a section of the page into view or talk about the visitor's preview
+while on the call. Those are two tools on the voice agent and a paragraph in her prompt, so
+they need the Retell agent provisioned again (`job:retell-sales-agent`). See the plan, 29d
+part 2.
+
 ## What is kept
 
 Per session: its id, the hash of its token, when it opened and expires, the page label, and its
 events. No IP address, no cookie, no user agent. Sessions are deleted
 `DEMO_SESSION_RETENTION_DAYS` (default 30) after they expire, with their events, by the
 worker's scheduler (a batch every 6 hours) or by hand with the job below.
+
+Per session that asked for a call: which queued call it was (`demo_sessions.sales_call_id`).
+The call's own record (who, when, the outcome) is the call-back's, kept as it always was; the
+session holds no phone number and no name.
 
 Per build (`demo_builds`): the address that was read (never its query string), the status, the
 card, the drafted prompt, the failure code and its technical reason, and the tokens used. A
@@ -338,6 +399,18 @@ build is deleted with its session.
    - `… -- --end <sessionId>`: `session.ended` arrives and `curl` exits.
 6. To switch it off again: unset `EVERDOER_LIVE_DEMO_ENABLED`. Open streams end within
    5 minutes (each connection's maximum age); new ones get 404.
+
+### Setup for the call
+
+1. Run migration `20261212100000_demo_session_call.sql` **before** deploying the code (the code
+   reads the new column as soon as the live demo is on). Rollback:
+   `supabase/rollback/20261212100000_demo_session_call.down.sql`.
+2. Nothing else to set: it follows `EVERDOER_LIVE_DEMO_ENABLED` and the call-back's own
+   settings. The Retell agent is not touched.
+3. To see it: with a session open and its `curl` line running (step 5 above), submit the site's
+   call-back form with that session's id and token as `demoSessionId` / `demoSessionToken`.
+   `call.state` `ringing` arrives when your phone rings, `connected` when you pick up, and
+   `ended` then `session.ended` when you hang up.
 
 ### Setup for preview builds
 
@@ -402,6 +475,11 @@ counts toward the daily cap like any build. It refuses the addresses the route r
   addresses), `demo-build-runner` (the event order, what is stored and never sent, every way a
   build stops including the time limit striking mid-finish), `demo-build-store`,
   `demo-build-route` (each refusal, in order, before anything is queued), `demo-scheduler`.
+- `npm run test`, the call: `demo-call` (the event, the sentences, which session a form may
+  bring, the link, what the page is told and when nothing is), and the call cases in
+  `sales-calls`, `public-form-route` and `inbound-webhook-route`.
+- `scripts/sql-tests/zz_demo_session_call.test.sql` (real Postgres): no new privilege, one
+  session per call, never another organization's call, a deleted call is forgotten.
 - `scripts/sql-tests/zz_demo_sessions.test.sql` (real Postgres): no table, column, sequence or
   function privilege for `anon` / `authenticated`, the functions run with the caller's rights,
   numbering, the cap, ending once, the checks, the composite keys, cascades.
@@ -412,7 +490,10 @@ counts toward the daily cap like any build. It refuses the addresses the route r
   limiter; the model, Cloudflare and the websites are fakes): a build from the 202 to the card
   on the stream, the one stated price with its page, a model that invents a name, a service
   and a price (none reach the card or the prompt), sites that can't be read, every refusal,
-  one at a time, the repeat, the three limits, the sweep, and the job.
+  one at a time, the repeat, the three limits, the sweep, and the job. Then the call: the
+  real form route, intake and queue, a Retell fake, and webhooks signed the way Retell signs
+  them: ringing, connected, ended, the session ending with the call, a wrong token, no
+  session, a call that can't be placed, an unsigned webhook.
 - `scripts/e2e-dfy/live-demo.sh` (real Next + Postgres + PostgREST, see
   [the harness README](../scripts/e2e-dfy/README.md)): preflights and origins, the stored hash,
   a browser's keys reaching nothing through PostgREST, first event at once, an event from
@@ -425,18 +506,22 @@ counts toward the daily cap like any build. It refuses the addresses the route r
 `src/server/services/demo-sessions/` (`events.ts` the catalogue and wire format, `config.ts`
 the switches and limits, `store.ts` and `build-store.ts` the two service-role files, `stream.ts`
 the stream, `live.ts` this instance's open streams, `http.ts` what the routes share, `build.ts`
-the build's runner, `card.ts` the card and its rows, `website.ts` the addresses),
+the build's runner, `call.ts` the call, `card.ts` the card and its rows, `website.ts` the addresses),
 `src/server/ai/business-reader.ts`, `src/app/api/public/demo/config/route.ts`,
 `…/demo/sessions/route.ts`,
 `…/[sessionId]/events/route.ts` and `…/[sessionId]/build/route.ts`,
 `src/server/jobs/demo-session.ts` and `demo-build.ts`, `runLiveDemoPasses` in
-`workflow-engine/scheduler.ts`, migrations `20261210100000_demo_sessions.sql` and
-`20261211100000_demo_builds.sql`.
+`workflow-engine/scheduler.ts`, migrations `20261210100000_demo_sessions.sql`,
+`20261211100000_demo_builds.sql` and `20261212100000_demo_session_call.sql`. The call is wired
+in at `app/api/public/forms/[formKey]/route.ts`, `sales-calls/speed-to-lead.ts`,
+`app/api/retell/webhook/route.ts` and `retell/lead-adapter.ts`.
 
 ## Not yet
 
-- Anything on everdoer.com that uses it (the site is a separate repository).
-- Events from Everly's call and the practice chats: see the plan.
+- The site's side of the call (the call card) and of the preview: the site is a separate
+  repository (`crankleads-system`).
+- Everly steering the page during the call (`screen.show` from the voice agent), and the
+  practice chats: see the plan.
 - A preview from a Google listing, for a business with no website of its own. A build reads a
   website only.
 - Turning a preview into a purchase. The card and the prompt are kept with the build for that.

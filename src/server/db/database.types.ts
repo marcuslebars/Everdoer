@@ -3630,6 +3630,7 @@ export type Database = {
           id: string
           last_event_seq: number
           organization_id: string
+          sales_call_id: string | null
           source: string | null
           status: string
           token_hash: string
@@ -3643,6 +3644,7 @@ export type Database = {
           id?: string
           last_event_seq?: number
           organization_id: string
+          sales_call_id?: string | null
           source?: string | null
           status?: string
           token_hash: string
@@ -3656,6 +3658,7 @@ export type Database = {
           id?: string
           last_event_seq?: number
           organization_id?: string
+          sales_call_id?: string | null
           source?: string | null
           status?: string
           token_hash?: string
@@ -3672,6 +3675,12 @@ export type Database = {
             columns: ["organization_id"]
             referencedRelation: "organizations"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "demo_sessions_sales_call_fk"
+            columns: ["sales_call_id", "organization_id"]
+            referencedRelation: "sales_calls"
+            referencedColumns: ["id", "organization_id"]
           },
         ]
       }

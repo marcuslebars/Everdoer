@@ -36,6 +36,8 @@ vi.mock("@/server/services/retell/config", () => ({
   }),
 }));
 vi.mock("@/server/services/retell/auth", () => ({ logRetellPayload: () => undefined }));
+const noteDemoCallState = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("@/server/services/demo-sessions/call", () => ({ noteDemoCallState }));
 
 import { POST as retellWebhook } from "@/app/api/retell/webhook/route";
 
@@ -107,5 +109,34 @@ describe("retell webhook — durable-first", () => {
 
     expect(response.status).toBe(200);
     expect(h.fromCalls).toEqual([]);
+  });
+
+  describe("the live demo's page (docs/live-demo.md → The call)", () => {
+    const SALES_CALL = "44444444-4444-4444-8444-444444444444";
+
+    it("call_started says connected and call_ended says ended, for the call WE named in the metadata", async () => {
+      noteDemoCallState.mockClear();
+      await postRetell({ event: "call_started", call: { call_id: "c-1", direction: "outbound", metadata: { salesCallId: SALES_CALL } } });
+      await postRetell({ event: "call_ended", call: { call_id: "c-1", direction: "outbound", metadata: { salesCallId: SALES_CALL } } });
+      expect(noteDemoCallState.mock.calls).toEqual([
+        [SALES_CALL, "connected"],
+        [SALES_CALL, "ended"],
+      ]);
+    });
+
+    it("no other event touches it, and an id anywhere else in the payload is not used", async () => {
+      noteDemoCallState.mockClear();
+      await postRetell({ ...callAnalyzed, call: { ...callAnalyzed.call, metadata: { salesCallId: SALES_CALL } } });
+      expect(noteDemoCallState).not.toHaveBeenCalled();
+      await postRetell({ event: "call_ended", salesCallId: SALES_CALL, call: { call_id: "c-2", retell_llm_dynamic_variables: { salesCallId: SALES_CALL } } });
+      expect(noteDemoCallState.mock.calls).toEqual([[null, "ended"]]);
+    });
+
+    it("the webhook answers 200 whatever the page was told", async () => {
+      noteDemoCallState.mockClear();
+      noteDemoCallState.mockResolvedValueOnce(true);
+      const response = await postRetell({ event: "call_started", call: { call_id: "c-3", metadata: { salesCallId: SALES_CALL } } });
+      expect(response.status).toBe(200);
+    });
   });
 });

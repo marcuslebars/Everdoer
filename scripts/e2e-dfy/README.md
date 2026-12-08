@@ -315,6 +315,18 @@ What it checks:
   `npm run job:demo-build -- --sweep` fails it, and its page (a stream in Next) is told.
 - A browser's keys (anon, a signed-in user) can't read, add or change a build through PostgREST.
 - The job: status, `--site` (a build in the job's own process), `--prompt`, a refused address.
+- The call (docs/live-demo.md → "The call"; the run also sets `RETELL_OUTBOUND_ENABLED=1`,
+  `RETELL_FROM_NUMBER` and `RETELL_SALES_AGENT_ID`, and the Retell fake answers
+  `create-phone-call`): a visitor with a session asks for a call through the real form route
+  (Cloudflare's check, consent, intake, the queue and every dial-time rule). One call reaches
+  Retell carrying the queued call's id; the page hears `ringing`; webhooks signed the way
+  Retell signs them bring `connected`, then `ended` and `session.ended` in that order; an
+  unsigned webhook is a 401 and says nothing; a repeat changes nothing; the session's token is
+  in neither the lead nor the call. A wrong token and no session at all: the call is placed
+  as always and no session hears of it. With Retell refusing (`POST /__control
+  {retellCallFail}`), the lead is kept, the page gets a sentence written for the visitor and
+  the session stays open.
 
 The same steps as above check a production build; export `EVERDOER_LIVE_DEMO_BUILDS=1`,
-`TURNSTILE_SECRET_KEY=e2e-turnstile-secret` and `DEMO_BUILD_DAILY_CAP=40` as well.
+`TURNSTILE_SECRET_KEY=e2e-turnstile-secret`, `DEMO_BUILD_DAILY_CAP=40` and the three `RETELL_`
+settings from `live-demo-build.sh` as well.

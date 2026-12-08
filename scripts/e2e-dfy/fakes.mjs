@@ -941,7 +941,7 @@ function resend(req, res, path, body) {
   return json(res, 200, { id });
 }
 
-const control = { retellRegisterFail: false, rain: [] };
+const control = { retellRegisterFail: false, retellCallFail: false, rain: [] };
 
 // ── Open-Meteo (Phase 2 Dispatcher) ──────────────────────────────────────────
 // Hourly forecast (timeformat=unixtime) from the current hour; rainy (90 %, 3 mm/h) inside any
@@ -1103,6 +1103,18 @@ function retell(req, res, path, body) {
     retellRegistered.push({ call_id, ...reg });
     capture({ kind: "retell_register", ok: true, call_id, agent_id: reg.agent_id, from: reg.from_number, to: reg.to_number, vars: reg.retell_llm_dynamic_variables });
     return json(res, 201, { call_id, agent_id: reg.agent_id, call_status: "registered" });
+  }
+  // An outbound call (the sales agent; live-demo-build's "call me" checks). The prompt is ours
+  // and long: only what the checks read is kept.
+  if (path.startsWith("/v2/create-phone-call") && req.method === "POST") {
+    const call = JSON.parse(body || "{}");
+    if (control.retellCallFail) {
+      capture({ kind: "retell_call", ok: false, to: call.to_number });
+      return json(res, 503, { error: "fake: calls disabled" });
+    }
+    const call_id = `call_e2e_out_${Date.now().toString(36)}${(++seq).toString(36)}`;
+    capture({ kind: "retell_call", ok: true, call_id, to: call.to_number, from: call.from_number, agent_id: call.override_agent_id ?? null, metadata: call.metadata ?? null });
+    return json(res, 201, { call_id, call_status: "registered" });
   }
   capture({ kind: "retell", method: req.method, path, body: body.slice(0, 300) });
   return json(res, 200, { ok: true, llm_id: "llm_e2e", agent_id: "agent_e2e", phone_number: "+17055550177" });
