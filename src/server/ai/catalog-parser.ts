@@ -41,12 +41,17 @@ const catalogDraftSchema = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).nullable().optional(),
   pricingType: z.enum(PRICING_TYPES).default("flat"),
-  baseCents: z.number().int().nonnegative().max(100_000_000).nullable().optional(),
+  baseCents: z.number().int().nonnegative().max(100_000_000).nullable().optional().catch(null),
 });
 
 export type CatalogDraft = z.infer<typeof catalogDraftSchema>;
 
-const responseSchema = z.object({ services: z.array(catalogDraftSchema).max(40).default([]) });
+const responseSchema = z.object({
+  services: z
+    .array(catalogDraftSchema)
+    .default([])
+    .transform((services) => services.slice(0, 40)),
+});
 
 /** Parse Claude's JSON into validated drafts. Throws on invalid JSON; drops bad rows. Pure. */
 export function parseCatalogResponse(raw: string): CatalogDraft[] {
@@ -98,7 +103,7 @@ const CATALOG_JSON_SCHEMA: Record<string, unknown> = {
   properties: {
     services: {
       type: "array",
-      maxItems: 40,
+      description: "At most 40.",
       items: {
         type: "object",
         additionalProperties: false,
@@ -109,8 +114,7 @@ const CATALOG_JSON_SCHEMA: Record<string, unknown> = {
           pricingType: { type: "string", enum: [...PRICING_TYPES] },
           baseCents: {
             type: ["integer", "null"],
-            minimum: 0,
-            description: "Price in cents, only when the site states one. Never invented.",
+            description: "Price in cents (0 or more), only when the site states one. Never invented.",
           },
         },
       },

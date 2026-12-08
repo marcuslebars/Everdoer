@@ -14,28 +14,35 @@ import { getCallReviewsModel } from "@/server/ai/config";
 export const ISSUE_KINDS = ["made_up", "wrong_info", "missed_request", "no_follow_through", "stuck_or_looping", "rude_or_robotic", "privacy", "other"] as const;
 export const CALL_OUTCOMES = ["booked", "quoted", "rescheduled", "message_taken", "question_answered", "emergency", "spam_or_wrong_number", "hung_up", "voicemail", "other"] as const;
 
+const clip = (max: number) => z.string().transform((value) => (value.length > max ? `${value.slice(0, max - 1)}…` : value));
+
+/**
+ * Lenient on purpose: the API rejected `minimum`/`maximum` on an integer in the JSON schema
+ * (a 400 for every review), so the schema sent to the model carries no limits and they live
+ * here instead, clamping rather than failing.
+ */
 export const callReviewSchema = z.object({
   outcome: z.enum(CALL_OUTCOMES),
-  score: z.number().int().min(1).max(5),
-  summary: z.string().max(400),
+  score: z.number().transform((value) => Math.min(5, Math.max(1, Math.round(value)))),
+  summary: clip(400),
   issues: z
-    .array(z.object({ kind: z.enum(ISSUE_KINDS), what: z.string().max(300), quote: z.string().max(200).nullable() }))
-    .max(6),
-  fix: z.string().max(400).nullable(),
+    .array(z.object({ kind: z.enum(ISSUE_KINDS), what: clip(300), quote: clip(200).nullable() }))
+    .transform((issues) => issues.slice(0, 6)),
+  fix: clip(400).nullable(),
 });
 export type CallReview = z.infer<typeof callReviewSchema>;
 
-const REVIEW_JSON_SCHEMA: Record<string, unknown> = {
+export const REVIEW_JSON_SCHEMA: Record<string, unknown> = {
   type: "object",
   additionalProperties: false,
   required: ["outcome", "score", "summary", "issues", "fix"],
   properties: {
     outcome: { type: "string", enum: [...CALL_OUTCOMES] },
-    score: { type: "integer", minimum: 1, maximum: 5 },
+    score: { type: "integer", description: "1 to 5." },
     summary: { type: "string", description: "One sentence: who called and what happened." },
     issues: {
       type: "array",
-      maxItems: 6,
+      description: "At most 6, worst first. Empty for a good call.",
       items: {
         type: "object",
         additionalProperties: false,
