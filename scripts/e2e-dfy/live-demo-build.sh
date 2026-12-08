@@ -20,11 +20,13 @@ export E2E_PGSOCK="${E2E_PGSOCK:-/var/tmp/e2esock-ldb}"
 export E2E_CLOCK_FILE="${E2E_CLOCK_FILE:-/var/tmp/e2e-faketime-ldb}"
 # Both switches this run proves (off in production until they are set on the web service), the
 # company the sessions belong to (the driver seeds it under this id), the bot check's secret
-# (builds refuse to run without one) and a daily cap small enough to reach.
+# (builds refuse to run without one) and its site key (without one the config route offers no
+# preview), and a daily cap small enough to reach.
 export EVERDOER_LIVE_DEMO_ENABLED=1
 export EVERDOER_LIVE_DEMO_BUILDS=1
 export EVERDOER_CALLBACK_COMPANY_ID="${EVERDOER_CALLBACK_COMPANY_ID:-e2e0d000-0000-4000-8000-0000000000c1}"
 export TURNSTILE_SECRET_KEY="e2e-turnstile-secret"
+export TURNSTILE_SITE_KEY="e2e-turnstile-site-key"
 export DEMO_BUILD_DAILY_CAP="${DEMO_BUILD_DAILY_CAP:-40}"
 port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 if [ "${E2E_SKIP_START:-0}" != 1 ]; then

@@ -237,6 +237,9 @@ to Next with the Origin a page on everdoer.com sends and an `x-forwarded-for` pe
 limiter keys on it). No fakes are involved: nothing here calls a third party. About a minute.
 
 - Preflights answer for the marketing site only; a page on another site is refused (403).
+- `GET /api/public/demo/config`: the live demo is on and no preview is offered (its switch is
+  off in this run), cacheable for a minute; another site learns nothing; 40 more requests are
+  never limited and write no limiter row and no session.
 - Opening a session: the row belongs to the configured company, only the token's sha256 is
   stored, event 1 is `session.started`; tenant fields and an address in the body are ignored.
 - Through PostgREST with a browser's keys (anon, and a signed-in user's JWT): the two tables
@@ -266,7 +269,8 @@ sure the old process has really gone first (a port still held by it answers with
 
 `scripts/e2e-dfy/live-demo-build.sh` starts a fresh stack on the same ports (571xx) with its own
 data (`/var/tmp/e2e-ldb`), the live demo and `EVERDOER_LIVE_DEMO_BUILDS=1` switched on, a
-Turnstile secret and `DEMO_BUILD_DAILY_CAP=40`, then drives docs/live-demo.md → "Preview builds"
+Turnstile secret and site key (so `config` offers the preview, with the site key and never the
+secret) and `DEMO_BUILD_DAILY_CAP=40`, then drives docs/live-demo.md → "Preview builds"
 end to end: the real route and runner in Next, the real crawler behind the SSRF guard, the real
 limiter. The model, Cloudflare and the websites are the fakes, and they are where the hostile
 cases come from. About a minute.
