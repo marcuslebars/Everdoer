@@ -18,6 +18,7 @@ import { sweepReceptionistDrift } from "@/server/services/voice/receptionist-dri
 import { processWeeklyReports } from "@/server/services/weekly-report/send";
 import { purgeAgentRuns } from "@/server/agent/run-log";
 import { purgeTurns } from "@/server/agent/memory";
+import { purgeDemoSessions } from "@/server/services/demo-sessions/store";
 import { runDoneForYouSweep } from "@/server/services/dfy/orchestrator";
 import { processSetupFollowups, SETUP_FOLLOWUP_INTERVAL_MS } from "@/server/services/done-for-you/setup-followups";
 import { runGeneratedSitesPass } from "@/server/services/dfy/site-generator";
@@ -329,6 +330,8 @@ let lastRecurringRunMs = 0;
 const RECURRING_INTERVAL_MS = 60 * 60 * 1000;
 let lastAgentRunPurgeMs = 0;
 const AGENT_RUN_PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+let lastDemoSessionPurgeMs = 0;
+const DEMO_SESSION_PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 let lastReviewRunMs = 0;
 let lastHoldRunMs = 0;
 const REVIEW_INTERVAL_MS = 5 * 60 * 1000;
@@ -430,6 +433,14 @@ export async function runScheduler(
     const purged = await purgeAgentRuns(admin, nowMs);
     const turns = await purgeTurns(admin, nowMs);
     if (purged || turns) console.log(`[scheduler] agent runs purged: ${purged}, memory turns purged: ${turns}`);
+  }
+  // Live demo sessions (docs/live-demo.md): delete sessions that expired more than
+  // DEMO_SESSION_RETENTION_DAYS (default 30) ago, a bounded batch every 6 hours.
+  // purgeDemoSessions never throws.
+  if (nowMs - lastDemoSessionPurgeMs >= DEMO_SESSION_PURGE_INTERVAL_MS) {
+    lastDemoSessionPurgeMs = nowMs;
+    const purged = await purgeDemoSessions(admin, nowMs);
+    if (purged) console.log(`[scheduler] demo sessions purged: ${purged}`);
   }
   // Recurring jobs (docs/recurring-jobs.md): keep ~60 days of visits on the calendar.
   // Hourly; the sweep only touches series whose horizon is running out, and is idempotent.
