@@ -8384,6 +8384,460 @@ export type Database = {
           },
         ]
       }
+      outreach_campaigns: {
+        Row: {
+          audience: string
+          company_id: string
+          created_at: string
+          created_by: string
+          held_since: string | null
+          hold_notified_at: string | null
+          hold_reason: string | null
+          id: string
+          offer: string
+          organization_id: string
+          pause_notified_at: string | null
+          pause_reason: string | null
+          paused_at: string | null
+          provider: string | null
+          provider_campaign_id: string | null
+          provider_meta: Json
+          relevance_note: string
+          send_window: Json
+          sender_name: string | null
+          sending_started_at: string | null
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          audience: string
+          company_id: string
+          created_at?: string
+          created_by?: string
+          held_since?: string | null
+          hold_notified_at?: string | null
+          hold_reason?: string | null
+          id?: string
+          offer: string
+          organization_id: string
+          pause_notified_at?: string | null
+          pause_reason?: string | null
+          paused_at?: string | null
+          provider?: string | null
+          provider_campaign_id?: string | null
+          provider_meta?: Json
+          relevance_note: string
+          send_window?: Json
+          sender_name?: string | null
+          sending_started_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          audience?: string
+          company_id?: string
+          created_at?: string
+          created_by?: string
+          held_since?: string | null
+          hold_notified_at?: string | null
+          hold_reason?: string | null
+          id?: string
+          offer?: string
+          organization_id?: string
+          pause_notified_at?: string | null
+          pause_reason?: string | null
+          paused_at?: string | null
+          provider?: string | null
+          provider_campaign_id?: string | null
+          provider_meta?: Json
+          relevance_note?: string
+          send_window?: Json
+          sender_name?: string | null
+          sending_started_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "outreach_campaigns_company_id_organization_id_fkey"
+            columns: ["company_id", "organization_id"]
+            referencedRelation: "companies"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "outreach_campaigns_organization_id_fkey"
+            columns: ["organization_id"]
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      outreach_messages: {
+        Row: {
+          body: string | null
+          campaign_id: string
+          classified_by: string | null
+          company_id: string
+          created_at: string
+          direction: string
+          draft_source: string | null
+          from_address: string | null
+          id: string
+          model: string | null
+          organization_id: string
+          prospect_id: string
+          provider_event_id: string | null
+          provider_message_id: string | null
+          received_at: string | null
+          reply_class: string | null
+          sent_at: string | null
+          status: string
+          step: number | null
+          subject: string | null
+          to_address: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          body?: string | null
+          campaign_id: string
+          classified_by?: string | null
+          company_id: string
+          created_at?: string
+          direction: string
+          draft_source?: string | null
+          from_address?: string | null
+          id?: string
+          model?: string | null
+          organization_id: string
+          prospect_id: string
+          provider_event_id?: string | null
+          provider_message_id?: string | null
+          received_at?: string | null
+          reply_class?: string | null
+          sent_at?: string | null
+          status: string
+          step?: number | null
+          subject?: string | null
+          to_address?: string | null
+          updated_at?: string
+        }
+        Update: {
+          body?: string | null
+          campaign_id?: string
+          classified_by?: string | null
+          company_id?: string
+          created_at?: string
+          direction?: string
+          draft_source?: string | null
+          from_address?: string | null
+          id?: string
+          model?: string | null
+          organization_id?: string
+          prospect_id?: string
+          provider_event_id?: string | null
+          provider_message_id?: string | null
+          received_at?: string | null
+          reply_class?: string | null
+          sent_at?: string | null
+          status?: string
+          step?: number | null
+          subject?: string | null
+          to_address?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "outreach_messages_campaign_id_company_id_fkey"
+            columns: ["campaign_id", "company_id"]
+            referencedRelation: "outreach_campaigns"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "outreach_messages_company_id_organization_id_fkey"
+            columns: ["company_id", "organization_id"]
+            referencedRelation: "companies"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "outreach_messages_organization_id_fkey"
+            columns: ["organization_id"]
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outreach_messages_prospect_id_company_id_fkey"
+            columns: ["prospect_id", "company_id"]
+            referencedRelation: "outreach_prospects"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      outreach_prospects: {
+        Row: {
+          approval_id: string | null
+          approved_at: string | null
+          business_name: string
+          campaign_id: string
+          city: string | null
+          claimed_at: string | null
+          company_id: string
+          contact_id: string | null
+          contact_name: string | null
+          country: string | null
+          created_at: string
+          email: string | null
+          evidence_attempts: number
+          evidence_checked_at: string | null
+          follow_up_on: string | null
+          id: string
+          lead_approval_id: string | null
+          lead_filed_at: string | null
+          lead_verdict: string | null
+          lead_verdict_at: string | null
+          organization_id: string
+          owner_notified_at: string | null
+          proof_excerpt: string | null
+          proof_found_at: string | null
+          proof_no_contact_notice: boolean | null
+          proof_page_hash: string | null
+          proof_url: string | null
+          provider_lead_id: string | null
+          push_error: string | null
+          pushed_at: string | null
+          region: string | null
+          replied_at: string | null
+          reply_class: string | null
+          skip_reason: string | null
+          source: string | null
+          status: string
+          updated_at: string
+          website: string | null
+          website_host: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          approval_id?: string | null
+          approved_at?: string | null
+          business_name: string
+          campaign_id: string
+          city?: string | null
+          claimed_at?: string | null
+          company_id: string
+          contact_id?: string | null
+          contact_name?: string | null
+          country?: string | null
+          created_at?: string
+          email?: string | null
+          evidence_attempts?: number
+          evidence_checked_at?: string | null
+          follow_up_on?: string | null
+          id?: string
+          lead_approval_id?: string | null
+          lead_filed_at?: string | null
+          lead_verdict?: string | null
+          lead_verdict_at?: string | null
+          organization_id: string
+          owner_notified_at?: string | null
+          proof_excerpt?: string | null
+          proof_found_at?: string | null
+          proof_no_contact_notice?: boolean | null
+          proof_page_hash?: string | null
+          proof_url?: string | null
+          provider_lead_id?: string | null
+          push_error?: string | null
+          pushed_at?: string | null
+          region?: string | null
+          replied_at?: string | null
+          reply_class?: string | null
+          skip_reason?: string | null
+          source?: string | null
+          status?: string
+          updated_at?: string
+          website?: string | null
+          website_host?: string | null
+        }
+        Update: {
+          approval_id?: string | null
+          approved_at?: string | null
+          business_name?: string
+          campaign_id?: string
+          city?: string | null
+          claimed_at?: string | null
+          company_id?: string
+          contact_id?: string | null
+          contact_name?: string | null
+          country?: string | null
+          created_at?: string
+          email?: string | null
+          evidence_attempts?: number
+          evidence_checked_at?: string | null
+          follow_up_on?: string | null
+          id?: string
+          lead_approval_id?: string | null
+          lead_filed_at?: string | null
+          lead_verdict?: string | null
+          lead_verdict_at?: string | null
+          organization_id?: string
+          owner_notified_at?: string | null
+          proof_excerpt?: string | null
+          proof_found_at?: string | null
+          proof_no_contact_notice?: boolean | null
+          proof_page_hash?: string | null
+          proof_url?: string | null
+          provider_lead_id?: string | null
+          push_error?: string | null
+          pushed_at?: string | null
+          region?: string | null
+          replied_at?: string | null
+          reply_class?: string | null
+          skip_reason?: string | null
+          source?: string | null
+          status?: string
+          updated_at?: string
+          website?: string | null
+          website_host?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "outreach_prospects_approval_id_fkey"
+            columns: ["approval_id"]
+            referencedRelation: "owner_approvals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outreach_prospects_campaign_id_company_id_fkey"
+            columns: ["campaign_id", "company_id"]
+            referencedRelation: "outreach_campaigns"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "outreach_prospects_company_id_organization_id_fkey"
+            columns: ["company_id", "organization_id"]
+            referencedRelation: "companies"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "outreach_prospects_contact_id_fkey"
+            columns: ["contact_id"]
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outreach_prospects_contact_id_fkey"
+            columns: ["contact_id"]
+            referencedRelation: "ui_contact_list_v"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outreach_prospects_lead_approval_id_fkey"
+            columns: ["lead_approval_id"]
+            referencedRelation: "owner_approvals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outreach_prospects_organization_id_fkey"
+            columns: ["organization_id"]
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      outreach_suppressions: {
+        Row: {
+          company_id: string
+          created_at: string
+          id: string
+          kind: string
+          note: string | null
+          organization_id: string
+          prospect_id: string | null
+          reason: string
+          value: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id: string
+          created_at?: string
+          id?: string
+          kind: string
+          note?: string | null
+          organization_id: string
+          prospect_id?: string | null
+          reason: string
+          value: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          id?: string
+          kind?: string
+          note?: string | null
+          organization_id?: string
+          prospect_id?: string | null
+          reason?: string
+          value?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "outreach_suppressions_company_id_organization_id_fkey"
+            columns: ["company_id", "organization_id"]
+            referencedRelation: "companies"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "outreach_suppressions_organization_id_fkey"
+            columns: ["organization_id"]
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outreach_suppressions_prospect_id_fkey"
+            columns: ["prospect_id"]
+            referencedRelation: "outreach_prospects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      outreach_sweep_claims: {
+        Row: {
+          company_id: string
+          created_at: string
+          organization_id: string
+          period_key: string
+          task: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id: string
+          created_at?: string
+          organization_id: string
+          period_key: string
+          task: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          organization_id?: string
+          period_key?: string
+          task?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "outreach_sweep_claims_company_id_organization_id_fkey"
+            columns: ["company_id", "organization_id"]
+            referencedRelation: "companies"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "outreach_sweep_claims_organization_id_fkey"
+            columns: ["organization_id"]
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       owner_approvals: {
         Row: {
           company_id: string

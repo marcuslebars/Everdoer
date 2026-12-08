@@ -72,6 +72,8 @@ export const SERVICE_ROLE_ALLOWLIST = [
   "src/app/api/organizations/[organizationId]/onboarding/your-ai/route.ts",
   // One-number Phone step: only the companies.ai_settings write (call answering on), after the checks.
   "src/app/api/organizations/[organizationId]/onboarding/number/route.ts",
+  // Outreach (pilot) switch: membership/role + company-in-org on the RLS client first; writes only ai_settings.outreach (SANCTIONED EXCEPTION header).
+  "src/app/api/organizations/[organizationId]/companies/[companyId]/ai-settings/outreach/route.ts",
   "src/app/api/organizations/[organizationId]/companies/[companyId]/imports/[batchId]/route.ts",
   "src/app/api/organizations/[organizationId]/companies/[companyId]/imports/guard.ts",
   "src/app/api/organizations/[organizationId]/companies/[companyId]/imports/route.ts",
