@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { getWorkflowsModel } from "@/server/ai/config";
 import { extractAiUsage, extractJsonObject, isAIConfigured, parseModelJson, type AiUsageMeta } from "@/server/ai/claude";
+import { thinkingOffField } from "@/server/ai/thinking";
 import { isPageContentType, safeFetchText, type SafeFetchOptions } from "@/server/net/safe-fetch";
 import { ValidationError } from "@/server/organizations/context";
 import { PRICING_TYPES } from "@/server/services/quotes/catalog-items";
@@ -40,12 +41,17 @@ const catalogDraftSchema = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(2000).nullable().optional(),
   pricingType: z.enum(PRICING_TYPES).default("flat"),
-  baseCents: z.number().int().nonnegative().max(100_000_000).nullable().optional(),
+  baseCents: z.number().int().nonnegative().max(100_000_000).nullable().optional().catch(null),
 });
 
 export type CatalogDraft = z.infer<typeof catalogDraftSchema>;
 
-const responseSchema = z.object({ services: z.array(catalogDraftSchema).max(40).default([]) });
+const responseSchema = z.object({
+  services: z
+    .array(catalogDraftSchema)
+    .default([])
+    .transform((services) => services.slice(0, 40)),
+});
 
 /** Parse Claude's JSON into validated drafts. Throws on invalid JSON; drops bad rows. Pure. */
 export function parseCatalogResponse(raw: string): CatalogDraft[] {
@@ -97,7 +103,7 @@ const CATALOG_JSON_SCHEMA: Record<string, unknown> = {
   properties: {
     services: {
       type: "array",
-      maxItems: 40,
+      description: "At most 40.",
       items: {
         type: "object",
         additionalProperties: false,
@@ -108,8 +114,7 @@ const CATALOG_JSON_SCHEMA: Record<string, unknown> = {
           pricingType: { type: "string", enum: [...PRICING_TYPES] },
           baseCents: {
             type: ["integer", "null"],
-            minimum: 0,
-            description: "Price in cents, only when the site states one. Never invented.",
+            description: "Price in cents (0 or more), only when the site states one. Never invented.",
           },
         },
       },
@@ -130,9 +135,14 @@ export async function draftCatalogFromWebsite(
 /**
  * Draft services from text already fetched — one page, or several pages of the same site
  * joined with combinePageTexts (the done-for-you crawl). Prices only when the text states them.
+ * `options.model` overrides the workflows model, and `options.thinking: "off"` skips the model's
+ * up-front thinking (the live demo's preview build passes both: a visitor is watching, and every
+ * price is checked against the page by code afterwards either way). `options.signal` cancels the
+ * call (the preview build's time limit).
  */
 export async function draftCatalogFromText(
   text: string,
+  options: { model?: string; thinking?: "adaptive" | "off"; signal?: AbortSignal } = {},
 ): Promise<{ drafts: CatalogDraft[]; usage: AiUsageMeta; sourceChars: number }> {
   if (!isAIConfigured()) {
     throw new Error("AI is not configured. Set ANTHROPIC_API_KEY on the server to parse a website.");
@@ -142,16 +152,19 @@ export async function draftCatalogFromText(
   }
 
   const client = new Anthropic();
-  const model = getWorkflowsModel();
-  const response = await client.messages.create({
-    model,
-    // Up to 40 services with descriptions doesn't fit in 4k — a cut-off answer is a parse failure.
-    max_tokens: 16_000,
-    thinking: { type: "adaptive" },
-    system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-    messages: [{ role: "user", content: `Website text:\n\n${text}` }],
-    output_config: { format: { type: "json_schema", schema: CATALOG_JSON_SCHEMA } },
-  });
+  const model = options.model ?? getWorkflowsModel();
+  const response = await client.messages.create(
+    {
+      model,
+      // Up to 40 services with descriptions doesn't fit in 4k — a cut-off answer is a parse failure.
+      max_tokens: 16_000,
+      ...(options.thinking === "off" ? thinkingOffField(model) : { thinking: { type: "adaptive" as const } }),
+      system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: `Website text:\n\n${text}` }],
+      output_config: { format: { type: "json_schema", schema: CATALOG_JSON_SCHEMA } },
+    },
+    options.signal ? { signal: options.signal } : undefined,
+  );
   const usage = extractAiUsage(response, model);
   const drafts = responseSchema.parse(parseModelJson(response, "services catalog")).services;
 

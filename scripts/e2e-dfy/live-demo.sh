@@ -20,6 +20,9 @@ export E2E_CLOCK_FILE="${E2E_CLOCK_FILE:-/var/tmp/e2e-faketime-ld}"
 # The switch this run proves (off in production until it is set on the web service), and the
 # company the sessions belong to (the driver seeds it under this id).
 export EVERDOER_LIVE_DEMO_ENABLED=1
+# Preview builds have their own switch: this run leaves it off and checks the route answers 404
+# (live-demo-build.sh is the run with it on).
+export EVERDOER_LIVE_DEMO_BUILDS=
 export EVERDOER_CALLBACK_COMPANY_ID="${EVERDOER_CALLBACK_COMPANY_ID:-e2e0d000-0000-4000-8000-0000000000c1}"
 port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 if [ "${E2E_SKIP_START:-0}" != 1 ]; then

@@ -279,28 +279,46 @@ export interface CrawlResult {
   failures: Array<{ url: string; reason: string }>;
 }
 
-export type CrawlDeps = Pick<SafeFetchOptions, "fetchImpl" | "resolveHost">;
+export type CrawlDeps = Pick<SafeFetchOptions, "fetchImpl" | "resolveHost" | "timeoutMs"> & {
+  /** Called after each page is read or given up on, in order (the live demo shows them as they come). */
+  onPage?: (page: { url: string; ok: boolean; reason?: string }) => void;
+};
 
 export async function crawlWebsite(rawUrl: string, businessName: string | null, deps: CrawlDeps = {}): Promise<CrawlResult> {
-  const fetchOpts: SafeFetchOptions = { ...deps, maxBytes: PAGE_MAX_BYTES, userAgent: "Mozilla/5.0 (compatible; SiteSetup/1.0)" };
+  const { onPage, ...fetchDeps } = deps;
+  // A listener that throws must never break the crawl.
+  const report = (page: { url: string; ok: boolean; reason?: string }): void => {
+    try {
+      onPage?.(page);
+    } catch {
+      /* the listener's problem */
+    }
+  };
+  const fetchOpts: SafeFetchOptions = { ...fetchDeps, maxBytes: PAGE_MAX_BYTES, userAgent: "Mozilla/5.0 (compatible; SiteSetup/1.0)" };
   const home = await safeFetchText(rawUrl, fetchOpts);
   if (home.status < 200 || home.status >= 300) throw new Error(`The website answered ${home.status}.`);
   if (!isPageContentType(home.contentType)) throw new Error(`The website's homepage isn't a web page (${home.contentType}).`);
   const pages: CrawledPage[] = [{ url: home.url, text: extractReadableText(home.body) }];
   const htmls: string[] = [home.body];
   const failures: CrawlResult["failures"] = [];
+  report({ url: home.url, ok: true });
 
   for (const url of selectCrawlLinks(extractLinks(home.body, home.url), home.url)) {
     try {
       const page = await safeFetchText(url, fetchOpts);
       if (page.status < 200 || page.status >= 300 || !isPageContentType(page.contentType)) {
-        failures.push({ url, reason: page.status < 200 || page.status >= 300 ? `status ${page.status}` : `not a page (${page.contentType})` });
+        const reason = page.status < 200 || page.status >= 300 ? `status ${page.status}` : `not a page (${page.contentType})`;
+        failures.push({ url, reason });
+        report({ url, ok: false, reason });
         continue;
       }
       pages.push({ url: page.url, text: extractReadableText(page.body) });
       htmls.push(page.body);
+      report({ url: page.url, ok: true });
     } catch (err) {
-      failures.push({ url, reason: err instanceof Error ? err.message : String(err) });
+      const reason = err instanceof Error ? err.message : String(err);
+      failures.push({ url, reason });
+      report({ url, ok: false, reason });
     }
   }
 

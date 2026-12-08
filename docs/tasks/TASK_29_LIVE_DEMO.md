@@ -74,7 +74,7 @@ visitor who hasn't bought yet.
 | | Repo | What | Needs | State |
 | --- | --- | --- | --- | --- |
 | 29a | platform | Sessions, the event log, the stream, `screen.show`, the operator job | | **done** |
-| 29b | platform | Preview builds: the build runner, `build.*` events, the agent card | 29a | planned |
+| 29b | platform | Preview builds: the build runner, `build.*` events, the agent card | 29a | **done** (website only; a Google listing is still to come) |
 | 29c | site | The "watch it build" section and the agent card | 29b | planned |
 | 29d | platform | The call joins the session: `call.state` events, Everly's screen tools | 29a | planned |
 | 29e | site | The call card and follow mode | 29d (can be built against the job in 29a) | planned |
@@ -96,49 +96,48 @@ role only), `open_` / `append_` / `end_demo_session`, `POST /api/public/demo/ses
 
 **Why it matters to an owner:** nothing yet. It is the pipe the next seven use.
 
-## 29b — Preview builds (platform)
+## 29b — Preview builds (done, website only)
 
-**Goal.** `POST /api/public/demo/sessions/{id}/build` with `{ website }` or `{ placeId }` and a
-Turnstile token starts a build for that session. The visitor's stream shows it step by step and
-ends with the card.
+See [live-demo.md → Preview builds](../live-demo.md#preview-builds). `POST
+/api/public/demo/sessions/{id}/build` with `{ website, turnstileToken }` starts a build for that
+session; the visitor's stream shows it step by step and ends with the card. Table `demo_builds`
+(service role only), the switch `EVERDOER_LIVE_DEMO_BUILDS`, `npm run job:demo-build`.
 
-**Reuse.** `crawlWebsite` (homepage + up to 5 pages that look like services / pricing / about /
-contact), `combinePageTexts` + `draftCatalogFromText`, `verifyDraftsAgainstPages`,
-`extractHoursText` / `extractPhones`, `searchPlaces` / `getPlaceDetails` /
-`listingMatchesCompany`, `buildReceptionistPrompt` with the trade's industry-pack notes,
-`recordAiUsageSafe`, `safeFetchText`. Verify each still has the shape this plan assumes; the
-enrichment code in `dfy/enrich.ts → enrichCompany` is the worked example of using them together.
+**What was built, where it differs from the plan above it.**
+- The runner (`services/demo-sessions/build.ts`) reuses `crawlWebsite`, `combinePageTexts` +
+  `draftCatalogFromText`, `priceStatedNearService`, `extractHoursText` / `extractPhones`,
+  `buildReceptionistPrompt` with the trade's pack notes, and `recordAiUsageSafe`. It adds one
+  reader of its own, `ai/business-reader.ts` (name, trade, area), whose every answer is checked
+  against the page before it is used.
+- Events are `build.started`, `build.step` `{ step, state, label, detail? }`, `build.source`,
+  `build.record` `{ section, items[], part?, parts? }`, `build.card` (the headline facts only:
+  the rows have already arrived as records, so a long card never has to fit one event) and
+  `build.failed` `{ code, reason }`.
+- A service is kept only when the site names it in its own words, on top of the price rule in
+  decision 4. The card's "does / checks first / never" lines are each held by a test to a line
+  of the receptionist prompt.
+- The row decides how a build ends (conditional updates), so the time limit, the sweep and a
+  finishing build can't both write a last event.
+- "The same website for 10 minutes" became "the same address" (host and path): one host can
+  hold many businesses.
+- The daily cap defaults to 60 and counts only builds that read a website. It is quiet: the
+  visitor is told to ask for the call instead (open question 4).
+- Both model calls skip up-front thinking by default (`AI_PREVIEW_THINKING=1` turns it on for
+  the services call).
 
-**Add.**
-- Table `demo_builds` (service role only; one row per build: session, input, status
-  `queued → running → done | failed`, the card as JSON, the drafted prompt, timings, error).
-  The prompt stays in this table. It never goes in an event (decision 3).
-- `services/demo-sessions/build.ts`: the runner. Pure planners plus one function that does the
-  I/O and writes events as it goes. It runs in the web process, started by the route and not
-  awaited by it, claimed by a conditional update (`queued → running`, exactly one winner), with
-  a sweep that fails builds stuck in `running` (a deploy mid-build). Running it in the web
-  process is what lets its events reach the stream at once.
-- Events: `build.step` `{ step, state, label }` (reading your site, looking you up, working out
-  what you sell, setting hand-offs, writing your receptionist), `build.source`
-  `{ kind, label, state }` (one per page read, by path only), `build.record`
-  `{ section, items }` (business, services with price and the page it came from, hours, area,
-  hand-offs), `build.card` `{ card }`, `build.failed` `{ reason }` (a sentence a person can
-  read: "We couldn't open that website").
-- A places search route for the picker if the listing path is in scope (see open question 2).
-
-**Abuse controls.** Turnstile must verify (not "degraded"); 3 builds per session, 5 per visitor
-per hour, a daily cap (env, default low) that answers "the preview is busy, try the call" when
-reached; one build at a time per session; the website must pass `assertFetchableUrl`; the same
-website is served from the last build for 10 minutes instead of being crawled again.
-
-**Tests.** Planners on fixtures (`dfy/__fixtures__`), the runner against fake fetch / Places /
-Anthropic (the e2e harness's `fakes.mjs` already has all three), event order golden-tested,
-every refusal path writes nothing, the SSRF list, the caps, the stuck-build sweep, and an
-`e2e-dfy` script that runs a build against the harness's fake website and checks the card shows
-the one price that site states and no other.
-
-**Measure before promoting:** tokens and seconds per build on five real trades sites, then set
-the model (`AI_MODEL_PREVIEW`, following `ai/config.ts`) and the daily cap from the numbers.
+**Still to do inside 29b.**
+- **Measure before promoting:** `npm run job:demo-build -- --site <address>` on five real
+  trades sites (seconds, tokens, whether services are missed), with and without `--thinking`;
+  then set `AI_MODEL_PREVIEW`, `AI_PREVIEW_THINKING` and `DEMO_BUILD_DAILY_CAP` from the
+  numbers. Nothing has been run against a real model or a real site yet: the tests use the
+  harness's fakes.
+- **A Google listing as the input** (`searchPlaces` / `getPlaceDetails`), for the many trades
+  with no real website (open question 2). The card and the events already fit it:
+  `build.source` has a `kind`.
+- **Tightening the price rule for neighbours.** A price is kept when the amount is within 160
+  characters of the service's words. If the model gives a price to the service listed next to
+  the right one, that check passes. Paid setups have the same limit; fixing it belongs in
+  `priceStatedNearService`, with its own fixtures.
 
 **Why it matters to an owner:** they see their own services and prices come back at them in a
 minute, without a call, a form or a card number. It is the setup they would otherwise have to
@@ -153,6 +152,14 @@ one thumb), working at 1280.
 `session.ended`; about 80 lines, unit-tested with a fake stream), the section, the card, and the
 states around them: off (platform says 404: the section is not rendered), busy (cap reached),
 failed (the platform's sentence, plus "try the call instead"), and reduced motion.
+
+**What 29b needs from the page** ([live-demo.md → Preview builds](../live-demo.md#preview-builds)):
+a Turnstile widget (the site key that pairs with the platform's secret, with everdoer.com in its
+hostnames) whose token goes with each build, since a token works once; the refusal's `error`
+sentence shown as it is, with `code` deciding what else to offer (`session_limit` and
+`daily_limit` → the call; `challenge_failed` → a new token; `build_running` → keep waiting);
+its own pacing of events (a card that is shown again arrives all at once); and giving up four
+minutes after the 202 if neither `build.card` nor `build.failed` has come.
 
 **Rules.** Text from events is rendered as text. No fact appears on the card that an event did
 not carry. The card's price lines show where each was read ("from your /pricing page"); a
@@ -263,14 +270,15 @@ the browser with anything but that id and the session token.
 ## Open questions for the owner
 
 1. **Site repository.** 29c, 29e, 29g and 29h's site half need `marcuslebars/crankleads-system`.
-2. **Preview input.** Website only to start (simplest, no Google cost), or the Google listing
-   picker too (helps the many trades with no real website)? The plan assumes website first and
-   the listing in a follow-up inside 29b.
+2. **Preview input.** 29b shipped website only (simplest, no Google cost). The Google listing
+   picker (helps the many trades with no real website) is the follow-up inside 29b: say if you
+   want it before the site work or after.
 3. **The card after the visit.** Should a visitor be able to send themselves the card (text or
    email)? It would need a contact detail and consent wording, so it is out of 29c unless you
    want it.
-4. **Daily caps.** Builds per day and whether the cap is quiet ("busy, try the call") or sends
-   you a text.
+4. **Daily caps.** 29b shipped 60 builds a day (`DEMO_BUILD_DAILY_CAP`) and a quiet cap (the
+   visitor is told to ask for the call instead; a line in the web log). Say if you want a
+   different number, or a text when it is reached.
 5. **Screen sections.** The list Everly can show (`pricing`, `what-it-is`, `builder`,
    `how-setup-works`, …) is fixed when the new homepage's sections are (29g), so 29d/29e start
    with today's sections.

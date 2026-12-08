@@ -38,7 +38,8 @@ export function extractAiUsage(response: Anthropic.Message, fallbackModel: strin
 /** A booking time the AI proposes. A proposal only — a human confirms it into a real booking. */
 export const proposedSlotSchema = z.object({
   startsAt: z.string(),
-  durationMinutes: z.number().int().positive().max(1440),
+  // Clamped, not rejected: structured outputs can't carry min/max (see LEAD_ANALYSIS_JSON_SCHEMA).
+  durationMinutes: z.number().transform((value) => Math.min(1440, Math.max(1, Math.round(value)))),
   reason: z.string(),
 });
 
@@ -48,12 +49,15 @@ export const leadAnalysisSchema = z.object({
   summary: z.string(),
   intent: z.string(),
   urgency: z.enum(["low", "medium", "high"]),
-  fitScore: z.number(),
+  fitScore: z.number().transform((value) => Math.min(100, Math.max(0, value))),
   suggestedStage: z.enum(["lead", "qualified", "active", "closed"]),
   suggestedActions: z.array(z.string()),
   draftedEmail: z.object({ subject: z.string(), body: z.string() }),
   draftedSms: z.string(),
-  proposedSlots: z.array(proposedSlotSchema).default([]),
+  proposedSlots: z
+    .array(proposedSlotSchema)
+    .default([])
+    .transform((slots) => slots.slice(0, 3)),
 });
 
 export type LeadAnalysis = z.infer<typeof leadAnalysisSchema>;
@@ -188,6 +192,9 @@ The response shape is fixed by a schema — fill in every field it asks for.`;
  * This is hand-written rather than derived from `leadAnalysisSchema` because the SDK's zod
  * helper targets zod v4 and this project is on v3. The zod schema still validates what comes
  * back, so a drift between the two surfaces as a parse error rather than as bad data.
+ *
+ * No numeric or length limits (minimum, maximum, maxItems…): the API rejects the whole request
+ * over them. Limits go in the descriptions and are clamped by the zod schema.
  */
 const LEAD_ANALYSIS_JSON_SCHEMA: Record<string, unknown> = {
   type: "object",
@@ -209,9 +216,7 @@ const LEAD_ANALYSIS_JSON_SCHEMA: Record<string, unknown> = {
     urgency: { type: "string", enum: ["low", "medium", "high"] },
     fitScore: {
       type: "number",
-      minimum: 0,
-      maximum: 100,
-      description: "How well they match an ideal high-value customer, given the signals available.",
+      description: "0 to 100: how well they match an ideal high-value customer, given the signals available.",
     },
     suggestedStage: { type: "string", enum: ["lead", "qualified", "active", "closed"] },
     suggestedActions: {
@@ -228,8 +233,7 @@ const LEAD_ANALYSIS_JSON_SCHEMA: Record<string, unknown> = {
     draftedSms: { type: "string", description: "Short friendly version, under ~300 characters." },
     proposedSlots: {
       type: "array",
-      maxItems: 3,
-      description: "Empty when a booking isn't the right next step.",
+      description: "At most 3. Empty when a booking isn't the right next step.",
       items: {
         type: "object",
         additionalProperties: false,
@@ -241,9 +245,7 @@ const LEAD_ANALYSIS_JSON_SCHEMA: Record<string, unknown> = {
           },
           durationMinutes: {
             type: "integer",
-            minimum: 1,
-            maximum: 1440,
-            description: "Realistic for the job discussed.",
+            description: "1 to 1440, realistic for the job discussed.",
           },
           reason: { type: "string", description: "Short, customer-facing rationale." },
         },

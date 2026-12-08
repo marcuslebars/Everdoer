@@ -21,8 +21,15 @@ const HOSTS = new Set([
   "dd.weather.gc.ca",
   "northshoresnow.ca",
   "www.northshoresnow.ca",
+  // The live demo's preview builds (live-demo-build.ts): Turnstile's verifier, and websites that
+  // are empty, broken, slow, or invite a model to invent things.
+  "challenges.cloudflare.com",
+  "emptyshell.ca",
+  "brokensite.ca",
+  "slowsite.ca",
+  "tallclaims.ca",
 ]);
-const WEBSITE_HOSTS = new Set(["northshoresnow.ca", "www.northshoresnow.ca"]);
+const WEBSITE_HOSTS = new Set(["northshoresnow.ca", "www.northshoresnow.ca", "emptyshell.ca", "brokensite.ca", "slowsite.ca", "tallclaims.ca"]);
 const FAKE_PUBLIC_IP = "93.184.215.14";
 
 const realFetch = globalThis.fetch;

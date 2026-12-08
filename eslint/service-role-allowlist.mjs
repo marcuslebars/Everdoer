@@ -122,6 +122,7 @@ export const SERVICE_ROLE_ALLOWLIST = [
   "src/server/outbound/company-sender.ts",
   "src/server/services/accounting/connections.ts",
   "src/server/services/accounting/engine.ts",
+  "src/server/services/demo-sessions/build-store.ts",
   "src/server/services/demo-sessions/store.ts",
   "src/server/services/dfy/site-public.ts",
   "src/server/services/dfy/site-reviews.ts",
