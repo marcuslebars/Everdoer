@@ -3492,6 +3492,104 @@ export type Database = {
           },
         ]
       }
+      demo_session_events: {
+        Row: {
+          created_at: string
+          id: number
+          organization_id: string
+          payload: Json
+          seq: number
+          session_id: string
+          type: string
+        }
+        Insert: {
+          created_at?: string
+          id?: never
+          organization_id: string
+          payload?: Json
+          seq: number
+          session_id: string
+          type: string
+        }
+        Update: {
+          created_at?: string
+          id?: never
+          organization_id?: string
+          payload?: Json
+          seq?: number
+          session_id?: string
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "demo_session_events_organization_id_fkey"
+            columns: ["organization_id"]
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "demo_session_events_session_id_organization_id_fkey"
+            columns: ["session_id", "organization_id"]
+            referencedRelation: "demo_sessions"
+            referencedColumns: ["id", "organization_id"]
+          },
+        ]
+      }
+      demo_sessions: {
+        Row: {
+          company_id: string
+          created_at: string
+          ended_at: string | null
+          ended_reason: string | null
+          expires_at: string
+          id: string
+          last_event_seq: number
+          organization_id: string
+          source: string | null
+          status: string
+          token_hash: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          ended_at?: string | null
+          ended_reason?: string | null
+          expires_at: string
+          id?: string
+          last_event_seq?: number
+          organization_id: string
+          source?: string | null
+          status?: string
+          token_hash: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          ended_at?: string | null
+          ended_reason?: string | null
+          expires_at?: string
+          id?: string
+          last_event_seq?: number
+          organization_id?: string
+          source?: string | null
+          status?: string
+          token_hash?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "demo_sessions_company_id_organization_id_fkey"
+            columns: ["company_id", "organization_id"]
+            referencedRelation: "companies"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "demo_sessions_organization_id_fkey"
+            columns: ["organization_id"]
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       device_tokens: {
         Row: {
           app_version: string | null
@@ -13424,6 +13522,15 @@ export type Database = {
       }
     }
     Functions: {
+      append_demo_session_event: {
+        Args: {
+          p_max_events?: number
+          p_payload: Json
+          p_session_id: string
+          p_type: string
+        }
+        Returns: number
+      }
       billable_expenses_for_booking: {
         Args: { p_booking_id: string }
         Returns: {
@@ -13618,6 +13725,10 @@ export type Database = {
         Returns: boolean
       }
       dearmor: { Args: { "": string }; Returns: string }
+      end_demo_session: {
+        Args: { p_reason?: string; p_session_id: string }
+        Returns: number
+      }
       enqueue_accounting_sync: {
         Args: {
           p_company_id: string
@@ -13662,6 +13773,16 @@ export type Database = {
           p_sample?: string
         }
         Returns: undefined
+      }
+      open_demo_session: {
+        Args: {
+          p_company_id: string
+          p_expires_at: string
+          p_organization_id: string
+          p_source?: string
+          p_token_hash: string
+        }
+        Returns: string
       }
       pgp_armor_headers: {
         Args: { "": string }

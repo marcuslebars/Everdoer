@@ -227,3 +227,36 @@ each can be overridden) with `INBOUND_EMAIL_DOMAIN=in.everdoer.test` and a `RESE
   visit · C6 Lee's job auto-invoiced, "1" left waiting · W1 the Friday text word for word · C7 care
   visits done: no invoice, no check-in · E8 prompt injection → holding reply · O1 Saturday briefing:
   care / fleet / email / profit heads-ups, one each, ≤ 612 septets · Z the house org saw none of it.
+
+## Live demo sessions (`live-demo.sh` / `live-demo.ts`)
+
+`scripts/e2e-dfy/live-demo.sh` starts a fresh stack on its own ports (571xx, `/var/tmp/e2e-ld`)
+with `EVERDOER_LIVE_DEMO_ENABLED=1` and a seeded "Everdoer" company
+(`EVERDOER_CALLBACK_COMPANY_ID`), then drives docs/live-demo.md end to end. Requests go straight
+to Next with the Origin a page on everdoer.com sends and an `x-forwarded-for` per visitor (the
+limiter keys on it). No fakes are involved: nothing here calls a third party. About a minute.
+
+- Preflights answer for the marketing site only; a page on another site is refused (403).
+- Opening a session: the row belongs to the configured company, only the token's sha256 is
+  stored, event 1 is `session.started`; tenant fields and an address in the body are ignored.
+- Through PostgREST with a browser's keys (anon, and a signed-in user's JWT): the two tables
+  can't be read or written and none of the three functions can be called.
+- The stream: `text/event-stream`, not compressed, first event at once; an event written by the
+  driver (another process) and one written by `npm run job:demo-session -- --emit` arrive within
+  seconds; times are plain ISO.
+- 40 appends at once are numbered with no gap or repeat and delivered in order.
+- `Last-Event-ID` / `?after=` carry on where the page left off.
+- No token, a wrong token, another session's token, an unknown session and a token in the
+  address are the same 404.
+- Three streams per session and six per visitor; a refused one is accepted once a stream's
+  client goes away; `HEAD` is 405 and holds no slot.
+- Ending a session closes every stream with `session.ended`; a session out of time says
+  `expired`; nothing can be written to either.
+- The thirteenth session from one visitor in ten minutes is refused by the real limiter.
+- The job: status, `--open`, `--end`, `--purge` (dry run, then `--apply`).
+- Last, a stream left quiet since the start has had its keep-alive comment and is still open.
+
+To check a production build instead of `next dev`: stop the stack's Next (`$E2E_ROOT/next.pid`),
+`npm run build`, start `npx next start -p $E2E_NEXT_PORT -H 127.0.0.1` with `env.sh` sourced and
+the two variables above exported, then `E2E_SKIP_START=1 scripts/e2e-dfy/live-demo.sh`. Make
+sure the old process has really gone first (a port still held by it answers with the old code).

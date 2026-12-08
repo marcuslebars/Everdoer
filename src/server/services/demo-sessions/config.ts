@@ -1,0 +1,99 @@
+/**
+ * Live demo settings (docs/live-demo.md). Everything is read from the environment at call time,
+ * so a change needs a restart of the web service and nothing else. PURE.
+ */
+import { doneForYouSiteOrigins } from "@/server/services/done-for-you/config";
+import { everdoerCallbackCompanyId } from "@/server/services/sales-calls/everdoer-callback";
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * The one switch. Off (the default) = the public live-demo routes answer 404 and nothing is
+ * written. On needs BOTH EVERDOER_LIVE_DEMO_ENABLED=1 and EVERDOER_CALLBACK_COMPANY_ID (the
+ * Everdoer company the sessions belong to).
+ */
+export function liveDemoEnabled(env: Env = process.env): boolean {
+  return env.EVERDOER_LIVE_DEMO_ENABLED?.trim() === "1" && everdoerCallbackCompanyId(env) !== null;
+}
+
+function wholeNumber(raw: string | undefined, fallback: number, min: number, max: number): number {
+  const text = raw?.trim() ?? "";
+  if (!/^\d{1,6}$/.test(text)) return fallback;
+  return Math.min(max, Math.max(min, Number(text)));
+}
+
+/** How long a session stays open: DEMO_SESSION_TTL_MINUTES (5 to 720), default 120. */
+export function demoSessionTtlMs(env: Env = process.env): number {
+  return wholeNumber(env.DEMO_SESSION_TTL_MINUTES, 120, 5, 720) * 60_000;
+}
+
+/** Sessions are deleted this many days after they expire: DEMO_SESSION_RETENTION_DAYS (1 to 365), default 30. */
+export function demoSessionRetentionDays(env: Env = process.env): number {
+  return wholeNumber(env.DEMO_SESSION_RETENTION_DAYS, 30, 1, 365);
+}
+
+/** The most events one session can hold (the database function enforces it). */
+export const DEMO_SESSION_MAX_EVENTS = 500;
+
+export interface DemoStreamTimings {
+  /** Close the connection after this long; the browser reconnects where it left off. */
+  maxMs: number;
+  /** Send a comment line when nothing else was sent for this long. */
+  pingMs: number;
+  /** How often to look for new events once one has arrived… */
+  pollFastMs: number;
+  /** …and when the session has been quiet for `fastWindowMs` (or nothing has arrived yet). */
+  pollIdleMs: number;
+  fastWindowMs: number;
+  /** What the browser is told to wait before reconnecting. */
+  retryMs: number;
+  /** Events read per look. */
+  batch: number;
+  /** After this many failed looks in a row the connection is closed (the browser reconnects). */
+  maxFailures: number;
+  /** Wait after a failed look. */
+  failureBackoffMs: number;
+  /** Give up on a response nobody starts reading within this long (its slot is given back). */
+  unreadMs: number;
+  /** A look that hasn't answered within this long counts as failed (a hung query can't hold a stream open). */
+  readTimeoutMs: number;
+}
+
+/**
+ * The timer is the slow path: an event written on this web instance reaches its streams at once
+ * (live.ts), so looking every two seconds only delays events written by ANOTHER process (the
+ * worker, the operator job, a second web instance). Each look is one indexed query per open
+ * stream, which is why a quiet stream looks rarely.
+ */
+export const DEMO_STREAM_TIMINGS: DemoStreamTimings = {
+  maxMs: 5 * 60_000,
+  pingMs: 15_000,
+  pollFastMs: 500,
+  pollIdleMs: 2_000,
+  fastWindowMs: 15_000,
+  retryMs: 3_000,
+  batch: 100,
+  maxFailures: 5,
+  failureBackoffMs: 2_000,
+  unreadMs: 10_000,
+  readTimeoutMs: 10_000,
+};
+
+/** Open streams allowed at once: for one session, for one visitor (IP), and on this web instance in total. */
+export const DEMO_STREAMS_PER_SESSION = 3;
+export const DEMO_STREAMS_PER_VISITOR = 6;
+export const DEMO_STREAMS_PER_INSTANCE = 100;
+
+/**
+ * The websites whose pages may call the live-demo routes from a browser: the same list as the
+ * checkout (EVERDOER_SITE_ORIGINS; default everdoer.com, www.everdoer.com and the old
+ * crankleads.com hosts). A request with no Origin header is not a browser on another site and is
+ * let through: there is no cookie to ride, and the session token is still required.
+ */
+export function demoSiteOrigins(): Set<string> {
+  return doneForYouSiteOrigins();
+}
+
+export function isAllowedDemoOrigin(origin: string | null, allowed: Set<string> = demoSiteOrigins()): boolean {
+  return origin === null || allowed.has(origin.replace(/\/+$/, ""));
+}
