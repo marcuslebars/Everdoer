@@ -100,7 +100,7 @@ export async function showOnScreen(salesCallId: string | null | undefined, secti
   return {
     ok: true,
     showing: known.label,
-    note: `"${known.label}" is on their screen now, unless they've chosen to stop the page following you. Say in a few words what you've put up, then carry on. Don't read the page out.`,
+    note: `"${known.label}" is on their screen now, unless they've chosen to stop the page following you. Mention that in a few words as you answer, then carry on. Don't read the page out.`,
   };
 }
 

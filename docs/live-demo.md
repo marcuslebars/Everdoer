@@ -393,6 +393,11 @@ ignores any it doesn't have, so a name added here does nothing until the site ha
 - **Not faster than a page can be read.** At least 8 seconds between cues
   (`SCREEN_CUE_GAP_MS`) and at most 12 in a call (`SCREEN_CUE_MAX`), counted from the session's
   own events.
+- **The tool first, the words after.** She can't know the page is still open until the tool
+  answers, so her prompt has her use it before saying anything about their screen, and mention
+  the screen only once it confirms. On "no page" she says nothing about a screen and answers in
+  words. (The first run of the voice evals caught her promising "I'll put the plans on your
+  screen" to someone with no page.)
 - **The visitor can stop it.** "Stop following" is on the site and she is told so: a cue is a
   suggestion to the page, not a command.
 - **What she reads about their business is data.** The preview is the public facts of the
