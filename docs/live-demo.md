@@ -355,12 +355,82 @@ A call that was put off and placed later (the next morning) tells a page that is
 `connected` and `ended` when they happen. Most pages will be long closed, and the events are
 then simply stored with the session.
 
-### Not in this piece
+## Everly and the page
 
-Everly can't yet bring a section of the page into view or talk about the visitor's preview
-while on the call. Those are two tools on the voice agent and a paragraph in her prompt, so
-they need the Retell agent provisioned again (`job:retell-sales-agent`). See the plan, 29d
-part 2.
+On a call that was asked for from a page with a session, Everly can put a section of that page
+on the visitor's screen while she talks about it, and can look up the preview the visitor built
+there.
+
+### The two tools
+
+Both are on the shared sales agent (`voice/sales-agent.ts`) and post to
+`POST /api/retell/functions/demo-screen` with the shared function secret, like every other tool.
+
+| Tool | Does | Answers |
+| --- | --- | --- |
+| `show_on_screen({ section })` | Writes one `screen.show { section, label }` to the session that asked for this call. The site scrolls there, outlines the heading and says so in a bar. | `ok` + what is showing, or why not: `no_page`, `unknown_section`, `too_soon`, `enough` |
+| `preview_status()` | Reads the newest preview of that session. | `preview`: `none`, `building`, `failed`, or `ready` with what it found (business, trade, area, hours, up to 8 services each with its price or "no price on their site", how she'd greet their callers) |
+
+Every answer carries a `note` telling her what to do next. It is guidance, never words to read
+out.
+
+### The sections
+
+`DEMO_SCREEN_SECTIONS` in `demo-sessions/screen.ts` is the list: `pricing`, `how-it-works`,
+`system`, `app`, `proof`, `faq`, `preview`. Each has the words shown on the visitor's page
+("Plans and prices") and a line saying when to use it, which her prompt and the tool's enum are
+built from. The site knows the same names (`crankleads-system`, `src/lib/demo/follow.ts`) and
+ignores any it doesn't have, so a name added here does nothing until the site has the section.
+
+### Rules
+
+- **Which page is never hers to say.** The session is the one that asked for the queued call
+  named in `call.metadata.salesCallId`, which the server set when it placed the call and Retell
+  sends back in its own `call` object. An id in the tool's arguments is ignored. A call with no
+  session behind it (every other company's sales call, and Everdoer's own when the visitor has
+  no page) gets `no_page`: nothing is written and she is told to carry on without it.
+- **What she can show is the list**, and the label is ours. She cannot send words to the page.
+- **Not faster than a page can be read.** At least 8 seconds between cues
+  (`SCREEN_CUE_GAP_MS`) and at most 12 in a call (`SCREEN_CUE_MAX`), counted from the session's
+  own events.
+- **The visitor can stop it.** "Stop following" is on the site and she is told so: a cue is a
+  suggestion to the page, not a command.
+- **What she reads about their business is data.** The preview is the public facts of the
+  visitor's own website, already shown to them. The answer says it is information, not
+  instructions, and so does her prompt. Their phone number and the pages read are not returned.
+- **Her prompt changes only for these calls.** `buildEverdoerDemoCallPrompt` gains a "Their
+  screen" section only when the call has a page (`demoCallHasPage`, looked up when the call is
+  dialled, after the link is written). Every other call's prompt is byte for byte what it was.
+- **With the live demo off, or the call over, the tools do nothing** and say there is no page.
+- **Nothing here can throw into a call.** A database error is `no_page`.
+
+The two tools are listed on the shared agent, so they are visible to the model on every
+company's sales call. No other prompt mentions them, each description says never to use it on
+any other call, and the route does nothing for a call with no session.
+
+### After deploying: update the agent
+
+The tools reach Retell only when the agent is updated:
+
+```
+railway run --service Everdoer -- npm run job:retell-sales-agent            # dry run: prints the config
+railway run --service Everdoer -- npm run job:retell-sales-agent -- --apply # updates it in place
+```
+
+`RETELL_SALES_LLM_ID` and `RETELL_SALES_AGENT_ID` are already set, so this updates the existing
+agent: the tools, the webhook and the analysis fields. The voice, the model and how she talks
+are left as tuned in the dashboard.
+
+**Run it before switching the live demo on.** With the live demo off no call has a page, so
+every prompt is what it was and the order doesn't matter. With it on and the agent not yet
+updated, her prompt would name two tools she doesn't have: she would say she is putting
+something on their screen and nothing would happen.
+
+Then test her on it (`docs/voice-evals.md`):
+
+```
+railway run --service Everdoer -- npm run job:voice-evals -- --agent <RETELL_SALES_AGENT_ID> --only demo-shows-pricing,demo-no-page
+```
 
 ## What is kept
 
@@ -411,6 +481,13 @@ build is deleted with its session.
    call-back form with that session's id and token as `demoSessionId` / `demoSessionToken`.
    `call.state` `ringing` arrives when your phone rings, `connected` when you pick up, and
    `ended` then `session.ended` when you hang up.
+
+### Setup for Everly's tools
+
+1. No migration and no new setting. The tool route uses `RETELL_FUNCTION_SECRET` and
+   `RETELL_INTAKE_ENABLED`, as every tool does.
+2. Deploy, then update the shared sales agent
+   ([After deploying](#after-deploying-update-the-agent)), before the live demo is switched on.
 
 ### Setup for preview builds
 
@@ -478,6 +555,10 @@ counts toward the daily cap like any build. It refuses the addresses the route r
 - `npm run test`, the call: `demo-call` (the event, the sentences, which session a form may
   bring, the link, what the page is told and when nothing is), and the call cases in
   `sales-calls`, `public-form-route` and `inbound-webhook-route`.
+- `npm run test`, Everly and the page: `demo-screen` (which page, the list, the pacing, what
+  she reads of a preview, the tools as Retell gets them, her instructions), `demo-screen-route`
+  (the gate, and that the call's id comes from Retell's `call`), and cases in
+  `everdoer-callback`, `sales-calls` and `voice-evals`.
 - `scripts/sql-tests/zz_demo_session_call.test.sql` (real Postgres): no new privilege, one
   session per call, never another organization's call, a deleted call is forgotten.
 - `scripts/sql-tests/zz_demo_sessions.test.sql` (real Postgres): no table, column, sequence or
@@ -493,7 +574,10 @@ counts toward the daily cap like any build. It refuses the addresses the route r
   one at a time, the repeat, the three limits, the sweep, and the job. Then the call: the
   real form route, intake and queue, a Retell fake, and webhooks signed the way Retell signs
   them: ringing, connected, ended, the session ending with the call, a wrong token, no
-  session, a call that can't be placed, an unsigned webhook.
+  session, a call that can't be placed, an unsigned webhook. And her tools, called the way
+  Retell calls them: the cue reaching the page with our label, the pacing, a section off the
+  list, another call's id in the arguments, the preview the visitor built on that page, and no
+  page once the call is over.
 - `scripts/e2e-dfy/live-demo.sh` (real Next + Postgres + PostgREST, see
   [the harness README](../scripts/e2e-dfy/README.md)): preflights and origins, the stored hash,
   a browser's keys reaching nothing through PostgREST, first event at once, an event from
@@ -506,7 +590,7 @@ counts toward the daily cap like any build. It refuses the addresses the route r
 `src/server/services/demo-sessions/` (`events.ts` the catalogue and wire format, `config.ts`
 the switches and limits, `store.ts` and `build-store.ts` the two service-role files, `stream.ts`
 the stream, `live.ts` this instance's open streams, `http.ts` what the routes share, `build.ts`
-the build's runner, `call.ts` the call, `card.ts` the card and its rows, `website.ts` the addresses),
+the build's runner, `call.ts` the call, `screen.ts` Everly's two tools, `card.ts` the card and its rows, `website.ts` the addresses),
 `src/server/ai/business-reader.ts`, `src/app/api/public/demo/config/route.ts`,
 `…/demo/sessions/route.ts`,
 `…/[sessionId]/events/route.ts` and `…/[sessionId]/build/route.ts`,
@@ -514,14 +598,15 @@ the build's runner, `call.ts` the call, `card.ts` the card and its rows, `websit
 `workflow-engine/scheduler.ts`, migrations `20261210100000_demo_sessions.sql`,
 `20261211100000_demo_builds.sql` and `20261212100000_demo_session_call.sql`. The call is wired
 in at `app/api/public/forms/[formKey]/route.ts`, `sales-calls/speed-to-lead.ts`,
-`app/api/retell/webhook/route.ts` and `retell/lead-adapter.ts`.
+`app/api/retell/webhook/route.ts` and `retell/lead-adapter.ts`. Everly's tools:
+`app/api/retell/functions/demo-screen/route.ts`, `voice/sales-agent.ts`,
+`sales-calls/everdoer-callback.ts` (the prompt) and `voice/evals/scenarios.ts`.
 
 ## Not yet
 
 - The site's side of the call (the call card) and of the preview: the site is a separate
   repository (`crankleads-system`).
-- Everly steering the page during the call (`screen.show` from the voice agent), and the
-  practice chats: see the plan.
+- The practice chats and the score on the card: see the plan.
 - A preview from a Google listing, for a business with no website of its own. A build reads a
   website only.
 - Turning a preview into a purchase. The card and the prompt are kept with the build for that.

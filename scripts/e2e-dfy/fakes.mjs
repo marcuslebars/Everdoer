@@ -1113,7 +1113,7 @@ function retell(req, res, path, body) {
       return json(res, 503, { error: "fake: calls disabled" });
     }
     const call_id = `call_e2e_out_${Date.now().toString(36)}${(++seq).toString(36)}`;
-    capture({ kind: "retell_call", ok: true, call_id, to: call.to_number, from: call.from_number, agent_id: call.override_agent_id ?? null, metadata: call.metadata ?? null });
+    capture({ kind: "retell_call", ok: true, call_id, to: call.to_number, from: call.from_number, agent_id: call.override_agent_id ?? null, metadata: call.metadata ?? null, screen: /Their screen:/.test(String(call.retell_llm_dynamic_variables?.system_prompt ?? "")) });
     return json(res, 201, { call_id, call_status: "registered" });
   }
   capture({ kind: "retell", method: req.method, path, body: body.slice(0, 300) });

@@ -75,9 +75,9 @@ visitor who hasn't bought yet.
 | --- | --- | --- | --- | --- |
 | 29a | platform | Sessions, the event log, the stream, `screen.show`, the operator job | | **done** |
 | 29b | platform | Preview builds: the build runner, `build.*` events, the agent card | 29a | **done** (website only; a Google listing is still to come) |
-| 29c | site | The "watch it build" section and the agent card | 29b | built, open for review (crankleads-system #33); its platform part, `GET /api/public/demo/config`, is **done** (#325) |
-| 29d | platform | The call joins the session. Part 1: the link and `call.state` events. Part 2: Everly's screen tools | 29a | part 1 **built** (this branch); part 2 planned |
-| 29e | site | The call card and follow mode | 29d (can be built against the job in 29a) | planned |
+| 29c | site | The "watch it build" section and the agent card | 29b | **done** (crankleads-system #33; its platform part #325) |
+| 29d | platform | The call joins the session. Part 1: the link and `call.state` events. Part 2: Everly's screen tools | 29a | part 1 **done** (#326); part 2 **built** (this branch), then `job:retell-sales-agent -- --apply` |
+| 29e | site | The call card and follow mode | 29d (can be built against the job in 29a) | **done** (crankleads-system #34) |
 | 29f | platform | Practice chats and the score on the card | 29b | planned |
 | 29g | site | Homepage redesign around the live pieces | 29c, 29e | planned |
 | 29h | both | From preview to purchase: the card's facts prefill quick setup | 29c | planned |

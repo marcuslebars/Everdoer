@@ -28,6 +28,11 @@ export interface RetellCallContext {
   toNumber: string | null;
   agentId: string | null;
   direction: string | null;
+  /**
+   * The queued sales call this is (sales_calls.id), which WE put in the call's metadata when we
+   * placed it. Null on every other call. Read from Retell's `call`, never from `args`.
+   */
+  salesCallId?: string | null;
 }
 
 export interface RetellFunctionRequest<TArgs = Record<string, unknown>> {
@@ -66,6 +71,7 @@ export function parseRetellFunctionBody<TArgs = Record<string, unknown>>(
       toNumber: str(outbound ? call.from_number : call.to_number),
       agentId: str(call.agent_id),
       direction,
+      salesCallId: str(metadata.salesCallId),
     },
     raw: body,
   };

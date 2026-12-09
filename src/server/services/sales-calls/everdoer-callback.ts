@@ -15,6 +15,7 @@
  * so a price change never needs a deploy. The prompt never invents a fact that isn't there.
  */
 import { toneLine, voiceName, type AgentPersona } from "@/server/agent/profile";
+import { screenPromptLines } from "@/server/services/demo-sessions/screen-sections";
 import { NATURAL_SPEECH_LINES, voicemailLines } from "@/server/services/retell/outbound-prompt";
 
 /** The company whose web leads get the Everly demo call, or null when the feature is off. */
@@ -45,6 +46,11 @@ export interface EverdoerDemoCallContext {
   voicemail: "leave_message" | "hang_up";
   /** 1 for the first try; >1 when an earlier attempt got no answer. */
   attempt: number;
+  /**
+   * They asked for the call from a page with a live-demo session, so Everly can show them
+   * sections of it (demo-sessions/screen.ts). Absent or false: the prompt says nothing of screens.
+   */
+  screen?: boolean;
 }
 
 function quoted(text: string): string {
@@ -117,6 +123,7 @@ export function buildEverdoerDemoCallPrompt(ctx: EverdoerDemoCallContext): strin
     ...demoSteps(founder),
     "",
     ...everdoerRules(founder),
+    ...(ctx.screen ? ["", ...screenPromptLines()] : []),
     ...factLines(ctx),
   ];
   lines.push(

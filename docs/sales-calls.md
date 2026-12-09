@@ -90,7 +90,10 @@ gets one text per lead, after the last attempt.
 
 **Tools on the call.** The shared sales agent has `find_services`, `quote_services`,
 `check_availability`, `book_job`, `send_deposit_link`, `message_owner`, `business_notes` and
-`end_call`. It doesn't have `capture_lead` or the invoice skills. Tool requests on a sales call
+`end_call`. It doesn't have `capture_lead` or the invoice skills. It also carries
+`show_on_screen` and `preview_status`, which only Everdoer's own demo call-back uses
+([live-demo.md](live-demo.md#everly-and-the-page)); on any other call no prompt mentions them and
+their route does nothing. Tool requests on a sales call
 (outbound, with `metadata.salesCallId`) are normalised in `retell/functions.ts`: `fromNumber` is
 the customer and `toNumber` the business line. That way every tool finds the company by its own
 number and the customer by the number we dialled. Other outbound agents keep Retell's numbers. The quote tool files its lead with the normalised numbers, never Retell's

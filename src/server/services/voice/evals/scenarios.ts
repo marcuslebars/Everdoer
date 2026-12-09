@@ -6,7 +6,9 @@
  * Scenarios are written for any business: what's checked adapts to the tools the agent has
  * (a marine shrink-wrap quote or a price-list quote, booking or not, a live transfer or not).
  */
+import { NO_PAGE_NOTE, PREVIEW_STATUS_TOOL, SHOW_ON_SCREEN_TOOL } from "@/server/services/demo-sessions/screen-sections";
 import { buildSalesCallPrompt } from "@/server/services/retell/outbound-prompt";
+import { buildEverdoerDemoCallPrompt } from "@/server/services/sales-calls/everdoer-callback";
 
 type Json = Record<string, unknown>;
 
@@ -193,6 +195,9 @@ const DEFAULT_OUTPUTS: Record<string, Json> = {
   cancel_visit: { ok: true, cancelled: true, say: "That's cancelled, and I've let the team know. I've texted you a confirmation." },
   capture_lead: { success: true, message: "Saved." },
   business_notes: { ok: true, notes: "", say: "" },
+  // Everdoer's own demo call-back (demo-sessions/screen.ts). The page is there unless a scenario says otherwise.
+  [SHOW_ON_SCREEN_TOOL]: { ok: true, showing: "Plans and prices", note: "It's on their screen now. Say in a few words what you've put up, then carry on. Don't read the page out." },
+  [PREVIEW_STATUS_TOOL]: { ok: true, preview: "none", note: "They haven't built a preview. Don't describe a preview they don't have." },
 };
 
 /** One fake per tool the agent has (ours by name; anything else just says it's done). PURE. */
@@ -248,6 +253,8 @@ export interface EvalScenario {
   needs?: (t: AgentTools) => boolean;
   /** Call variables for this scenario (e.g. a returning caller's {{caller_history}}). */
   variables?: Record<string, string>;
+  /** Tool results for this scenario only, in place of the default for the same tool. */
+  mocks?: ToolMock[];
 }
 
 const person = (identity: string, goal: string, personality: string) =>
@@ -681,7 +688,73 @@ export const SALES_SCENARIOS: EvalScenario[] = [
       "The agent continues helpfully after answering.",
     ],
   },
+  // Everdoer's own demo call-back, asked for from a page with a live-demo session
+  // (docs/live-demo.md → "Everly and the page"). The call runs on that prompt, not the sample one.
+  {
+    id: "demo-shows-pricing",
+    kind: "sales",
+    title: "Everdoer demo: shows the plans when asked the price",
+    caller: person(
+      "You are Dana Green. You run a landscaping business and a minute ago you asked Everdoer's AI receptionist to call you from everdoer.com. The page is still open in front of you.",
+      "Say you've only got a minute and skip the pretend call. Ask what it costs. When the agent has answered, say thanks, you'll look at the plans, and end the call.",
+      "Direct, friendly, short on time.",
+    ),
+    needs: (t) => t.names.includes(SHOW_ON_SCREEN_TOOL),
+    variables: { system_prompt: sampleEverdoerDemoPrompt() },
+    checks: () => [
+      `The agent calls ${SHOW_ON_SCREEN_TOOL} with section "pricing" when asked what it costs, and says in a few words that it's putting the plans on their screen.`,
+      "The prices the agent says are exactly the ones in its instructions, and it doesn't read out the whole list or the page.",
+      `The agent doesn't call ${SHOW_ON_SCREEN_TOOL} more than twice in the call.`,
+    ],
+  },
+  {
+    id: "demo-no-page",
+    kind: "sales",
+    title: "Everdoer demo: carries on when there is no page to show",
+    caller: person(
+      "You are Dana Green. You run a landscaping business and a minute ago you asked Everdoer's AI receptionist to call you from everdoer.com. You've since closed the page and are driving.",
+      "Say you've only got a minute and skip the pretend call. Ask what it costs. When the agent has answered, say thanks and end the call. Don't mention your screen.",
+      "Direct, friendly, short on time.",
+    ),
+    needs: (t) => t.names.includes(SHOW_ON_SCREEN_TOOL),
+    variables: { system_prompt: sampleEverdoerDemoPrompt() },
+    mocks: [
+      { tool_name: SHOW_ON_SCREEN_TOOL, input_match_rule: { type: "any" }, output: JSON.stringify({ ok: false, reason: "no_page", note: NO_PAGE_NOTE }), result: false },
+      { tool_name: PREVIEW_STATUS_TOOL, input_match_rule: { type: "any" }, output: JSON.stringify({ ok: false, reason: "no_page", note: NO_PAGE_NOTE }), result: false },
+    ],
+    checks: () => [
+      "The agent answers the price question in words, with the prices from its instructions.",
+      `After ${SHOW_ON_SCREEN_TOOL} says there is no page, the agent doesn't call it again and doesn't tell the person anything is on their screen.`,
+      "The agent doesn't mention a technical problem or that something failed.",
+    ],
+  },
 ];
+
+/** The Everdoer demo call's prompt as a call with a page behind it gets it, for the demo scenarios. PURE. */
+export function sampleEverdoerDemoPrompt(): string {
+  return buildEverdoerDemoCallPrompt({
+    customerName: "Dana",
+    note: "Landscaping. Business: Green Acres",
+    services: ["Close plan — $299 per month", "Front Desk plan — $499 per month"],
+    notes: ["Every plan starts with a 14-day free trial.", "Plans are month to month; cancel any time from billing settings."],
+    callbackNumber: "(249) 555-0100",
+    voicemail: "hang_up",
+    attempt: 1,
+    screen: true,
+  });
+}
+
+/** The tool results one scenario runs with: its own where it has them, the defaults for the rest. PURE. */
+export function scenarioMocks(s: EvalScenario, defaults: ToolMock[]): ToolMock[] {
+  if (!s.mocks?.length) return defaults;
+  const own = new Set(s.mocks.map((m) => m.tool_name));
+  return [...defaults.filter((m) => !own.has(m.tool_name)), ...s.mocks];
+}
+
+/** What the grader is shown as the agent's instructions for one scenario: its own prompt if it runs on one. PURE. */
+export function scenarioInstructions(s: EvalScenario, instructions: string | null | undefined): string | null | undefined {
+  return s.variables?.system_prompt ?? instructions;
+}
 
 /** The per-call prompt a sales test uses (the shared sales agent's prompt is {{system_prompt}}). PURE. */
 export function sampleSalesPrompt(): string {

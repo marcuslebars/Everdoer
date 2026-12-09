@@ -31,6 +31,8 @@ import { requireReceptionistMinutes } from "@/server/services/voice/minutes";
 import { salesAgentId } from "@/server/services/voice/sales-agent";
 
 import { addDoNotCall, callingWindow, findCallConsent, isDoNotCall, nextCallableAt } from "./compliance";
+import { demoCallHasPage } from "@/server/services/demo-sessions/call";
+
 import { buildEverdoerDemoCallPrompt, isEverdoerCallbackCompany } from "./everdoer-callback";
 import { loadQuoteForCall, quoteCallContext, quoteOpenForFollowUp, type QuoteForCall } from "./quote-call";
 import { loadSalesCallSettings, type SalesCallSettings } from "./settings";
@@ -358,6 +360,8 @@ export async function placeSalesCall(admin: AdminClient, row: SalesCallRow, opti
           callbackNumber,
           voicemail: inputs.settings.voicemail,
           attempt: claimed.attempt,
+          // The page they asked from, if it has a session (linked before the call is dialled).
+          screen: await demoCallHasPage(row.id, { admin }),
         })
       : buildSalesCallPrompt({
           ownerName: facts?.ownerName ?? null,
