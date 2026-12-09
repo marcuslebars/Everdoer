@@ -58,8 +58,9 @@ npm run job:voice-evals -- --list
   a sample per-call prompt (`sampleSalesPrompt`: Northshore Snow & Lawn, Jamie, a speed-to-lead
   call about snow plowing). Two run on Everdoer's own demo call-back prompt instead, as a call
   asked for from a page gets it (`sampleEverdoerDemoPrompt`): `demo-shows-pricing` (asked the
-  price, she puts the plans on their screen and says so) and `demo-no-page` (the tool says there
-  is no page; she answers in words and doesn't mention a screen). A scenario can carry its own
+  price, she uses the tool first and mentions the screen only once it confirms) and
+  `demo-no-page` (the tool says there is no page; she answers in words and never says anything
+  is, or will be, on their screen). A scenario can carry its own
   prompt (`variables.system_prompt`, which the grader is then shown) and its own tool results
   (`mocks`). Both are skipped until the agent has `show_on_screen`.
 - **What's checked** (`src/server/services/voice/evals/scenarios.ts`): each scenario's own

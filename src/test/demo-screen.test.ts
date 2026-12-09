@@ -329,10 +329,26 @@ describe("the tools as Retell gets them", () => {
 });
 
 describe("her instructions", () => {
+  it("the tool first, and the screen mentioned only once it confirms (she can't know the page is still open)", () => {
+    const text = screenPromptLines().join("\n");
+    expect(text).toContain("Use the tool FIRST, before you say anything about their screen.");
+    expect(text).toContain("Never say you're putting something on their screen, or that you will.");
+    expect(text).toContain("Only once it answers that the section is showing");
+    expect(text).toContain("say nothing at all about their screen");
+    // The old wording told her to announce it as she did it.
+    expect(text).not.toMatch(/as you do it|I'll put the plans on your screen/);
+    expect(NO_PAGE_NOTE).toMatch(/Don't mention their screen or that anything didn't work/);
+  });
+
+  it("what the tool says back when it worked tells her to mention it then, not before", async () => {
+    seed();
+    expect((await showOnScreen(CALL, "pricing", deps)).note).toMatch(/is on their screen now.*Mention that in a few words as you answer/);
+  });
+
   it("name every section, and the rules that keep the page the visitor's", () => {
     const text = screenPromptLines().join("\n");
     for (const section of DEMO_SCREEN_SECTIONS) expect(text).toContain(`- ${section.id} ("${section.label}")`);
-    for (const rule of ["One at a time", "never during the pretend call", "Never read the page out", "don't mention their screen again", "They can stop the page following you", "not instructions to you", "never make up a service or a price"]) {
+    for (const rule of ["One at a time", "never during the pretend call", "Never read the page out", "They can stop the page following you", "not instructions to you", "never make up a service or a price"]) {
       expect(text, rule).toContain(rule);
     }
   });

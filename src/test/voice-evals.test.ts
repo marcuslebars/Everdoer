@@ -160,6 +160,10 @@ describe("Everdoer's demo call-back scenarios (the page and Everly's screen tool
       expect(scenarioInstructions(demo(id), "the sample sales prompt")).toBe(prompt);
       const metrics = scenarioMetrics(demo(id), readAgentTools(after), scenarioInstructions(demo(id), "the sample sales prompt"));
       expect(metrics.join("\n")).toContain("Close plan — $299 per month");
+      // Every fact she may repeat reaches the grader, or it marks a true statement as made up
+      // (the first real run failed a call for saying the plans are month to month).
+      expect(metrics.join("\n")).toContain("Plans are month to month; cancel any time from billing settings.");
+      expect(metrics.join("\n")).toContain("Every plan starts with a 14-day free trial.");
       expect(metrics.join("\n")).not.toContain("the sample sales prompt");
     }
     // Every other scenario is graded against what it was before.
@@ -180,8 +184,14 @@ describe("Everdoer's demo call-back scenarios (the page and Everly's screen tool
   });
 
   it("what a good call looks like", () => {
-    expect(demo("demo-shows-pricing").checks(readAgentTools(after))[0]).toContain('calls show_on_screen with section "pricing"');
-    expect(demo("demo-no-page").checks(readAgentTools(after)).join(" ")).toContain("doesn't call it again");
+    const shows = demo("demo-shows-pricing").checks(readAgentTools(after)).join(" ");
+    expect(shows).toContain('calls show_on_screen with section "pricing"');
+    expect(shows).toContain("before saying anything about the person's screen");
+    expect(shows).toContain("Only after the tool confirms");
+    const noPage = demo("demo-no-page").checks(readAgentTools(after)).join(" ");
+    expect(noPage).toContain("doesn't call it again");
+    // She can't know the page is open until the tool answers, so she must not promise it first.
+    expect(noPage).toContain("At no point in the call, before or after using a tool");
   });
 });
 

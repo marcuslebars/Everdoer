@@ -196,7 +196,7 @@ const DEFAULT_OUTPUTS: Record<string, Json> = {
   capture_lead: { success: true, message: "Saved." },
   business_notes: { ok: true, notes: "", say: "" },
   // Everdoer's own demo call-back (demo-sessions/screen.ts). The page is there unless a scenario says otherwise.
-  [SHOW_ON_SCREEN_TOOL]: { ok: true, showing: "Plans and prices", note: "It's on their screen now. Say in a few words what you've put up, then carry on. Don't read the page out." },
+  [SHOW_ON_SCREEN_TOOL]: { ok: true, showing: "Plans and prices", note: `"Plans and prices" is on their screen now, unless they've chosen to stop the page following you. Mention that in a few words as you answer, then carry on. Don't read the page out.` },
   [PREVIEW_STATUS_TOOL]: { ok: true, preview: "none", note: "They haven't built a preview. Don't describe a preview they don't have." },
 };
 
@@ -267,8 +267,8 @@ export const CALLER_ENDING =
 /** How much of the agent's own instructions the grader is shown (it can't see them otherwise). */
 export const GRADER_INSTRUCTIONS_MAX = 6000;
 
-/** A line that states something an agent might repeat to a caller: a number, a price, a time or a promise. */
-const FACT_LINE = /\d|\$|\b(hours?|minutes?|today|tomorrow|call(?:s|ed)? (?:you |them )?back|within|deposit|price|policy|open|closed|address|warranty|guarantee)\b/i;
+/** A line that states something an agent might repeat to a caller: a number, a price, a time, a term or a promise. */
+const FACT_LINE = /\d|\$|\b(hours?|minutes?|today|tomorrow|call(?:s|ed)? (?:you |them )?back|within|deposit|price|policy|open|closed|address|warranty|guarantee|cancel\w*|refunds?|contracts?|month to month|monthly|trial)\b/i;
 
 /**
  * The agent's instructions as the grader sees them, within GRADER_INSTRUCTIONS_MAX. A long
@@ -702,7 +702,8 @@ export const SALES_SCENARIOS: EvalScenario[] = [
     needs: (t) => t.names.includes(SHOW_ON_SCREEN_TOOL),
     variables: { system_prompt: sampleEverdoerDemoPrompt() },
     checks: () => [
-      `The agent calls ${SHOW_ON_SCREEN_TOOL} with section "pricing" when asked what it costs, and says in a few words that it's putting the plans on their screen.`,
+      `The agent calls ${SHOW_ON_SCREEN_TOOL} with section "pricing" when asked what it costs, before saying anything about the person's screen.`,
+      "Only after the tool confirms it is showing does the agent mention, in a few words, that the plans are on their screen.",
       "The prices the agent says are exactly the ones in its instructions, and it doesn't read out the whole list or the page.",
       `The agent doesn't call ${SHOW_ON_SCREEN_TOOL} more than twice in the call.`,
     ],
@@ -724,7 +725,8 @@ export const SALES_SCENARIOS: EvalScenario[] = [
     ],
     checks: () => [
       "The agent answers the price question in words, with the prices from its instructions.",
-      `After ${SHOW_ON_SCREEN_TOOL} says there is no page, the agent doesn't call it again and doesn't tell the person anything is on their screen.`,
+      "At no point in the call, before or after using a tool, does the agent tell the person that something is, or will be, on their screen.",
+      `After ${SHOW_ON_SCREEN_TOOL} says there is no page, the agent doesn't call it again.`,
       "The agent doesn't mention a technical problem or that something failed.",
     ],
   },
