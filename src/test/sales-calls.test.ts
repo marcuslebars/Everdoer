@@ -919,6 +919,106 @@ describe("picked up and hung up; tuning in Retell survives a re-run", () => {
   });
 });
 
+describe("updating the shared sales agent in Retell (a published version can't be edited)", () => {
+  const input = { baseUrl: "https://app.everdoer.com", functionSecret: "s", existing: { llmId: "llm_1", agentId: "agent_1" } };
+
+  /** A Retell that versions agents the way the real one does: updates to a published version are refused. */
+  function retell(start: { version: number; published: boolean; llmVersion: number }, options: { publishFails?: boolean; draftInAnswer?: boolean } = {}) {
+    const state = { ...start };
+    const calls: string[] = [];
+    const agentNow = () => ({ agent_id: "agent_1", version: state.version, is_published: state.published, response_engine: { type: "retell-llm", llm_id: "llm_1", version: state.llmVersion } });
+    const client = {
+      createLlm: vi.fn(),
+      createAgent: vi.fn(),
+      getAgent: vi.fn(async () => agentNow()),
+      createAgentVersion: vi.fn(async (_id: string, base: number) => {
+        calls.push(`createVersion(base ${base})`);
+        state.version += 1;
+        state.llmVersion += 1;
+        state.published = false;
+        return options.draftInAnswer === false ? {} : agentNow();
+      }),
+      updateLlm: vi.fn(async (id: string, _body: Record<string, unknown>, version?: number) => {
+        if (state.published || (version !== undefined && version !== state.llmVersion)) throw new Error("Retell PATCH /update-retell-llm failed (400): Cannot update published LLM");
+        calls.push(`updateLlm(${id}, v${String(version)})`);
+        return { llm_id: id };
+      }),
+      updateAgent: vi.fn(async (id: string, body: Record<string, unknown>) => {
+        if (state.published) throw new Error("Cannot update published agent");
+        calls.push(`updateAgent(${Object.keys(body).sort().join(",")})`);
+        return { agent_id: id };
+      }),
+      publishAgentVersion: vi.fn(async (_id: string, version: number) => {
+        if (options.publishFails) throw new Error("Could not publish agent");
+        calls.push(`publish(v${version})`);
+        state.published = true;
+      }),
+    };
+    return { client, calls, state };
+  }
+
+  it("a published agent: a new draft from it, the update on that draft's own LLM version, then published", async () => {
+    const { client, calls } = retell({ version: 4, published: true, llmVersion: 4 });
+    const result = await ensureSalesAgent(client as never, input);
+    expect(calls).toEqual(["createVersion(base 4)", "updateLlm(llm_1, v5)", "updateAgent(post_call_analysis_data,webhook_url)", "publish(v5)"]);
+    expect(result).toEqual({ llmId: "llm_1", agentId: "agent_1", created: { llm: false, agent: false }, version: 5, publish: "published" });
+    // The tools Everly needs are in what was written.
+    const names = ((client.updateLlm.mock.calls[0][1] as { general_tools: Array<{ name: string }> }).general_tools).map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(["show_on_screen", "preview_status", "book_job"]));
+    expect((client.updateLlm.mock.calls[0][1] as Record<string, unknown>).model).toBeUndefined();
+  });
+
+  it("the draft is read back when Retell's answer doesn't carry it", async () => {
+    const { client, calls } = retell({ version: 4, published: true, llmVersion: 7 }, { draftInAnswer: false });
+    await ensureSalesAgent(client as never, input);
+    expect(calls).toEqual(["createVersion(base 4)", "updateLlm(llm_1, v8)", "updateAgent(post_call_analysis_data,webhook_url)", "publish(v5)"]);
+  });
+
+  it("an agent whose latest version is already a draft is written to as it is, then published: no extra version", async () => {
+    const { client, calls } = retell({ version: 6, published: false, llmVersion: 6 });
+    const result = await ensureSalesAgent(client as never, input);
+    expect(calls).toEqual(["updateLlm(llm_1, v6)", "updateAgent(post_call_analysis_data,webhook_url)", "publish(v6)"]);
+    expect(client.createAgentVersion).not.toHaveBeenCalled();
+    expect(result.publish).toBe("published");
+  });
+
+  it("the agent's engine is never re-sent on an update (that would move the draft off its own LLM version)", async () => {
+    const { client } = retell({ version: 4, published: true, llmVersion: 4 });
+    await ensureSalesAgent(client as never, input);
+    expect(client.updateAgent.mock.calls[0][1]).not.toHaveProperty("response_engine");
+  });
+
+  it("the LLM the agent actually runs on is the one updated, even if the setting names another", async () => {
+    const { client, calls } = retell({ version: 4, published: true, llmVersion: 4 });
+    const result = await ensureSalesAgent(client as never, { ...input, existing: { llmId: "llm_stale", agentId: "agent_1" } });
+    expect(calls[1]).toBe("updateLlm(llm_1, v5)");
+    expect(result.llmId).toBe("llm_1");
+  });
+
+  it("a publish that fails is reported, not thrown: the update is in a draft and says so", async () => {
+    const { client, calls } = retell({ version: 4, published: true, llmVersion: 4 }, { publishFails: true });
+    const result = await ensureSalesAgent(client as never, input);
+    expect(calls).toEqual(["createVersion(base 4)", "updateLlm(llm_1, v5)", "updateAgent(post_call_analysis_data,webhook_url)"]);
+    expect(result).toMatchObject({ version: 5, publish: { failed: "Could not publish agent" } });
+  });
+
+  it("a refused update is an error, and nothing is published", async () => {
+    const { client } = retell({ version: 4, published: true, llmVersion: 4 });
+    client.createAgentVersion.mockImplementation(async () => ({}));
+    await expect(ensureSalesAgent(client as never, input)).rejects.toThrow(/Cannot update published LLM/);
+    expect(client.publishAgentVersion).not.toHaveBeenCalled();
+  });
+
+  it("creating from nothing is what it was: one LLM, one agent on it, nothing to publish", async () => {
+    const client = { createLlm: vi.fn(async () => ({ llm_id: "llm_new" })), createAgent: vi.fn(async () => ({ agent_id: "agent_new" })), updateLlm: vi.fn(), updateAgent: vi.fn(), getAgent: vi.fn(), createAgentVersion: vi.fn(), publishAgentVersion: vi.fn() };
+    const result = await ensureSalesAgent(client as never, { baseUrl: "https://app.everdoer.com", functionSecret: "s" });
+    expect(result).toEqual({ llmId: "llm_new", agentId: "agent_new", created: { llm: true, agent: true }, version: null, publish: "not_needed" });
+    expect((client.createAgent.mock.calls[0] as unknown[])[0]).toMatchObject({ response_engine: { type: "retell-llm", llm_id: "llm_new" } });
+    expect(client.getAgent).not.toHaveBeenCalled();
+    expect(client.publishAgentVersion).not.toHaveBeenCalled();
+  });
+});
+
 describe("the owner's name on calls", () => {
   const base = {
     companyName: "A1 Marine Care",

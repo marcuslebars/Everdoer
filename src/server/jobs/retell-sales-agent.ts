@@ -41,6 +41,17 @@ async function main(): Promise<number> {
   });
   console.log(`RETELL_SALES_LLM_ID=${result.llmId}${result.created.llm ? "   (new)" : ""}`);
   console.log(`RETELL_SALES_AGENT_ID=${result.agentId}${result.created.agent ? "   (new)" : ""}`);
+  if (result.llmId !== (process.env.RETELL_SALES_LLM_ID?.trim() || result.llmId)) {
+    console.log(`Note: the agent runs on ${result.llmId}, not the RETELL_SALES_LLM_ID that is set. The agent's own LLM was updated; set RETELL_SALES_LLM_ID to it.`);
+  }
+  const v = result.version === null ? "" : ` (version ${result.version})`;
+  if (result.publish === "published") console.log(`Updated and published${v}. Calls get it from now on.`);
+  else if (result.publish === "already_published") console.log(`Updated${v}; Retell reports it as published.`);
+  else if (result.publish !== "not_needed") {
+    console.error(`[retell-sales-agent] Updated${v} but NOT published: ${result.publish.failed}`);
+    console.error("[retell-sales-agent] Calls still get the previous version until it is published (Retell dashboard → the agent → Publish).");
+    return 1;
+  }
   return 0;
 }
 

@@ -106,7 +106,10 @@ raw outbound `to_number`.
 2. Create the sales agent: run `npm run job:retell-sales-agent` (a dry run that prints the
    config), then `npm run job:retell-sales-agent -- --apply`. Set the printed
    `RETELL_SALES_AGENT_ID` and `RETELL_SALES_LLM_ID` on the **web and worker** services. Re-run
-   it with both set whenever the tools or analysis fields change.
+   it with both set whenever the tools or analysis fields change. On an existing agent the job
+   starts a new draft version from the published one, writes to it and publishes it (Retell
+   refuses edits to a published version: "Cannot update published LLM"), and prints the version
+   it published.
 3. Make sure `RETELL_OUTBOUND_ENABLED=1` and `RETELL_API_KEY` are set on both services (they
    already are for owner call requests).
 4. For each business that wants it, the owner texts "turn on lead calls" (or the operator sets

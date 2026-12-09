@@ -419,7 +419,10 @@ railway run --service Everdoer -- npm run job:retell-sales-agent -- --apply # up
 
 `RETELL_SALES_LLM_ID` and `RETELL_SALES_AGENT_ID` are already set, so this updates the existing
 agent: the tools, the webhook and the analysis fields. The voice, the model and how she talks
-are left as tuned in the dashboard.
+are left as tuned in the dashboard. Retell won't edit a published version, so the job starts a
+new draft version from the published one, writes to it and publishes it; it prints the version
+it published. If it says "NOT published", the change is sitting in a draft: publish the agent's
+latest version in the Retell dashboard.
 
 **Run it before switching the live demo on.** With the live demo off no call has a page, so
 every prompt is what it was and the order doesn't matter. With it on and the agent not yet
