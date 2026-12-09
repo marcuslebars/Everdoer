@@ -64,6 +64,16 @@ export function previewOffered(env: Env = process.env): boolean {
   return previewBuildsEnabled(env) && Boolean(env.ANTHROPIC_API_KEY) && Boolean(env.TURNSTILE_SECRET_KEY) && demoTurnstileSiteKey(env) !== null;
 }
 
+/**
+ * Practice chats after a build (practice.ts), on top of the builds' switch:
+ * EVERDOER_LIVE_DEMO_TESTS=1. Off by default: they are most of a build's model cost (about
+ * forty short calls), so they are switched on only once that cost has been measured
+ * (`job:demo-build -- --site … --tests`).
+ */
+export function practiceChatsEnabled(env: Env = process.env): boolean {
+  return previewBuildsEnabled(env) && env.EVERDOER_LIVE_DEMO_TESTS?.trim() === "1";
+}
+
 /** Builds allowed in any 24 hours, everyone together: DEMO_BUILD_DAILY_CAP (0 to 5000), default 60. 0 = none. */
 export function demoBuildDailyCap(env: Env = process.env): number {
   return wholeNumber(env.DEMO_BUILD_DAILY_CAP, 60, 0, 5000);

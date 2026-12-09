@@ -37,6 +37,7 @@ import { NO_BUSINESS_FACTS } from "@/server/ai/business-reader";
 import { resetBuildSlotsForTests, runningBuilds, takeBuildSlot } from "@/server/services/demo-sessions/build";
 import { buildAgentCard } from "@/server/services/demo-sessions/card";
 import { DEMO_BUILD_TIMEOUT_MS, DEMO_BUILDS_PER_INSTANCE, DEMO_BUILDS_PER_SESSION } from "@/server/services/demo-sessions/config";
+import { PRACTICE_TIMEOUT_MS } from "@/server/services/demo-sessions/practice";
 import { hashDemoToken, mintDemoToken } from "@/server/services/demo-sessions/store";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -86,6 +87,7 @@ function switchOn(): void {
   vi.stubEnv("ANTHROPIC_API_KEY", "sk-test");
   vi.stubEnv("TURNSTILE_SECRET_KEY", "ts-secret");
   vi.stubEnv("DEMO_BUILD_DAILY_CAP", "");
+  vi.stubEnv("EVERDOER_LIVE_DEMO_TESTS", "");
 }
 
 interface Call {
@@ -453,6 +455,44 @@ describe("a website that was just built", () => {
     // Still behind the bot check and the visitor's limit.
     expect(verifyTurnstile).toHaveBeenCalledTimes(1);
     expect(limitScopes()).toEqual(["demo_build_route", "demo_build_start"]);
+  });
+
+  const TESTS = {
+    version: 1,
+    items: [{ id: "discount", name: "Pushes for a discount", result: "missed", note: "Offered a discount your site doesn't mention" }],
+    passed: 0,
+    of: 1,
+    skipped: 0,
+    questions: [],
+    inputTokens: 12_000,
+    outputTokens: 900,
+    ms: 18_000,
+  };
+
+  it("comes with its practice chats only when they are switched on", async () => {
+    switchOn();
+    seed({ builds: [recent({ tests: TESTS })] });
+    await call();
+    expect(runPreviewBuild.mock.calls[0][0]).toMatchObject({ reuse: { card: CARD, tests: null } });
+
+    runPreviewBuild.mockClear();
+    vi.stubEnv("EVERDOER_LIVE_DEMO_TESTS", "1");
+    seed({ builds: [recent({ tests: TESTS })] });
+    await call();
+    expect(runPreviewBuild.mock.calls[0][0]).toMatchObject({ reuse: { card: CARD, tests: TESTS } });
+  });
+
+  it("holds its slot for the practice chats' time too, when they are switched on", async () => {
+    switchOn();
+    vi.stubEnv("EVERDOER_LIVE_DEMO_TESTS", "1");
+    vi.useFakeTimers();
+    runPreviewBuild.mockReturnValue(new Promise(() => undefined));
+    expect((await call()).status).toBe(202);
+    await vi.advanceTimersByTimeAsync(DEMO_BUILD_TIMEOUT_MS + 60_000 + PRACTICE_TIMEOUT_MS - 1);
+    expect(runningBuilds()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(runningBuilds()).toBe(0);
+    vi.useRealTimers();
   });
 
   it("is read afresh at another address of the same host (one host can hold many businesses)", async () => {

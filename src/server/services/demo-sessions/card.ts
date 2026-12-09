@@ -390,7 +390,7 @@ export function cardRecords(card: AgentCard): RecordPayload[] {
 }
 
 /** The closing `build.card` event: the headline facts. */
-export function cardSummary(card: AgentCard, reused: boolean = false): DemoEventPayload<"build.card"> {
+export function cardSummary(card: AgentCard, reused: boolean = false, practice: number = 0): DemoEventPayload<"build.card"> {
   const what = card.trade.words ?? card.trade.label;
   return {
     name: clip(card.name, 120),
@@ -401,6 +401,7 @@ export function cardSummary(card: AgentCard, reused: boolean = false): DemoEvent
     pages: Math.min(card.pages.length, 20),
     greeting: clip(card.greeting, 300),
     ...(reused ? { reused: true } : {}),
+    ...(practice > 0 ? { practice } : {}),
   };
 }
 

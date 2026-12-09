@@ -32,6 +32,9 @@ export type DemoBuildStep = (typeof DEMO_BUILD_STEPS)[number];
 export const DEMO_BUILD_SECTIONS = ["business", "services", "does", "asks", "never", "questions"] as const;
 export type DemoBuildSection = (typeof DEMO_BUILD_SECTIONS)[number];
 
+/** The most practice chats one build runs and reports (practice.ts). */
+export const DEMO_PRACTICE_MAX = 10;
+
 /** Rows per `build.record` event: a long service list is sent in several (see `part`). */
 export const DEMO_RECORD_MAX_ITEMS = 8;
 /**
@@ -95,6 +98,34 @@ export const DEMO_EVENT_SCHEMAS = {
       greeting: line(300),
       /** True when a build of the same website from the last few minutes was shown again. */
       reused: z.boolean().optional(),
+      /** How many practice chats follow (build.test events, then build.tests). Absent = none. */
+      practice: z.number().int().min(1).max(DEMO_PRACTICE_MAX).optional(),
+    })
+    .strict(),
+  /**
+   * One practice chat was run against the receptionist and marked (after build.card). `n` of
+   * `of` planned; they arrive as they finish, so not in order. `name` is the chat ("Asks what
+   * Spring cleanup costs") and `note` its one-line result, both in our words.
+   */
+  "build.test": z
+    .object({
+      n: z.number().int().min(1).max(DEMO_PRACTICE_MAX),
+      of: z.number().int().min(1).max(DEMO_PRACTICE_MAX),
+      name: line(120),
+      result: z.enum(["passed", "missed"]),
+      note: line(160),
+    })
+    .strict(),
+  /**
+   * The practice chats are over: `passed` of the `of` that ran (a chat that couldn't be run is
+   * left out, so `of` can be less than was planned, or 0). `questions` are the misses turned
+   * into things for the owner to confirm.
+   */
+  "build.tests": z
+    .object({
+      passed: z.number().int().min(0).max(DEMO_PRACTICE_MAX),
+      of: z.number().int().min(0).max(DEMO_PRACTICE_MAX),
+      questions: z.array(line(200)).max(6).optional(),
     })
     .strict(),
   /** The build stopped. `reason` is a sentence for the visitor; `code` is for the page's logic. */

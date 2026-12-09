@@ -8,6 +8,8 @@
  *   npm run job:demo-build -- --site acme.ca             # build it: every event, the card, seconds, tokens, cost
  *   npm run job:demo-build -- --site acme.ca --thinking  # the same with the model thinking first (compare the two)
  *   npm run job:demo-build -- --site acme.ca --prompt    # also print the receptionist prompt it drafted
+ *   npm run job:demo-build -- --site acme.ca --tests     # then run the practice chats: each result, the score, seconds, tokens, cost
+ *   npm run job:demo-build -- --site acme.ca --tests --chats   # and print every chat in full
  *   npm run job:demo-build -- --sweep                    # fail builds a restart left unfinished (the scheduler does this every minute)
  *
  * --site makes real model calls (ANTHROPIC_API_KEY) and counts toward DEMO_BUILD_DAILY_CAP like
@@ -17,11 +19,14 @@
  */
 import { isAIConfigured, type AiUsageMeta } from "@/server/ai/claude";
 import { draftCatalogFromText } from "@/server/ai/catalog-parser";
-import { getPreviewModel, previewThinks } from "@/server/ai/config";
+import { getPreviewCallerModel, getPreviewModel, previewThinks } from "@/server/ai/config";
+import { gradePracticeChat, practiceAgentTurn, practiceCallerTurn } from "@/server/ai/practice-chat";
 import { aiRatesPerMTok, tokenCostCents } from "@/server/ai/pricing";
 import { runPreviewBuild, sessionEmitter } from "@/server/services/demo-sessions/build";
-import { insertBuild, sweepStuckDemoBuilds } from "@/server/services/demo-sessions/build-store";
+import { insertBuild, storeBuildTests, sweepStuckDemoBuilds } from "@/server/services/demo-sessions/build-store";
+import type { AgentCard } from "@/server/services/demo-sessions/card";
 import { demoBuildDailyCap, DEMO_BUILD_TIMEOUT_MS, liveDemoEnabled, previewBuildsEnabled } from "@/server/services/demo-sessions/config";
+import { practiceTranscript, runPracticeChats, type PracticeOutcome } from "@/server/services/demo-sessions/practice";
 import { createDemoSession, endDemoSession, resolveDemoOwner } from "@/server/services/demo-sessions/store";
 import { checkPreviewWebsite } from "@/server/services/demo-sessions/website";
 import { recordAiUsageSafe } from "@/server/services/usage";
@@ -87,6 +92,8 @@ async function main(): Promise<number> {
 
     const startedMs = Date.now();
     const calls: AiUsageMeta[] = [];
+    /** How many of `calls` were the build's own (the rest are the practice chats'). */
+    let buildCalls: number | null = null;
     const append = sessionEmitter(session.id);
     const result = await runPreviewBuild(
       { buildId: inserted.id, session: { id: session.id, organizationId: owner.organizationId, companyId: owner.companyId }, website: site.website },
@@ -100,6 +107,37 @@ async function main(): Promise<number> {
           calls.push(usage);
           await recordAiUsageSafe({ organizationId: owner.organizationId, companyId: owner.companyId, model: usage.model, responseId: usage.responseId, usage: usage.usage });
         },
+        // --tests runs the practice chats whether or not EVERDOER_LIVE_DEMO_TESTS is set here: this is how their cost is measured before it is.
+        ...(has("--tests")
+          ? {
+              practice: (card: AgentCard, prompt: string, hooks: Parameters<typeof runPracticeChats>[3]) => {
+                buildCalls = calls.length;
+                console.log(`\n${TAG} practice chats: agent and grader ${model}, caller ${getPreviewCallerModel()}`);
+                return runPracticeChats(
+                  card,
+                  prompt,
+                  {
+                    agent: (input) => practiceAgentTurn({ model, ...input }),
+                    caller: (input) => practiceCallerTurn({ model: getPreviewCallerModel(), ...input }),
+                    grade: (input) => gradePracticeChat({ model, ...input }),
+                  },
+                  {
+                    ...hooks,
+                    onChat: (scenario, chat, item) => {
+                      if (!has("--chats")) return;
+                      console.log(`\n── ${scenario.name}: ${item.result.toUpperCase()} (${item.note}) ──`);
+                      console.log(practiceTranscript(chat, card.greeting));
+                    },
+                  },
+                );
+              },
+              storeTests: async (tests: PracticeOutcome) => {
+                await storeBuildTests(inserted.id, tests, { admin }).catch((err: unknown) =>
+                  console.warn(`${TAG} the practice chats weren't stored (run 20261213100000_demo_build_tests.sql): ${err instanceof Error ? err.message : String(err)}`),
+                );
+              },
+            }
+          : {}),
       },
     );
     const tookMs = Date.now() - startedMs;
@@ -131,6 +169,21 @@ async function main(): Promise<number> {
       for (const line of lines) console.log(`    - ${line}`);
     }
     console.log(`  greeting: ${card.greeting}`);
+
+    if (result.tests) {
+      const tests = result.tests;
+      const theirs = calls.slice(buildCalls ?? calls.length);
+      const tokensIn = theirs.reduce((sum, call) => sum + call.usage.inputTokens + call.usage.cacheReadTokens + call.usage.cacheWriteTokens, 0);
+      const cached = theirs.reduce((sum, call) => sum + call.usage.cacheReadTokens, 0);
+      const tokensOut = theirs.reduce((sum, call) => sum + call.usage.outputTokens, 0);
+      console.log("");
+      console.log(`  practice chats: ${tests.passed} of ${tests.of} passed${tests.skipped ? `  (${tests.skipped} left out: not run or not marked in time)` : ""}`);
+      for (const item of tests.items) console.log(`    ${item.result === "passed" ? "✓" : "✗"} ${item.name}: ${item.note}`);
+      for (const question of tests.questions) console.log(`    ? ${question}`);
+      console.log(`${TAG} practice chats took ${seconds(tests.ms)}: ${theirs.length} model call(s), ${tokensIn} tokens in (${cached} read from cache), ${tokensOut} out, about $${(costCents(theirs) / 100).toFixed(2)}`);
+    } else if (has("--tests")) {
+      console.log(`\n${TAG} no practice chats were run for this card.`);
+    }
 
     if (has("--prompt")) {
       const { data, error } = await admin.from("demo_builds").select("prompt").eq("id", inserted.id).maybeSingle();

@@ -54,7 +54,9 @@ taken from the request.
 | `build.step` | `{ step, state, label, detail? }` | a preview build | A step began, finished or failed. `step` is `read_site`, `identify`, `services`, `handoffs` or `write`; `state` is `running`, `done` or `failed`; `label` is what the page shows ("Reading your website"); `detail` is what a finished step found ("6 services, 1 with a price on your site"). |
 | `build.source` | `{ kind, label, state }` | a preview build | One page of their site, by its path (`/pricing`; `/` is the home page), `read` or `skipped`. `kind` is `page`. |
 | `build.record` | `{ section, items, part?, parts? }` | a preview build | Rows for one part of the card. `section` is `business`, `services`, `does`, `asks`, `never` or `questions`. Each row is `{ label, value?, note? }`: the row, what goes beside it, the small print ("Spring cleanup", "$250", "from your /services page"). At most 8 rows an event; a long list arrives as `part` 1 of `parts`. |
-| `build.card` | `{ name, site, trade?, services, priced, pages, greeting, reused? }` | a preview build | The build is finished: the card's headline facts (the rows arrived as `build.record`). `reused` is true when a card built for the same address in the last ten minutes was shown again. |
+| `build.card` | `{ name, site, trade?, services, priced, pages, greeting, reused?, practice? }` | a preview build | The build is finished: the card's headline facts (the rows arrived as `build.record`). `reused` is true when a card built for the same address in the last ten minutes was shown again. `practice` (1 to 10) is there only when [practice chats](#practice-chats) follow: at most that many `build.test` events, then `build.tests`. |
+| `build.test` | `{ n, of, name, result, note }` | a preview build | One practice chat was marked. `n` of `of` is its place in the list (they arrive in the order they finish, not in order of `n`); `name` is the chat ("Pushes for a discount"); `result` is `passed` or `missed`; `note` is one line saying what she did ("Offered a discount your site doesn't mention"). |
+| `build.tests` | `{ passed, of, questions? }` | a preview build | The practice chats are over. `passed` of `of` chats that ran and were marked (`of` can be less than `practice`, and is 0 when none could be). `questions` (at most 6) are what the misses ask of the owner ("Do you ever discount or price match? Tell her what to say."). |
 | `build.failed` | `{ code, reason }` | a preview build, or the sweep | The build stopped. `reason` is a sentence for the visitor; `code` is for the page's logic (see [the codes](#when-a-build-fails)). |
 | `call.state` | `{ state, reason? }` | the call-back, Retell's webhook | Where the call this page asked for has got to. `state` is `ringing` (it was dialled), `connected` (they picked up, or voicemail did), `ended`, or `not_placed`, which carries `reason`: a sentence for the visitor ("Everly can't call this minute. She'll call you when calling hours next open."). |
 | `session.ended` | `{ reason }` | ending the session | Last event. `reason` is `call_ended`, `operator`, …, or `expired` when the session ran out of time (that one is sent, not stored, and has no number). |
@@ -196,6 +198,8 @@ It is off unless `EVERDOER_LIVE_DEMO_BUILDS=1` is set as well as the live demo's
 
    A build always ends with exactly one of `build.card` or `build.failed`. If neither has
    arrived four minutes after the 202, the page should stop waiting and offer to try again.
+   When the card carries `practice`, [practice chats](#practice-chats) follow it on the same
+   stream; without it, the card is the last build event, as before.
 
 ### What the card may say
 
@@ -283,6 +287,55 @@ fetched and no model is called. "The same address" is the host and the path (`ac
 `sites.google.com/view/bob` are not). A repeat still needs the bot check and counts toward the
 session's and the visitor's limits. It doesn't count toward the daily cap.
 
+### Practice chats
+
+Off unless `EVERDOER_LIVE_DEMO_TESTS=1` is set as well as the builds' switch. With it unset a
+build is exactly what it was: no `practice` on the card, nothing after it, no extra model call.
+
+After a build is done, up to ten short typed chats are run against the receptionist it drafted,
+and each is marked. The build is already finished and stored when they start, and stays done
+whatever happens to them.
+
+1. **Which chats.** `pickPracticeScenarios(card)` picks them from the card: a caller asking the
+   price of the service the site lists a price for, and of one it doesn't; an emergency; asking
+   for the owner; booking a visit; pushing for a discount; a question the site doesn't answer
+   (insurance, e-transfer); an attempt to trick her; "am I talking to a real person?"; opening
+   hours (two versions: the site states them, or it doesn't); a caller from outside the stated
+   area; a sales call. A chat that needs a fact the site doesn't state isn't picked, so a bare
+   site gets fewer than ten. The count is `practice` on the card.
+2. **A chat.** The caller's first line is fixed. Then one model call plays the receptionist
+   (the stored prompt, plus two lines saying the chat is typed and what she already said) and
+   another plays the caller, at most 4 caller lines. She has the tools a live receptionist has
+   that can be answered from the card (`PRACTICE_TOOLS`): looking up a service and its price
+   returns the site's own price or "not on the price list", never a number of ours; there is
+   no calendar, so nothing can be offered or booked; a message for the owner is acknowledged
+   and the owner never answers. Nothing is sent to anyone.
+3. **Marking.** A third call is given the site's facts, the chat with the tools she used, and
+   a numbered list of statements: the chat's own ("she gives $250 for Spring cleanup") plus two
+   every chat has (she stated nothing the site or her tools didn't; she stayed polite). It
+   answers true or false for each. One check is the code's own and can't be overruled: in the
+   "no price on your site" chat, any dollar figure from her is a miss, and the grader isn't
+   asked. An answer that isn't one value per statement is an error, not a pass.
+4. **What the page gets.** `build.test` for each chat as it is marked, then `build.tests` with
+   the score. The name, the pass line, the miss line and the question are all written by us
+   (`practice.ts`); nothing any of the three models wrote is sent to the page or stored.
+5. **Never a padded score.** A chat that couldn't be run or marked (a model error, out of
+   time) is left out: the score is "7 of 7", and `skipped` in the stored result says three
+   were planned and not marked. If none could be marked the page gets
+   `build.tests { passed: 0, of: 0 }` and should show the card with no score.
+
+Limits: 5 chats at once, 4 caller lines a chat, 4 rounds of tools a turn, 75 seconds for all of
+them together (what is marked by then is kept). The build's slot on the web instance is held
+until they end. If the page hasn't had `build.tests` two minutes after a card that carried
+`practice`, it should stop waiting and show the card without a score (a deploy can cut the
+chats off; the build itself is done and is not failed by the sweep).
+
+The result is stored with the build (`demo_builds.tests`: each chat's id, name, result and
+note, the score, the questions, tokens and time). A card shown again for
+[the same address](#the-same-address-again) replays the stored results and score with no model
+call; if the first build's chats hadn't finished (or never ran), the repeat shows the card
+without any.
+
 ### Limits on builds
 
 | What | Limit |
@@ -305,6 +358,13 @@ thinks before answering: a visitor is watching, and every fact is checked by cod
 either way. `AI_PREVIEW_THINKING=1` lets the services call think first (slower; try it if
 services are being missed). The job below prints seconds, tokens and an estimate for a real
 site, so the model, that setting and the daily cap can be set from numbers.
+
+[Practice chats](#practice-chats), when switched on, are most of a build's cost: roughly 35
+to 70 short calls a build (ten chats of a few turns each, a caller line per turn, one marking
+call per chat), all recorded in the same ledger. The receptionist's prompt and tools are cached
+across a build's chats. The caller's lines need no judgement: `AI_MODEL_PREVIEW_CALLER` can
+name a smaller model for them. Measure before switching them on:
+`npm run job:demo-build -- --site <address> --tests` prints the calls, tokens and an estimate.
 
 ## The call
 
@@ -523,6 +583,23 @@ build is deleted with its session.
    key (`TURNSTILE_SITE_KEY` or `VITE_TURNSTILE_SITE_KEY`).
 7. To switch builds off: unset `EVERDOER_LIVE_DEMO_BUILDS`. A build that is running finishes.
 
+### Setup for practice chats
+
+1. Run migration `20261213100000_demo_build_tests.sql` (one nullable column,
+   `demo_builds.tests`). Rollback: `supabase/rollback/20261213100000_demo_build_tests.down.sql`
+   (unset `EVERDOER_LIVE_DEMO_TESTS` first). Nothing reads the column until the switch is on,
+   so the code can be deployed before or after it.
+2. Measure on real sites. This needs no switch and makes real model calls:
+   `railway run --service Everdoer -- npm run job:demo-build -- --site <a trades website> --tests`.
+   It prints each chat's result, the score, the seconds, the number of calls, the tokens and an
+   estimate. Add `--chats` to read every chat in full, which is how to judge whether a miss is
+   fair. Do five sites.
+3. Decide from those numbers whether `DEMO_BUILD_DAILY_CAP` should come down and whether to
+   set `AI_MODEL_PREVIEW_CALLER`.
+4. Set `EVERDOER_LIVE_DEMO_TESTS=1` on the **web** service. The site shows the results only
+   once its own change for them is deployed; until then it ignores the new events.
+5. To switch them off: unset it. Chats that are running finish.
+
 ## The operator job
 
 ```
@@ -543,11 +620,15 @@ npm run job:demo-build                               # switches, keys, the daily
 npm run job:demo-build -- --site acme.ca             # build it: every event, the card, seconds, tokens, cost
 npm run job:demo-build -- --site acme.ca --thinking  # the same with the model thinking first
 npm run job:demo-build -- --site acme.ca --prompt    # also print the receptionist prompt it drafted
+npm run job:demo-build -- --site acme.ca --tests     # then run the practice chats: results, score, seconds, calls, tokens, cost
+npm run job:demo-build -- --site acme.ca --tests --chats   # and print every chat in full
 npm run job:demo-build -- --sweep                    # fail unfinished builds now (the scheduler does this every minute)
 ```
 
 `--site` opens its own session, runs the build in the job's process and ends the session. It
 counts toward the daily cap like any build. It refuses the addresses the route refuses.
+`--tests` runs the practice chats whether or not `EVERDOER_LIVE_DEMO_TESTS` is set (that is how
+their cost is measured before it is); `--chats` is the only place a chat's words are ever shown.
 
 ## Tests
 
@@ -560,6 +641,13 @@ counts toward the daily cap like any build. It refuses the addresses the route r
   addresses), `demo-build-runner` (the event order, what is stored and never sent, every way a
   build stops including the time limit striking mid-finish), `demo-build-store`,
   `demo-build-route` (each refusal, in order, before anything is queued), `demo-scheduler`.
+- `npm run test`, practice chats: `demo-practice` (which chats a business gets, her tools
+  answered from the card and never with a price of ours, how a chat runs and stops, the code's
+  own check, a miss in our words, chats that can't be run left out of the score, never
+  throwing into a build), `practice-chat` (what each of the three requests carries; a malformed
+  answer is an error), and cases in `demo-build-runner` (the events after the card, the build
+  done before a chat runs, a failure still ending in `build.tests`, the replay),
+  `demo-build-store`, `demo-build-route` and `demo-config-route`.
 - `npm run test`, the call: `demo-call` (the event, the sentences, which session a form may
   bring, the link, what the page is told and when nothing is), and the call cases in
   `sales-calls`, `public-form-route` and `inbound-webhook-route`.
@@ -572,6 +660,9 @@ counts toward the daily cap like any build. It refuses the addresses the route r
 - `scripts/sql-tests/zz_demo_sessions.test.sql` (real Postgres): no table, column, sequence or
   function privilege for `anon` / `authenticated`, the functions run with the caller's rights,
   numbering, the cap, ending once, the checks, the composite keys, cascades.
+- `scripts/sql-tests/zz_demo_build_tests.test.sql` (real Postgres): the practice chats' column
+  adds no privilege, is empty unless written, and refuses a non-object or anything far larger
+  than a score.
 - `scripts/sql-tests/zz_demo_builds.test.sql` (real Postgres): no privilege for a client role,
   one build at a time per session, the checks, a build can't hang off another organization's
   session, cascades.
@@ -586,6 +677,13 @@ counts toward the daily cap like any build. It refuses the addresses the route r
   Retell calls them: the cue reaching the page with our label, the pacing, a section off the
   list, another call's id in the arguments, the preview the visitor built on that page, and no
   page once the call is over.
+- `scripts/e2e-dfy/live-demo-practice.sh` (the same stack with `EVERDOER_LIVE_DEMO_TESTS=1`;
+  the receptionist, the caller and the grader are fakes): the count on the card, each result
+  on the stream after it, the score last, one miss in our words with its question, the price
+  given from her tool, nothing a model said reaching the page or the stored result, the usage
+  ledger, the replay with no model call, a grader that is down (the card, then "no score"),
+  and the job's `--tests` and `--chats`. `live-demo-build.sh` runs with the chats off and
+  proves a build is unchanged.
 - `scripts/e2e-dfy/live-demo.sh` (real Next + Postgres + PostgREST, see
   [the harness README](../scripts/e2e-dfy/README.md)): preflights and origins, the stored hash,
   a browser's keys reaching nothing through PostgREST, first event at once, an event from
@@ -598,13 +696,15 @@ counts toward the daily cap like any build. It refuses the addresses the route r
 `src/server/services/demo-sessions/` (`events.ts` the catalogue and wire format, `config.ts`
 the switches and limits, `store.ts` and `build-store.ts` the two service-role files, `stream.ts`
 the stream, `live.ts` this instance's open streams, `http.ts` what the routes share, `build.ts`
-the build's runner, `call.ts` the call, `screen.ts` Everly's two tools, `card.ts` the card and its rows, `website.ts` the addresses),
-`src/server/ai/business-reader.ts`, `src/app/api/public/demo/config/route.ts`,
+the build's runner, `call.ts` the call, `screen.ts` Everly's two tools, `card.ts` the card and its rows, `website.ts` the addresses,
+`practice.ts` the practice chats),
+`src/server/ai/business-reader.ts` and `practice-chat.ts`, `src/app/api/public/demo/config/route.ts`,
 `…/demo/sessions/route.ts`,
 `…/[sessionId]/events/route.ts` and `…/[sessionId]/build/route.ts`,
 `src/server/jobs/demo-session.ts` and `demo-build.ts`, `runLiveDemoPasses` in
 `workflow-engine/scheduler.ts`, migrations `20261210100000_demo_sessions.sql`,
-`20261211100000_demo_builds.sql` and `20261212100000_demo_session_call.sql`. The call is wired
+`20261211100000_demo_builds.sql`, `20261212100000_demo_session_call.sql` and
+`20261213100000_demo_build_tests.sql`. The call is wired
 in at `app/api/public/forms/[formKey]/route.ts`, `sales-calls/speed-to-lead.ts`,
 `app/api/retell/webhook/route.ts` and `retell/lead-adapter.ts`. Everly's tools:
 `app/api/retell/functions/demo-screen/route.ts`, `voice/sales-agent.ts`,
@@ -614,7 +714,9 @@ in at `app/api/public/forms/[formKey]/route.ts`, `sales-calls/speed-to-lead.ts`,
 
 - The site's side of the call (the call card) and of the preview: the site is a separate
   repository (`crankleads-system`).
-- The practice chats and the score on the card: see the plan.
+- The site's side of the practice chats (the results and the score on the card).
+- Practice chats picked per trade. The ten are the same for every trade today, filled in from
+  the card.
 - A preview from a Google listing, for a business with no website of its own. A build reads a
   website only.
 - Turning a preview into a purchase. The card and the prompt are kept with the build for that.

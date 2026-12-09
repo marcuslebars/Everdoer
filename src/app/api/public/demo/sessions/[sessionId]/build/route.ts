@@ -6,7 +6,8 @@ import { isAIConfigured } from "@/server/ai/claude";
 import { errorResponse } from "@/server/api/route";
 import { runPreviewBuild, takeBuildSlot } from "@/server/services/demo-sessions/build";
 import { countBuildsSince, countSessionBuilds, findReusableBuild, insertBuild } from "@/server/services/demo-sessions/build-store";
-import { DEMO_BUILD_REUSE_MS, DEMO_BUILD_TIMEOUT_MS, DEMO_BUILDS_PER_SESSION, demoBuildDailyCap, isAllowedDemoOrigin, previewBuildsEnabled } from "@/server/services/demo-sessions/config";
+import { DEMO_BUILD_REUSE_MS, DEMO_BUILD_TIMEOUT_MS, DEMO_BUILDS_PER_SESSION, demoBuildDailyCap, isAllowedDemoOrigin, practiceChatsEnabled, previewBuildsEnabled } from "@/server/services/demo-sessions/config";
+import { PRACTICE_TIMEOUT_MS } from "@/server/services/demo-sessions/practice";
 import { bearerToken, demoCorsHeaders, readJsonCapped } from "@/server/services/demo-sessions/http";
 import { findDemoSession, isDemoSessionId } from "@/server/services/demo-sessions/store";
 import { checkPreviewWebsite } from "@/server/services/demo-sessions/website";
@@ -144,7 +145,8 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
 
     // (10) The same address, built in the last few minutes: show that card again.
     const nowMs = Date.now();
-    const reusable = await findReusableBuild(site, new Date(nowMs - DEMO_BUILD_REUSE_MS).toISOString()).catch((err: unknown) => {
+    const practising = practiceChatsEnabled();
+    const reusable = await findReusableBuild(site, new Date(nowMs - DEMO_BUILD_REUSE_MS).toISOString(), { withTests: practising }).catch((err: unknown) => {
       console.error("[demo-builds] reuse lookup failed (building fresh):", err instanceof Error ? err.message : err);
       return null;
     });
@@ -178,13 +180,13 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     // must not use up this instance's slots for good).
     const slot = release;
     release = null;
-    const backstop = setTimeout(slot, DEMO_BUILD_TIMEOUT_MS + SLOT_BACKSTOP_MS);
+    const backstop = setTimeout(slot, DEMO_BUILD_TIMEOUT_MS + SLOT_BACKSTOP_MS + (practising ? PRACTICE_TIMEOUT_MS : 0));
     backstop.unref?.();
     void runPreviewBuild({
       buildId: inserted.id,
       session: { id: session.id, organizationId: session.organizationId, companyId: session.companyId },
       website: site.website,
-      ...(reusable ? { reuse: { card: reusable.card } } : {}),
+      ...(reusable ? { reuse: { card: reusable.card, tests: reusable.tests } } : {}),
     })
       .catch((err: unknown) => console.error("[demo-builds] runner failed:", err instanceof Error ? err.message : err))
       .finally(() => {

@@ -24,9 +24,11 @@ import {
   insertBuild,
   INTERRUPTED_REASON,
   resetSweepWarningForTests,
+  storeBuildTests,
   sweepStuckDemoBuilds,
 } from "@/server/services/demo-sessions/build-store";
 import { buildAgentCard } from "@/server/services/demo-sessions/card";
+import type { PracticeOutcome } from "@/server/services/demo-sessions/practice";
 import { DEMO_BUILD_STALE_QUEUED_MS, DEMO_BUILD_STALE_RUNNING_MS, DEMO_BUILD_TIMEOUT_MS } from "@/server/services/demo-sessions/config";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -294,6 +296,49 @@ describe("a recent card for the same address", () => {
   it("throws on a database error (the route then builds fresh)", async () => {
     db.failNext("demo_builds", "select", { message: "connection reset" });
     await expect(findReusableBuild(SAME, since)).rejects.toThrow(/reuse lookup failed/);
+  });
+});
+
+describe("a build's practice chats", () => {
+  const SAME = { siteKey: "northshoresnow.ca", website: "https://northshoresnow.ca/" };
+  const since = iso(NOW - 600_000);
+  const TESTS: PracticeOutcome = {
+    version: 1,
+    items: [{ id: "discount", name: "Pushes for a discount", result: "missed", note: "Offered a discount your site doesn't mention" }],
+    passed: 0,
+    of: 1,
+    skipped: 0,
+    questions: ["Do you ever discount or price match? Tell her what to say."],
+    inputTokens: 12_000,
+    outputTokens: 900,
+    ms: 18_000,
+  };
+
+  it("are kept only with a build that is done", async () => {
+    seed([build({ id: "b-done", status: "done", card: CARD, finished_at: iso(NOW - 1_000) }), build({ id: "b-run", status: "running", session_id: SESSION_2 }), build({ id: "b-failed", status: "failed", failure: "timeout", session_id: SESSION_2 })]);
+    expect(await storeBuildTests("b-done", TESTS)).toBe(true);
+    expect(await storeBuildTests("b-run", TESTS)).toBe(false);
+    expect(await storeBuildTests("b-failed", TESTS)).toBe(false);
+    expect(await storeBuildTests("b-nobody", TESTS)).toBe(false);
+    const byId = Object.fromEntries(rows().map((row) => [row.id, row]));
+    expect(byId["b-done"].tests).toEqual(TESTS);
+    expect(byId["b-run"].tests ?? null).toBeNull();
+    expect(byId["b-failed"].tests ?? null).toBeNull();
+    db.failNext("demo_builds", "update", { message: "connection reset" });
+    await expect(storeBuildTests("b-done", TESTS)).rejects.toThrow(/could not be stored/);
+  });
+
+  it("come back with a recent card only when asked for, and only if this code wrote them", async () => {
+    seed([build({ id: "b-1", status: "done", card: CARD, finished_at: iso(NOW - 1_000), tests: TESTS })]);
+    expect((await findReusableBuild(SAME, since, { withTests: true }))?.tests).toEqual(TESTS);
+    // Not asked for (the chats are switched off): the column isn't even read.
+    expect((await findReusableBuild(SAME, since))?.tests).toBeNull();
+    for (const tests of [null, { version: 9 }, "nonsense", { ...TESTS, items: [{ id: "x" }] }]) {
+      seed([build({ id: "b-1", status: "done", card: CARD, finished_at: iso(NOW - 1_000), tests })]);
+      const found = await findReusableBuild(SAME, since, { withTests: true });
+      expect(found?.id).toBe("b-1");
+      expect(found?.tests).toBeNull();
+    }
   });
 });
 

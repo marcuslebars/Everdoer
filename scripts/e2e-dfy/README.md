@@ -339,3 +339,20 @@ What it checks:
 The same steps as above check a production build; export `EVERDOER_LIVE_DEMO_BUILDS=1`,
 `TURNSTILE_SECRET_KEY=e2e-turnstile-secret`, `DEMO_BUILD_DAILY_CAP=40` and the five `RETELL_`
 settings from `live-demo-build.sh` as well.
+
+### Practice chats (`live-demo-practice.sh`)
+
+`scripts/e2e-dfy/live-demo-practice.sh` is the same stack with `EVERDOER_LIVE_DEMO_TESTS=1`,
+and runs the driver's other half (`practiceMain` in `live-demo-build.ts`, chosen by
+`E2E_PRACTICE=1`) against docs/live-demo.md → "Practice chats". It is a separate run so that
+`live-demo-build.sh` keeps proving a build is unchanged while the chats are off. The fakes
+play all three parts: the receptionist looks a price up with her tool and says what it
+returned, takes a message for anything else, and gives in to the caller who pushes for a
+discount; the caller says goodbye after one answer; the grader marks every statement true
+except the one about discounts in the chat where she gave one (`POST /__control
+{"practiceGradeFail": true}` makes it answer 529). 19 checks: the count on the card, the ten
+results after it, the score last, the one miss in our words with its question, her prompt
+cached and the site's facts given to the grader, nothing a model said on the stream or in the
+stored result, the ledger, the replay with no model call, the grader down, and the job's
+`--tests` / `--chats`. For a production build also export `EVERDOER_LIVE_DEMO_TESTS=1` when
+starting Next, and run it with `E2E_SKIP_START=1`.
