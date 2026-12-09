@@ -277,12 +277,39 @@ export async function linkDemoSessionToCall(session: Pick<DemoSession, "id" | "o
 
 /** The open session that asked for this call, or null. Found by the call, never by an argument a caller or a model supplied. */
 export async function findDemoSessionForCall(salesCallId: string, deps: StoreDeps = {}): Promise<string | null> {
+  return (await findDemoSessionScopeForCall(salesCallId, deps))?.id ?? null;
+}
+
+/** The same, with the session's organization (for reads that are pinned to it). */
+export async function findDemoSessionScopeForCall(salesCallId: string, deps: StoreDeps = {}): Promise<Pick<DemoSession, "id" | "organizationId"> | null> {
   if (!isDemoSessionId(salesCallId)) return null;
   const admin = deps.admin ?? createSupabaseAdminClient();
-  const { data, error } = await admin.from("demo_sessions").select("id").eq("sales_call_id", salesCallId).eq("status", "open").maybeSingle();
+  const { data, error } = await admin.from("demo_sessions").select("id, organization_id").eq("sales_call_id", salesCallId).eq("status", "open").maybeSingle();
   if (error) throw new Error(`demo session by call lookup failed: ${error.message}`);
-  return data?.id ?? null;
+  return data ? { id: data.id, organizationId: data.organization_id } : null;
 }
+
+/**
+ * How many times a section has been shown in this session, and when the last one was. For the
+ * voice agent's pacing (screen.ts): the page is never moved twice in a few seconds.
+ */
+export async function screenCueStats(session: Pick<DemoSession, "id" | "organizationId">, deps: StoreDeps = {}): Promise<{ count: number; lastAtMs: number | null }> {
+  const admin = deps.admin ?? createSupabaseAdminClient();
+  const { data, error } = await admin
+    .from("demo_session_events")
+    .select("created_at")
+    .eq("session_id", session.id)
+    .eq("organization_id", session.organizationId)
+    .eq("type", "screen.show")
+    .order("seq", { ascending: false })
+    .limit(SCREEN_CUE_SCAN);
+  if (error) throw new Error(`demo screen cue lookup failed: ${error.message}`);
+  const rows = data ?? [];
+  const last = rows.length ? Date.parse(String(rows[0].created_at)) : Number.NaN;
+  return { count: rows.length, lastAtMs: Number.isNaN(last) ? null : last };
+}
+/** Enough rows to know a call has reached its limit of cues; never the whole log. */
+const SCREEN_CUE_SCAN = 50;
 
 // ── Retention ────────────────────────────────────────────────────────────────
 

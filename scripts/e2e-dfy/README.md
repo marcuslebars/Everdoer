@@ -326,7 +326,16 @@ What it checks:
   as always and no session hears of it. With Retell refusing (`POST /__control
   {retellCallFail}`), the lead is kept, the page gets a sentence written for the visitor and
   the session stays open.
+- Everly and the page (docs/live-demo.md → "Everly and the page"; the run also sets
+  `RETELL_INTAKE_ENABLED=1` and `RETELL_FUNCTION_SECRET`): the visitor builds a preview, then
+  asks for the call. The call's prompt has the "Their screen" section (the Retell fake records
+  whether it did), and the prompts of the calls with no page don't. The tool route is called
+  the way Retell calls a custom function: without the secret it is a 401; `show_on_screen`
+  reaches the page as one `screen.show` with our label; a second cue straight away, a section
+  off the list, another call's id in the arguments and a call with no id move nothing;
+  `preview_status` returns the preview built on that page, and "no page" for any other call;
+  after the call ends the tools have no page.
 
 The same steps as above check a production build; export `EVERDOER_LIVE_DEMO_BUILDS=1`,
-`TURNSTILE_SECRET_KEY=e2e-turnstile-secret`, `DEMO_BUILD_DAILY_CAP=40` and the three `RETELL_`
+`TURNSTILE_SECRET_KEY=e2e-turnstile-secret`, `DEMO_BUILD_DAILY_CAP=40` and the five `RETELL_`
 settings from `live-demo-build.sh` as well.

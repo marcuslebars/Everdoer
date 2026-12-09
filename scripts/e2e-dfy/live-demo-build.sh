@@ -33,6 +33,10 @@ export DEMO_BUILD_DAILY_CAP="${DEMO_BUILD_DAILY_CAP:-40}"
 export RETELL_OUTBOUND_ENABLED=1
 export RETELL_FROM_NUMBER="+12495550100"
 export RETELL_SALES_AGENT_ID="agent_e2e_sales"
+# Everly's screen tools (docs/live-demo.md → "Everly and the page"): the driver calls the tool
+# route the way Retell does, with the shared function secret.
+export RETELL_INTAKE_ENABLED=1
+export RETELL_FUNCTION_SECRET="e2e-retell-fn-secret"
 port_busy() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
 if [ "${E2E_SKIP_START:-0}" != 1 ]; then
   scripts/e2e-dfy/stop.sh >/dev/null 2>&1 || true

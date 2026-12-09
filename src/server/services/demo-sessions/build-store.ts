@@ -91,6 +91,34 @@ function sameAddress(website: string, wanted: string): boolean {
 }
 
 /**
+ * The newest preview of a session, for the voice agent on the visitor's own call (screen.ts):
+ * where it has got to and, when it is done, its card. A build that showed a recent card again
+ * reads that card from the build it repeated. Null when the session has built nothing.
+ */
+export async function latestSessionBuild(session: BuildSession, deps: BuildStoreDeps = {}): Promise<{ status: "building" | "failed" } | { status: "done"; card: AgentCard } | null> {
+  const { data, error } = await client(deps)
+    .from("demo_builds")
+    .select("status, card, reused_from")
+    .eq("session_id", session.id)
+    .eq("organization_id", session.organizationId)
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) throw new Error(`demo build lookup failed: ${error.message}`);
+  const row = (data ?? [])[0];
+  if (!row) return null;
+  if (row.status === "queued" || row.status === "running") return { status: "building" };
+  if (row.status !== "done") return { status: "failed" };
+  let card = parseStoredCard(row.card);
+  if (!card && row.reused_from) {
+    const original = await client(deps).from("demo_builds").select("card").eq("id", row.reused_from).eq("organization_id", session.organizationId).maybeSingle();
+    if (original.error) throw new Error(`demo build lookup failed: ${original.error.message}`);
+    card = parseStoredCard(original.data?.card);
+  }
+  // A card this code can no longer read is as good as no preview.
+  return card ? { status: "done", card } : { status: "failed" };
+}
+
+/**
  * Queue a build for a session. "active" when the session already has one queued or running:
  * the database's one-at-a-time index decides, so two requests at the same moment can't both win.
  * `reusedFrom` marks a build that will show a recent card of the same website again

@@ -352,6 +352,8 @@ describe("Everdoer's own callback (EVERDOER_CALLBACK_COMPANY_ID)", () => {
     it("the call is linked to the session and the page is told it's ringing", async () => {
       const r = await run();
       expect(r).toMatchObject({ scheduled: true, placedNow: true });
+      // Linked before it was dialled, so this call's prompt tells Everly about their screen.
+      expect(callContactWithMarina.mock.calls[0][2].sales.prompt).toContain("Their screen: they asked for this call from everdoer.com");
       expect(db.tables.demo_sessions[0].sales_call_id).toBe(db.tables.sales_calls[0].id);
       expect(events).toEqual([{ type: "call.state", payload: { state: "ringing" } }]);
     });
@@ -381,13 +383,15 @@ describe("Everdoer's own callback (EVERDOER_CALLBACK_COMPANY_ID)", () => {
       expect(db.tables.demo_sessions[0].sales_call_id).toBeNull();
       expect(events).toEqual([]);
       expect(callContactWithMarina).toHaveBeenCalledTimes(2);
-      // Refused here, before the database is asked.
-      expect(db.queries.filter((q) => q.table === "demo_sessions")).toHaveLength(0);
+      // Refused here, before the database is asked to link anything. (Each call's prompt looks
+      // once for a page behind it; those are the only reads.)
+      expect(db.queries.filter((q) => q.table === "demo_sessions").map((q) => q.op)).toEqual(["select", "select"]);
     });
 
     it("with no session the call-back is exactly what it was", async () => {
       const r = await run({ demoSession: undefined });
       expect(r).toMatchObject({ scheduled: true, placedNow: true });
+      expect(callContactWithMarina.mock.calls[0][2].sales.prompt).not.toMatch(/Their screen|show_on_screen|preview_status/);
       expect(db.tables.demo_sessions[0].sales_call_id).toBeNull();
       expect(events).toEqual([]);
     });
@@ -397,8 +401,10 @@ describe("Everdoer's own callback (EVERDOER_CALLBACK_COMPANY_ID)", () => {
       const r = await run();
       expect(r).toMatchObject({ scheduled: true, placedNow: true });
       expect(events).toEqual([]);
-      // Not linked, so the page isn't looked for either: the failed write is the only query.
-      expect(db.queries.filter((q) => q.table === "demo_sessions").map((q) => q.op)).toEqual(["update"]);
+      // Not linked, so no page is told: the failed write, then the prompt's one look for a page
+      // behind the call (there is none, so it says nothing of screens).
+      expect(db.queries.filter((q) => q.table === "demo_sessions").map((q) => q.op)).toEqual(["update", "select"]);
+      expect(callContactWithMarina.mock.calls[0][2].sales.prompt).not.toContain("Their screen");
     });
 
     it("for any other company's lead the session is ignored", async () => {
@@ -672,8 +678,11 @@ describe("the sales prompt, agent and outbound tool requests", () => {
     const config = buildSalesAgentConfig({ baseUrl: "https://app.everdoer.com", functionSecret: "s3cret" });
     expect(config.llm.general_prompt).toBe("{{system_prompt}}");
     const names = (config.llm.general_tools as Array<{ name: string }>).map((t) => t.name).sort();
-    expect(names).toEqual([...SALES_TOOL_NAMES].sort());
+    // The sales tools, plus the two for Everdoer's own demo call-back (demo-sessions/screen.ts).
+    expect(names).toEqual([...SALES_TOOL_NAMES, "show_on_screen", "preview_status"].sort());
     expect(names).not.toContain("capture_lead");
+    const screen = (config.llm.general_tools as Array<{ name: string; url: string }>).filter((t) => t.name === "show_on_screen" || t.name === "preview_status");
+    expect(screen.map((t) => t.url)).toEqual(["https://app.everdoer.com/api/retell/functions/demo-screen", "https://app.everdoer.com/api/retell/functions/demo-screen"]);
     const agent = config.agent("llm_1");
     expect(agent.webhook_url).toBe("https://app.everdoer.com/api/retell/webhook");
     expect((agent.post_call_analysis_data as Array<{ name: string }>).map((f) => f.name)).toEqual(expect.arrayContaining(["sales_outcome", "do_not_call_requested"]));
@@ -681,7 +690,10 @@ describe("the sales prompt, agent and outbound tool requests", () => {
 
   it("an outbound tool request reads the customer from the number we dialled", () => {
     const outbound = parseRetellFunctionBody({ name: "quote_services", args: {}, call: { call_id: "c1", from_number: "+17055550001", to_number: "+17055550123", direction: "outbound", agent_id: "agent_sales", metadata: { salesCallId: "sc-1" } } });
-    expect(outbound.call).toMatchObject({ fromNumber: "+17055550123", toNumber: "+17055550001", direction: "outbound" });
+    expect(outbound.call).toMatchObject({ fromNumber: "+17055550123", toNumber: "+17055550001", direction: "outbound", salesCallId: "sc-1" });
+    // The queued call's id is read from Retell's `call`, never from what the model wrote.
+    const forged = parseRetellFunctionBody({ name: "show_on_screen", args: { salesCallId: "sc-2", call: { metadata: { salesCallId: "sc-2" } } }, salesCallId: "sc-2", call: { call_id: "c9", direction: "inbound", from_number: "+17055550123", to_number: "+17055550001" } });
+    expect(forged.call.salesCallId).toBeNull();
     // Other outbound agents (no salesCallId) keep Retell's numbers and resolve by agent id as before.
     const other = parseRetellFunctionBody({ name: "x", args: {}, call: { call_id: "c3", from_number: "+16475550000", to_number: "+17055550123", direction: "outbound", agent_id: "agent_x" } });
     expect(other.call).toMatchObject({ fromNumber: "+16475550000", toNumber: "+17055550123" });

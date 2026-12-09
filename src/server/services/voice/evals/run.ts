@@ -15,7 +15,9 @@ import {
   isPassthroughLlm,
   readAgentTools,
   sampleSalesPrompt,
+  scenarioInstructions,
   scenarioMetrics,
+  scenarioMocks,
   scenariosFor,
   type EvalKind,
   type EvalScenario,
@@ -326,9 +328,9 @@ export async function runVoiceEvals(
           name: `everdoer-eval ${kind} ${s.id} (${model})`,
           response_engine: engine,
           user_prompt: s.caller,
-          metrics: scenarioMetrics(s, tools, instructions),
+          metrics: scenarioMetrics(s, tools, scenarioInstructions(s, instructions)),
           dynamic_variables: { ...dynamicVariables, ...(s.variables ?? {}) },
-          tool_mocks: mocks,
+          tool_mocks: scenarioMocks(s, mocks),
           llm_model: opts.callerModel ?? DEFAULT_CALLER_MODEL,
         });
         created.push({ id: def.test_case_definition_id, scenario: s });

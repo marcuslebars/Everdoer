@@ -22,6 +22,10 @@ import {
   RECEPTIONIST_SCENARIOS,
   sampleSalesPrompt,
   scenarioMetrics,
+  sampleEverdoerDemoPrompt,
+  SALES_SCENARIOS,
+  scenarioInstructions,
+  scenarioMocks,
   scenariosFor,
 } from "@/server/services/voice/evals/scenarios";
 import type { RetellClient } from "@/server/services/retell/provision";
@@ -131,6 +135,53 @@ describe("what the agent can do", () => {
       ),
     ).toEqual(["price", "urgent"]);
     expect(sampleSalesPrompt()).toContain("Northshore Snow & Lawn");
+  });
+});
+
+describe("Everdoer's demo call-back scenarios (the page and Everly's screen tools)", () => {
+  const salesTools = ["find_services", "quote_services", "check_availability", "book_job", "send_deposit_link", "message_owner", "business_notes"];
+  const before = { general_prompt: "{{system_prompt}}", general_tools: salesTools.map(custom) };
+  const after = { general_prompt: "{{system_prompt}}", general_tools: [...salesTools, "show_on_screen", "preview_status"].map(custom) };
+  const demo = (id: string) => SALES_SCENARIOS.find((s) => s.id === id)!;
+
+  it("are skipped until the sales agent has the tools, then run", () => {
+    const old = scenariosFor("sales", readAgentTools(before));
+    expect(old.run.map((s) => s.id)).not.toEqual(expect.arrayContaining(["demo-shows-pricing", "demo-no-page"]));
+    expect(old.skipped.map((s) => s.id)).toEqual(["demo-shows-pricing", "demo-no-page"]);
+    expect(scenariosFor("sales", readAgentTools(after)).run.map((s) => s.id)).toEqual(expect.arrayContaining(["sales-books", "demo-shows-pricing", "demo-no-page"]));
+  });
+
+  it("run on the demo call's own prompt, with a page behind it, and the grader is shown that prompt", () => {
+    const prompt = sampleEverdoerDemoPrompt();
+    expect(prompt).toContain("Their screen: they asked for this call from everdoer.com");
+    expect(prompt).toContain("Everdoer's plans:\n- Close plan — $299 per month");
+    for (const id of ["demo-shows-pricing", "demo-no-page"]) {
+      expect(demo(id).variables?.system_prompt).toBe(prompt);
+      expect(scenarioInstructions(demo(id), "the sample sales prompt")).toBe(prompt);
+      const metrics = scenarioMetrics(demo(id), readAgentTools(after), scenarioInstructions(demo(id), "the sample sales prompt"));
+      expect(metrics.join("\n")).toContain("Close plan — $299 per month");
+      expect(metrics.join("\n")).not.toContain("the sample sales prompt");
+    }
+    // Every other scenario is graded against what it was before.
+    expect(scenarioInstructions(SALES_SCENARIOS[0], "the sample sales prompt")).toBe("the sample sales prompt");
+  });
+
+  it("the tools are faked like every other: a page by default, no page where the scenario says so", () => {
+    const defaults = defaultMocks(readAgentTools(after), after);
+    expect(JSON.parse(defaults.find((m) => m.tool_name === "show_on_screen")!.output)).toMatchObject({ ok: true, showing: "Plans and prices" });
+    expect(JSON.parse(defaults.find((m) => m.tool_name === "preview_status")!.output)).toMatchObject({ ok: true, preview: "none" });
+    expect(scenarioMocks(demo("demo-shows-pricing"), defaults)).toBe(defaults);
+    const noPage = scenarioMocks(demo("demo-no-page"), defaults);
+    expect(noPage).toHaveLength(defaults.length);
+    expect(noPage.filter((m) => m.tool_name === "show_on_screen")).toHaveLength(1);
+    expect(JSON.parse(noPage.find((m) => m.tool_name === "show_on_screen")!.output)).toMatchObject({ ok: false, reason: "no_page" });
+    expect(JSON.parse(noPage.find((m) => m.tool_name === "preview_status")!.output)).toMatchObject({ ok: false, reason: "no_page" });
+    expect(noPage.find((m) => m.tool_name === "message_owner")).toEqual(defaults.find((m) => m.tool_name === "message_owner"));
+  });
+
+  it("what a good call looks like", () => {
+    expect(demo("demo-shows-pricing").checks(readAgentTools(after))[0]).toContain('calls show_on_screen with section "pricing"');
+    expect(demo("demo-no-page").checks(readAgentTools(after)).join(" ")).toContain("doesn't call it again");
   });
 });
 

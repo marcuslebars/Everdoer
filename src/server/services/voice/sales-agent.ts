@@ -4,12 +4,15 @@
  * carries its own prompt (retell/outbound-prompt.ts → buildSalesCallPrompt) built from that
  * company's facts. Unlike it, this agent has tools — the receptionist's price-list quote,
  * availability, booking and deposit link, plus the shared skills — so it can actually quote and
- * book. The tools find the company from the call (the company's own number we dial from) and
+ * book. It also carries the two tools Everly uses on Everdoer's own demo call-back to show a
+ * visitor a section of everdoer.com (demo-sessions/screen.ts); they do nothing on any other call.
+ * The tools find the company from the call (the company's own number we dial from) and
  * the customer from the number we dialled (retell/functions.ts normalises outbound calls).
  *
  * buildSalesAgentConfig() is the exact config; ensureSalesAgent() creates or updates it
  * (src/server/jobs/retell-sales-agent.ts). Pure except ensureSalesAgent.
  */
+import { buildDemoScreenTools } from "@/server/services/demo-sessions/screen";
 import type { RetellClient } from "@/server/services/retell/provision";
 import { buildReceptionistTools } from "@/server/services/retell/receptionist-tools";
 
@@ -57,9 +60,14 @@ export interface SalesAgentConfigInput {
 export function buildSalesAgentTools(input: SalesAgentConfigInput): Array<Record<string, unknown>> {
   const wanted = new Set<string>(SALES_TOOL_NAMES);
   const tools = buildReceptionistTools({ baseUrl: input.baseUrl, functionSecret: input.functionSecret, marine: false }).filter((t) => wanted.has(String(t.name)));
-  return tools.map((t) =>
-    t.name === "end_call" ? { ...t, description: "End the call politely once you've wrapped up, they asked not to be called, or it's a wrong number." } : t,
-  );
+  return [
+    ...tools.map((t) =>
+      t.name === "end_call" ? { ...t, description: "End the call politely once you've wrapped up, they asked not to be called, or it's a wrong number." } : t,
+    ),
+    // Everdoer's own demo call-back only (docs/live-demo.md → "Everly and the page"). On every
+    // other company's call no prompt mentions them, and the route answers that there is no page.
+    ...buildDemoScreenTools(input),
+  ];
 }
 
 export function buildSalesAgentConfig(input: SalesAgentConfigInput): { llm: Record<string, unknown>; agent: (llmId: string) => Record<string, unknown> } {

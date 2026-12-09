@@ -18,6 +18,20 @@ import { appendDemoEvent, endDemoSession, findDemoSession, findDemoSessionForCal
 
 type Env = Record<string, string | undefined>;
 
+/**
+ * Is there a visitor's page behind this call (an open session that asked for it)? Decides
+ * whether the call's prompt tells Everly about their screen. Never throws: no is the safe answer.
+ */
+export async function demoCallHasPage(salesCallId: string, deps: StoreDeps & { env?: Env } = {}): Promise<boolean> {
+  if (!liveDemoEnabled(deps.env ?? process.env)) return false;
+  try {
+    return (await findDemoSessionForCall(salesCallId, deps)) !== null;
+  } catch (err) {
+    console.error(`[demo-call] page lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
 export interface VerifiedDemoSession {
   id: string;
   organizationId: string;

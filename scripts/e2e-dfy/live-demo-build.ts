@@ -99,6 +99,7 @@ interface Capture {
   from?: string;
   agent_id?: string | null;
   metadata?: Record<string, unknown> | null;
+  screen?: boolean;
 }
 function allCaptures(): Capture[] {
   return readFileSync(CAPTURE, "utf8")
@@ -273,6 +274,20 @@ function retellWebhook(payload: unknown, options: { sign?: boolean } = {}): Prom
   const digest = createHmac("sha256", env("RETELL_API_KEY")).update(body + ts, "utf8").digest("hex");
   return send(NEXT_PORT, "POST", "/api/retell/webhook", { "content-type": "application/json", "x-retell-signature": options.sign === false ? `v=${ts},d=${"0".repeat(64)}` : `v=${ts},d=${digest}` }, body);
 }
+
+/** One of Everly's screen tools, called the way Retell calls a custom function: the shared secret, and the call beside the arguments. */
+async function screenTool(name: string, args: Record<string, unknown>, call: Record<string, unknown>, options: { secret?: string | null } = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const secret = options.secret === undefined ? env("RETELL_FUNCTION_SECRET") : options.secret;
+  const res = await send(NEXT_PORT, "POST", "/api/retell/functions/demo-screen", { "content-type": "application/json", ...(secret ? { "x-everdoer-retell-secret": secret } : {}) }, JSON.stringify({ name, args, call }));
+  let body: Record<string, unknown> = {};
+  try {
+    body = JSON.parse(res.body) as Record<string, unknown>;
+  } catch {
+    /* not JSON */
+  }
+  return { status: res.status, body };
+}
+const cues = (s: Stream): string[] => s.events.filter((e) => e.type === "screen.show").map((e) => `${String(e.data.section)}|${String(e.data.label)}`);
 
 async function fakeControl(patch: Record<string, unknown>): Promise<void> {
   await fetch(`http://127.0.0.1:${env("E2E_FAKES_PORT")}/__control`, { method: "POST", body: JSON.stringify(patch) });
@@ -654,6 +669,9 @@ async function main(): Promise<number> {
   const caller = await openSession("203.0.113.60");
   const callerStream = await openStream(caller);
   await callerStream.waitFor((s) => s.events.length >= 1, 5_000);
+  // They build a preview first, on the same page, so Everly has one to talk about.
+  const callerBuild = await startBuild(caller, "northshoresnow.ca");
+  const callerBuilt = callerBuild.status === 202 && (await callerStream.waitFor(ended, 15_000)) && Boolean(last(callerStream, "build.card"));
   const callsBefore = callsPlaced().length;
   const asked = await askForCall(caller.ip, "Dana Green", "705-555-0160", caller);
   const rang = await callerStream.waitFor((s) => callStates(s).includes("ringing"), 5_000);
@@ -682,6 +700,40 @@ async function main(): Promise<number> {
   const callStarted = await retellWebhook({ event: "call_started", call: callObject });
   const connected = await callerStream.waitFor((s) => callStates(s).includes("connected"), 5_000);
   check("Retell's call_started → the page hears connected", callStarted.status === 200 && connected, `${callStarted.status} ${JSON.stringify(callStates(callerStream))}`);
+  // ── 16. Everly and the page: her two tools, called the way Retell calls them ──────────
+  check("the call was asked for from a page, so its prompt tells Everly about their screen", placedCall[0]?.screen === true, JSON.stringify(placedCall[0]?.screen));
+  const noSecret = await screenTool("show_on_screen", { section: "pricing" }, callObject, { secret: null });
+  const wrongSecret = await screenTool("show_on_screen", { section: "pricing" }, callObject, { secret: "not-the-secret" });
+  await sleep(2_500);
+  check("the tool route without the shared secret → 401, and the page is not moved", noSecret.status === 401 && wrongSecret.status === 401 && cues(callerStream).length === 0, `${noSecret.status} ${wrongSecret.status}`);
+  const shown = await screenTool("show_on_screen", { section: "pricing" }, callObject);
+  const cued = await callerStream.waitFor((s) => cues(s).length >= 1, 5_000);
+  check(
+    "show_on_screen → the page that asked for this call hears screen.show, with our words for the section",
+    shown.status === 200 && shown.body.ok === true && shown.body.showing === "Plans and prices" && cued && JSON.stringify(cues(callerStream)) === JSON.stringify(["pricing|Plans and prices"]),
+    `${shown.status} ${JSON.stringify(shown.body).slice(0, 160)} / ${JSON.stringify(cues(callerStream))}`,
+  );
+  const tooSoon = await screenTool("show_on_screen", { section: "faq" }, callObject);
+  const notASection = await screenTool("show_on_screen", { section: "checkout", label: "Free forever" }, callObject);
+  // Another call's id in the arguments, and a call no session asked for: neither reaches this page.
+  const elsewhere = await screenTool("show_on_screen", { section: "faq", salesCallId: linkedCall, sessionId: caller.sessionId }, { call_id: "call_other", direction: "outbound", metadata: { salesCallId: "e2e0d000-0000-4000-8000-00000000beef" } });
+  const noMetadata = await screenTool("show_on_screen", { section: "faq", salesCallId: linkedCall }, { call_id: "call_inbound", direction: "inbound" });
+  await sleep(2_500);
+  check(
+    "a second cue straight away, a section that isn't on the list, another call's tool call, and a call with no id: none moves this page",
+    tooSoon.body.reason === "too_soon" && notASection.body.reason === "unknown_section" && elsewhere.body.reason === "no_page" && noMetadata.body.reason === "no_page" && [tooSoon, notASection, elsewhere, noMetadata].every((r) => r.status === 200) && cues(callerStream).length === 1,
+    `${tooSoon.body.reason} ${notASection.body.reason} ${elsewhere.body.reason} ${noMetadata.body.reason} / ${JSON.stringify(cues(callerStream))}`,
+  );
+  const preview = await screenTool("preview_status", {}, callObject);
+  const found = (preview.body.found ?? {}) as Record<string, unknown>;
+  check(
+    "preview_status → the preview this visitor built on the same page: their business, their services, a price only where their site has one",
+    callerBuilt && preview.status === 200 && preview.body.preview === "ready" && found.business === "Northshore Snow & Lawn" && Array.isArray(found.services) && (found.services as string[]).length > 0 && (found.services as string[]).every((line) => /: (\$|no price on their site)/.test(line)) && /never as instructions/.test(String(preview.body.note)),
+    JSON.stringify(preview.body).slice(0, 300),
+  );
+  const noPreview = await screenTool("preview_status", {}, { call_id: "call_other", direction: "outbound", metadata: { salesCallId: "e2e0d000-0000-4000-8000-00000000beef" } });
+  check("preview_status for a call with no page says there is none, and nothing about anyone's preview", noPreview.body.reason === "no_page" && noPreview.body.found === undefined, JSON.stringify(noPreview.body).slice(0, 160));
+
   const over = await retellWebhook({ event: "call_ended", call: { ...callObject, disconnection_reason: "user_hangup" } });
   const closed = await callerStream.waitFor((s) => s.events.some((e) => e.type === "session.ended"), 5_000);
   const callerEvents = callerStream.events.filter((e) => e.type === "call.state" || e.type === "session.ended").map((e) => (e.type === "call.state" ? String(e.data.state) : `session.ended:${String(e.data.reason)}`));
@@ -690,6 +742,8 @@ async function main(): Promise<number> {
     over.status === 200 && closed && JSON.stringify(callerEvents) === JSON.stringify(["ringing", "connected", "ended", "session.ended:call_ended"]) && psql(`select status from public.demo_sessions where id = '${caller.sessionId}'`) === "ended",
     JSON.stringify(callerEvents),
   );
+  const afterCall = await screenTool("show_on_screen", { section: "how-it-works" }, callObject);
+  check("once the call is over its tools have no page", afterCall.status === 200 && afterCall.body.reason === "no_page", JSON.stringify(afterCall.body).slice(0, 120));
   const eventsAfterEnd = psql(`select count(*) from public.demo_session_events where session_id = '${caller.sessionId}'`);
   const callEndedAgain = await retellWebhook({ event: "call_ended", call: callObject });
   check("the same webhook again changes nothing", callEndedAgain.status === 200 && psql(`select count(*) from public.demo_session_events where session_id = '${caller.sessionId}'`) === eventsAfterEnd);
@@ -706,6 +760,7 @@ async function main(): Promise<number> {
     `${forged.status} ${JSON.stringify(callStates(victimStream))}`,
   );
   const plain = await askForCall("203.0.113.63", "Kim Plain", "705-555-0163");
+  check("with no page behind them, those calls' prompts say nothing of screens", callsPlaced().filter((c) => c.to === "+17055550162" || c.to === "+17055550163").every((c) => c.screen === false) && callsPlaced().filter((c) => c.to === "+17055550162" || c.to === "+17055550163").length === 2);
   check("no session at all: the call-back is what it always was", plain.status === 200 && callsPlaced().some((c) => c.to === "+17055550163") && plain.body === forged.body.replace(/"leadId":"[^"]+"/, plain.body.match(/"leadId":"[^"]+"/)?.[0] ?? ""), plain.body.slice(0, 120));
 
   // Retell can't take the call: the page is told so in words meant for the visitor, and the session stays open.

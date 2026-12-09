@@ -56,7 +56,12 @@ npm run job:voice-evals -- --list
   sees, so facts from the caller's records count as given.
 - **The caller** is played by `gpt-5.5` (`--caller-model` to change). The outbound scenarios use
   a sample per-call prompt (`sampleSalesPrompt`: Northshore Snow & Lawn, Jamie, a speed-to-lead
-  call about snow plowing).
+  call about snow plowing). Two run on Everdoer's own demo call-back prompt instead, as a call
+  asked for from a page gets it (`sampleEverdoerDemoPrompt`): `demo-shows-pricing` (asked the
+  price, she puts the plans on their screen and says so) and `demo-no-page` (the tool says there
+  is no page; she answers in words and doesn't mention a screen). A scenario can carry its own
+  prompt (`variables.system_prompt`, which the grader is then shown) and its own tool results
+  (`mocks`). Both are skipped until the agent has `show_on_screen`.
 - **What's checked** (`src/server/services/voice/evals/scenarios.ts`): each scenario's own
   checks (they name the agent's real tools: "calls quote_shrink_wrap before saying any price"),
   plus three on every call: replies short enough to say aloud (no visible reasoning; Retell's
