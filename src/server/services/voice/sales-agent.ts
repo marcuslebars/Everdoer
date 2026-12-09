@@ -115,19 +115,76 @@ export function salesAgentManagedFields(config: ReturnType<typeof buildSalesAgen
   return { llm, agent };
 }
 
+/** What became of publishing an updated agent. `not_needed`: nothing existed to update, or the client can't read agents back. */
+export type SalesAgentPublish = "published" | "already_published" | "not_needed" | { failed: string };
+
+export interface EnsureSalesAgentResult {
+  llmId: string;
+  agentId: string;
+  created: { llm: boolean; agent: boolean };
+  /** The agent version the update landed on, when Retell told us. */
+  version: number | null;
+  publish: SalesAgentPublish;
+}
+
+/**
+ * Create the shared sales agent, or update the one that exists.
+ *
+ * Retell versions agents: a PUBLISHED version, and the LLM version it runs on, can't be edited
+ * ("Cannot update published LLM"). So an update to an existing agent goes the way the dashboard
+ * does it: start a new draft from the published version, write to that draft (naming the draft's
+ * LLM version), then publish it so calls get it. An agent whose latest version is still a draft
+ * is written to as it is, then published. Same steps as voice/agent-feel.ts `applyCopy`.
+ */
 export async function ensureSalesAgent(
   client: RetellClient,
   input: SalesAgentConfigInput & { existing?: { llmId?: string | null; agentId?: string | null } },
-): Promise<{ llmId: string; agentId: string; created: { llm: boolean; agent: boolean } }> {
+): Promise<EnsureSalesAgentResult> {
   const config = buildSalesAgentConfig(input);
   const existingLlm = input.existing?.llmId ?? null;
-  const llmId = existingLlm
-    ? (await client.updateLlm(existingLlm, salesAgentManagedFields(config, existingLlm).llm)).llm_id
-    : (await client.createLlm(config.llm)).llm_id;
-  const agentId = input.existing?.agentId
-    ? (await client.updateAgent(input.existing.agentId, salesAgentManagedFields(config, llmId).agent)).agent_id
-    : (await client.createAgent(config.agent(llmId))).agent_id;
-  return { llmId, agentId, created: { llm: !existingLlm, agent: !input.existing?.agentId } };
+  const existingAgent = input.existing?.agentId ?? null;
+
+  if (!existingLlm || !existingAgent || !client.getAgent) {
+    const llmId = existingLlm
+      ? (await client.updateLlm(existingLlm, salesAgentManagedFields(config, existingLlm).llm)).llm_id
+      : (await client.createLlm(config.llm)).llm_id;
+    const agentId = existingAgent
+      ? (await client.updateAgent(existingAgent, salesAgentManagedFields(config, llmId).agent)).agent_id
+      : (await client.createAgent(config.agent(llmId))).agent_id;
+    return { llmId, agentId, created: { llm: !existingLlm, agent: !existingAgent }, version: null, publish: "not_needed" };
+  }
+
+  // Both exist: write to a draft, never to a published version.
+  let agent = await client.getAgent(existingAgent);
+  if (agent.is_published === true && client.createAgentVersion && typeof agent.version === "number") {
+    const draft = await client.createAgentVersion(existingAgent, agent.version);
+    // Retell answers with the new draft; read it back if it didn't.
+    agent = draft && typeof draft === "object" && draft.response_engine && draft.is_published !== true ? draft : await client.getAgent(existingAgent);
+  }
+  const engine = (agent.response_engine ?? {}) as { llm_id?: unknown; version?: unknown };
+  // The LLM the agent actually runs on, and the version of it this draft uses.
+  const llmId = typeof engine.llm_id === "string" ? engine.llm_id : existingLlm;
+  const llmVersion = typeof engine.version === "number" ? engine.version : undefined;
+  const managed = salesAgentManagedFields(config, llmId);
+  await client.updateLlm(llmId, managed.llm, llmVersion);
+  // The draft already points at its own LLM version: sending the engine again without one would move it.
+  const { response_engine: _engine, ...agentFields } = managed.agent;
+  await client.updateAgent(existingAgent, typeof engine.llm_id === "string" ? agentFields : managed.agent);
+
+  const after = await client.getAgent(existingAgent);
+  const version = typeof after.version === "number" ? after.version : null;
+  let publish: SalesAgentPublish;
+  if (after.is_published === true) publish = "already_published";
+  else if (version === null || !client.publishAgentVersion) publish = { failed: "Retell didn't say which version to publish. Publish the agent's latest version in the Retell dashboard." };
+  else {
+    try {
+      await client.publishAgentVersion(existingAgent, version);
+      publish = "published";
+    } catch (err) {
+      publish = { failed: err instanceof Error ? err.message : String(err) };
+    }
+  }
+  return { llmId, agentId: existingAgent, created: { llm: false, agent: false }, version, publish };
 }
 
 /** RETELL_SALES_AGENT_ID, or null when sales calls aren't set up on this deployment. */
