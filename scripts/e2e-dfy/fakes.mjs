@@ -757,7 +757,9 @@ function anthropic(req, res, path, body) {
     // A grader that reads: the one chat where she gave a discount is false on the statement about discounts.
     const results = statements.map((line) => !(/discount/i.test(line) && /ten percent off/i.test(material)));
     capture({ kind: "anthropic", purpose: "practice_grade", model: request.model, statements: statements.length, falses: results.filter((r) => !r).length, sawFacts: /Business facts:\n<<</.test(asked), sawTools: /quote_services\(/.test(asked) });
-    return json(res, 200, anthropicText(request.model, JSON.stringify({ results })));
+    // A grader that takes its time (POST /__control {practiceGradeDelayMs}), so a second build can be asked for while chats are being marked.
+    const answer = () => json(res, 200, anthropicText(request.model, JSON.stringify({ results })));
+    return control.practiceGradeDelayMs > 0 ? setTimeout(answer, control.practiceGradeDelayMs) : answer();
   }
   const user = (request.messages ?? []).map((m) => (typeof m.content === "string" ? m.content : (m.content ?? []).map((c) => c.text ?? "").join("\n"))).join("\n");
   if (/services catalog/i.test(system)) {
@@ -1003,7 +1005,7 @@ function resend(req, res, path, body) {
   return json(res, 200, { id });
 }
 
-const control = { retellRegisterFail: false, retellCallFail: false, practiceGradeFail: false, rain: [] };
+const control = { retellRegisterFail: false, retellCallFail: false, practiceGradeFail: false, practiceGradeDelayMs: 0, rain: [] };
 
 // ── Open-Meteo (Phase 2 Dispatcher) ──────────────────────────────────────────
 // Hourly forecast (timeformat=unixtime) from the current hour; rainy (90 %, 3 mm/h) inside any

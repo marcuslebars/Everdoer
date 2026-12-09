@@ -163,6 +163,7 @@ function world(overrides: Partial<BuildDeps> = {}) {
     recordUsage: async (meta) => {
       recorded.push(meta);
     },
+    superseded: async () => false,
     timeoutMs: 90_000,
     retryMs: 1,
     settleMs: 10_000,
@@ -933,6 +934,50 @@ describe("practice chats, after the card", () => {
     expect(w.events.at(-1)?.type).toBe("build.card");
     expect(w.row.status).toBe("done");
     expect(w.failed).toEqual([]);
+  });
+
+  it("once the session starts another build, this one's chats write nothing more to the page and aren't kept", async () => {
+    let newer = false;
+    let aborted = false;
+    const w = practising({
+      superseded: async () => newer,
+      practice: async (_c, _prompt, hooks) => {
+        hooks.signal?.addEventListener("abort", () => (aborted = true));
+        await hooks.onItem?.(OUTCOME.items[0], 1, 3);
+        newer = true; // the visitor pressed "try another address"
+        // runPracticeChats swallows a page that can't be told, and returns what it has.
+        try {
+          await hooks.onItem?.(OUTCOME.items[1], 2, 3);
+        } catch {
+          /* swallowed */
+        }
+        return OUTCOME;
+      },
+    });
+    const result = await w.run();
+    expect(result).toMatchObject({ status: "done" });
+    expect(result).not.toHaveProperty("tests");
+    expect(types(w.events).slice(-2)).toEqual(["build.card", "build.test"]);
+    expect(w.stored).toEqual([]);
+    expect(aborted).toBe(true);
+    expect(w.row.status).toBe("done");
+  });
+
+  it("a replay stops the same way", async () => {
+    let asked = 0;
+    const w = practising({ superseded: async () => (asked += 1) > 1 });
+    await w.run({ ...JOB, reuse: { card, tests: OUTCOME } });
+    expect(types(w.events).slice(-2)).toEqual(["build.card", "build.test"]);
+  });
+
+  it("if it can't tell whether there is a newer build, it carries on", async () => {
+    const w = practising({
+      superseded: async () => {
+        throw new Error("db down");
+      },
+    });
+    expect(await w.run()).toMatchObject({ status: "done", tests: OUTCOME });
+    expect(w.events.at(-1)?.type).toBe("build.tests");
   });
 
   it("a failed build runs none", async () => {

@@ -35,7 +35,7 @@ import { crawlWebsite, type CrawlResult } from "@/server/services/dfy/crawl";
 import { ALL_PACKS } from "@/server/services/packs";
 import { recordAiUsageSafe } from "@/server/services/usage";
 
-import { claimBuild, failBuild, finishBuild, INTERRUPTED_REASON, storeBuildTests, type BuildOutcome } from "./build-store";
+import { buildSuperseded, claimBuild, failBuild, finishBuild, INTERRUPTED_REASON, storeBuildTests, type BuildOutcome } from "./build-store";
 import { buildAgentCard, businessRecord, cardPrompt, cardSummary, clip, pagePath, rulesRecords, servicesRecord, siteKeyOf, type AgentCard } from "./card";
 import { DEMO_BUILD_TIMEOUT_MS, DEMO_BUILDS_PER_INSTANCE, practiceChatsEnabled } from "./config";
 import { DEMO_BUILD_STEPS, type DemoBuildStep, type DemoProducerEvent } from "./events";
@@ -166,6 +166,8 @@ export interface BuildDeps {
    */
   practice: ((card: AgentCard, prompt: string, hooks: PracticeHooks & { onUsage: (usage: AiUsageMeta) => Promise<void> }) => Promise<PracticeOutcome>) | null;
   storeTests: (tests: PracticeOutcome) => Promise<void>;
+  /** Has the session started another build since this one? Then this build's practice chats stop writing to its page. */
+  superseded: () => Promise<boolean>;
   timeoutMs: number;
   /** Wait before the one retry of a build's last event. */
   retryMs: number;
@@ -227,6 +229,7 @@ function defaultDeps(job: BuildJob): BuildDeps {
     storeTests: async (tests) => {
       await storeBuildTests(job.buildId, tests);
     },
+    superseded: () => buildSuperseded(job.session, job.buildId),
     timeoutMs: DEMO_BUILD_TIMEOUT_MS,
     retryMs: 300,
     settleMs: 10_000,
@@ -426,8 +429,23 @@ export async function runPreviewBuild(job: BuildJob, overrides: Partial<BuildDep
    */
   const practise = async (card: AgentCard): Promise<void> => {
     if (!deps.practice || state.planned === 0) return;
-    const told = (item: { name: string; result: "passed" | "missed"; note: string }, n: number, of: number): Promise<void> =>
-      deps.emit({ type: "build.test", payload: { n, of, name: clip(item.name, 120), result: item.result, note: clip(item.note, 160) } });
+    // The build is done, so its session may start another while these run. Once it has, the page
+    // is showing that one: nothing more of this build's is written to it, and the chats stop.
+    let stale = false;
+    const current = async (): Promise<boolean> => {
+      if (stale) return false;
+      try {
+        stale = await deps.superseded();
+      } catch (err) {
+        console.error("[demo-builds] could not check for a newer build:", message(err));
+      }
+      if (stale) cancel.abort();
+      return !stale;
+    };
+    const told = async (item: { name: string; result: "passed" | "missed"; note: string }, n: number, of: number): Promise<void> => {
+      if (!(await current())) throw new SessionClosedError();
+      await deps.emit({ type: "build.test", payload: { n, of, name: clip(item.name, 120), result: item.result, note: clip(item.note, 160) } });
+    };
     let outcome: PracticeOutcome | null = null;
     try {
       if (job.reuse?.tests) {
@@ -435,6 +453,8 @@ export async function runPreviewBuild(job: BuildJob, overrides: Partial<BuildDep
         for (const [index, item] of outcome.items.entries()) await told(item, index + 1, outcome.items.length);
       } else {
         outcome = await deps.practice(card, cardPrompt(card), { onItem: told, signal: cancel.signal, onUsage: used });
+        // Cut short by a newer build: what was marked isn't the whole result, so it isn't kept or shown.
+        if (!(await current())) return;
         try {
           await deps.storeTests(outcome);
         } catch (err) {
@@ -446,6 +466,7 @@ export async function runPreviewBuild(job: BuildJob, overrides: Partial<BuildDep
       if (err instanceof SessionClosedError) return;
       console.error("[demo-builds] practice chats failed:", message(err));
     }
+    if (!(await current())) return;
     state.tests = outcome;
     try {
       const questions = (outcome?.questions ?? []).map((question) => clip(question, 200)).filter(Boolean);

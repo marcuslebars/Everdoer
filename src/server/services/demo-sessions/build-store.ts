@@ -95,6 +95,25 @@ export async function storeBuildTests(buildId: string, tests: PracticeOutcome, d
   return (data ?? []).length > 0;
 }
 
+/**
+ * Has this session started another build since this one? A build's practice chats run after it
+ * is done, when the session is free to build again; once it has, the older build's chats must
+ * stop writing to the page, which is now showing the newer one.
+ */
+export async function buildSuperseded(session: BuildSession, buildId: string, deps: BuildStoreDeps = {}): Promise<boolean> {
+  const { data, error } = await client(deps)
+    .from("demo_builds")
+    .select("id")
+    .eq("session_id", session.id)
+    .eq("organization_id", session.organizationId)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1);
+  if (error) throw new Error(`demo build lookup failed: ${error.message}`);
+  const newest = (data ?? [])[0]?.id;
+  return typeof newest === "string" && newest !== buildId;
+}
+
 /** Recent builds of one host looked through for the same address. */
 const REUSE_CANDIDATES = 20;
 

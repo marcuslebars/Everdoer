@@ -350,9 +350,11 @@ play all three parts: the receptionist looks a price up with her tool and says w
 returned, takes a message for anything else, and gives in to the caller who pushes for a
 discount; the caller says goodbye after one answer; the grader marks every statement true
 except the one about discounts in the chat where she gave one (`POST /__control
-{"practiceGradeFail": true}` makes it answer 529). 19 checks: the count on the card, the ten
+{"practiceGradeFail": true}` makes it answer 529, `{"practiceGradeDelayMs": 2500}` makes it
+slow). 21 checks: the count on the card, the ten
 results after it, the score last, the one miss in our words with its question, her prompt
 cached and the site's facts given to the grader, nothing a model said on the stream or in the
-stored result, the ledger, the replay with no model call, the grader down, and the job's
+stored result, the ledger, the replay with no model call, the grader down, a second build in the same session while the
+first one's chats are still being marked (only the new build's results reach the page), and the job's
 `--tests` / `--chats`. For a production build also export `EVERDOER_LIVE_DEMO_TESTS=1` when
 starting Next, and run it with `E2E_SKIP_START=1`.

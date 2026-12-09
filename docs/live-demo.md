@@ -330,6 +330,13 @@ until they end. If the page hasn't had `build.tests` two minutes after a card th
 `practice`, it should stop waiting and show the card without a score (a deploy can cut the
 chats off; the build itself is done and is not failed by the sweep).
 
+A build is done before its chats start, so its session may start another build while they
+run ("try another address"). Once it has, the older build's chats stop: before each result is
+written the runner checks whether the session has a newer build (`buildSuperseded`), and if so
+writes nothing more to the page, cancels the calls still in flight and does not store the
+partial result. The page should still ignore a `build.test` or `build.tests` that arrives
+before the current build's `build.card`.
+
 The result is stored with the build (`demo_builds.tests`: each chat's id, name, result and
 note, the score, the questions, tokens and time). A card shown again for
 [the same address](#the-same-address-again) replays the stored results and score with no model
@@ -682,7 +689,8 @@ their cost is measured before it is); `--chats` is the only place a chat's words
   on the stream after it, the score last, one miss in our words with its question, the price
   given from her tool, nothing a model said reaching the page or the stored result, the usage
   ledger, the replay with no model call, a grader that is down (the card, then "no score"),
-  and the job's `--tests` and `--chats`. `live-demo-build.sh` runs with the chats off and
+  a second build in the session while the first one's chats are being marked, and the job's
+  `--tests` and `--chats`. `live-demo-build.sh` runs with the chats off and
   proves a build is unchanged.
 - `scripts/e2e-dfy/live-demo.sh` (real Next + Postgres + PostgREST, see
   [the harness README](../scripts/e2e-dfy/README.md)): preflights and origins, the stored hash,

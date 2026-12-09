@@ -15,6 +15,7 @@ vi.mock("@/server/supabase/admin", () => ({ createSupabaseAdminClient: () => db.
 
 import { NO_BUSINESS_FACTS } from "@/server/ai/business-reader";
 import {
+  buildSuperseded,
   claimBuild,
   countBuildsSince,
   countSessionBuilds,
@@ -326,6 +327,21 @@ describe("a build's practice chats", () => {
     expect(byId["b-failed"].tests ?? null).toBeNull();
     db.failNext("demo_builds", "update", { message: "connection reset" });
     await expect(storeBuildTests("b-done", TESTS)).rejects.toThrow(/could not be stored/);
+  });
+
+  it("stop being written to the page once the session has a newer build", async () => {
+    seed([
+      build({ id: "b-first", status: "done", created_at: iso(NOW - 60_000) }),
+      build({ id: "b-elsewhere", status: "running", created_at: iso(NOW - 1_000), session_id: SESSION_2 }),
+    ]);
+    expect(await buildSuperseded(session, "b-first")).toBe(false);
+    seed([build({ id: "b-first", status: "done", created_at: iso(NOW - 60_000) }), build({ id: "b-second", status: "queued", created_at: iso(NOW - 1_000) })]);
+    expect(await buildSuperseded(session, "b-first")).toBe(true);
+    expect(await buildSuperseded(session, "b-second")).toBe(false);
+    // Another organization's rows are never looked at.
+    expect(await buildSuperseded({ id: SESSION, organizationId: OTHER_ORG }, "b-first")).toBe(false);
+    db.failNext("demo_builds", "select", { message: "connection reset" });
+    await expect(buildSuperseded(session, "b-first")).rejects.toThrow(/lookup failed/);
   });
 
   it("come back with a recent card only when asked for, and only if this code wrote them", async () => {

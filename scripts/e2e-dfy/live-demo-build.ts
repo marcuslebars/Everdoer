@@ -904,6 +904,29 @@ async function practiceMain(): Promise<number> {
   check("…and the build is still done", /^done\|0\|\d+$/.test(unluckyRow) && !unluckyStream.events.some((e) => e.type === "build.failed"), unluckyRow);
   unluckyStream.close();
 
+  // ── P5b. another build in the same session while chats are being marked ─────────────────
+  await fakeControl({ practiceGradeDelayMs: 2_500 });
+  const busy = await openSession("203.0.113.6");
+  const busyStream = await openStream(busy);
+  const slowStart = await startBuild(busy, "slowsite.ca");
+  const slowCarded = await busyStream.waitFor(ended, 20_000);
+  const slowBuildId = psql(`select id from public.demo_builds where session_id = '${busy.sessionId}'`);
+  // The build is done, so the session is free; its chats are still with the (slow) grader.
+  const second = await startBuild(busy, "northshoresnow.ca");
+  const secondStartedAt = busyStream.events.length;
+  await busyStream.waitFor((s) => s.events.slice(secondStartedAt).some((e) => e.type === "build.tests"), 15_000);
+  await sleep(4_000); // long enough for the first build's graders to answer
+  await fakeControl({ practiceGradeDelayMs: 0 });
+  const afterSecond = busyStream.events.slice(busyStream.events.findIndex((e, i) => i >= secondStartedAt - 1 && e.type === "build.started" && e.data.site === "northshoresnow.ca"));
+  const mixed = afterSecond.filter((e) => e.type === "build.test");
+  check(
+    "a new build in the session while the last one's chats are being marked: the page gets only the new build's results",
+    slowStart.status === 202 && slowCarded && second.status === 202 && mixed.length === 10 && afterSecond.filter((e) => e.type === "build.tests").length === 1 && afterSecond.at(-1)?.type === "build.tests" && mixed.every((e) => e.data.of === 10) && !mixed.some((e) => /Roof repair|Eavestrough/.test(String(e.data.name))),
+    `${second.status}; ${mixed.length} results, ${afterSecond.filter((e) => e.type === "build.tests").length} score(s); last: ${afterSecond.at(-1)?.type}`,
+  );
+  check("…and the older build's unfinished chats are not stored as its result", psql(`select status || '|' || coalesce(tests::text, 'none') from public.demo_builds where id = '${slowBuildId}'`) === "done|none");
+  busyStream.close();
+
   // ── P6. the operator job ────────────────────────────────────────────────────────────────
   const measured = job("--site", "slowsite.ca", "--tests", "--chats");
   check(
