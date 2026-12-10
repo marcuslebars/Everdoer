@@ -21,7 +21,7 @@ vi.mock("@/server/services/rate-limit", () => ({
 }));
 
 import { GET, OPTIONS } from "@/app/api/public/demo/config/route";
-import { demoTurnstileSiteKey, previewOffered } from "@/server/services/demo-sessions/config";
+import { demoTurnstileSiteKey, practiceChatsEnabled, previewOffered } from "@/server/services/demo-sessions/config";
 import { turnstileSiteKey } from "@/server/services/dfy/site-public";
 
 const CO = "22222222-2222-4222-8222-222222222222";
@@ -140,6 +140,15 @@ describe("GET /api/public/demo/config", () => {
     vi.stubEnv(name, "");
     expect(previewOffered()).toBe(false);
     expect(await GET(ask()).json()).toEqual({ data: { preview: null } });
+  });
+
+  it("practice chats need the builds on and their own switch at exactly 1", () => {
+    const on = { EVERDOER_LIVE_DEMO_ENABLED: "1", EVERDOER_LIVE_DEMO_BUILDS: "1", EVERDOER_CALLBACK_COMPANY_ID: "22222222-2222-4222-8222-222222222222", EVERDOER_LIVE_DEMO_TESTS: "1" };
+    expect(practiceChatsEnabled(on)).toBe(true);
+    expect(practiceChatsEnabled({ ...on, EVERDOER_LIVE_DEMO_TESTS: " 1 " })).toBe(true);
+    for (const value of [undefined, "", "0", "true", "yes"]) expect(practiceChatsEnabled({ ...on, EVERDOER_LIVE_DEMO_TESTS: value }), String(value)).toBe(false);
+    expect(practiceChatsEnabled({ ...on, EVERDOER_LIVE_DEMO_BUILDS: "" })).toBe(false);
+    expect(practiceChatsEnabled({ ...on, EVERDOER_LIVE_DEMO_ENABLED: "" })).toBe(false);
   });
 
   it("the builds switch must be exactly 1", async () => {

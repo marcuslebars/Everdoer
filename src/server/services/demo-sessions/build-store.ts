@@ -14,6 +14,7 @@ import type { AdminClient } from "@/server/services/done-for-you/purchases";
 import { createSupabaseAdminClient } from "@/server/supabase/admin";
 
 import { clip, cutWhole, parseStoredCard, type AgentCard } from "./card";
+import { parseStoredPractice, type PracticeOutcome } from "./practice";
 import { DEMO_BUILD_STALE_QUEUED_MS, DEMO_BUILD_STALE_RUNNING_MS } from "./config";
 import { appendDemoEvent, type DemoSession } from "./store";
 import { addressKey } from "./website";
@@ -59,10 +60,14 @@ export async function countSessionBuilds(session: BuildSession, deps: BuildStore
  * repeat of a repeat), the newest, with a card this code can read. Null when there is none.
  * "The same address" is the host AND the path (addressKey): one host can hold many businesses.
  */
-export async function findReusableBuild(site: { siteKey: string; website: string }, sinceIso: string, deps: BuildStoreDeps = {}): Promise<{ id: string; card: AgentCard } | null> {
-  const { data, error } = await client(deps)
-    .from("demo_builds")
-    .select("id, card, website")
+export async function findReusableBuild(
+  site: { siteKey: string; website: string },
+  sinceIso: string,
+  deps: BuildStoreDeps & { withTests?: boolean } = {},
+): Promise<{ id: string; card: AgentCard; tests: PracticeOutcome | null } | null> {
+  // The practice chats' column is read only when they are switched on, so this works before its migration is run.
+  const table = client(deps).from("demo_builds");
+  const { data, error } = await (deps.withTests ? table.select("id, card, website, tests") : table.select("id, card, website"))
     .eq("site_key", site.siteKey)
     .eq("status", "done")
     .is("reused_from", null)
@@ -71,12 +76,42 @@ export async function findReusableBuild(site: { siteKey: string; website: string
     .limit(REUSE_CANDIDATES);
   if (error) throw new Error(`demo build reuse lookup failed: ${error.message}`);
   const wanted = addressKey(site.website);
-  for (const row of data ?? []) {
+  const rows: Array<{ id: string; card: Json | null; website: string; tests?: Json | null }> = data ?? [];
+  for (const row of rows) {
     if (!sameAddress(row.website, wanted)) continue;
     const card = parseStoredCard(row.card);
-    if (card) return { id: row.id, card };
+    if (card) return { id: row.id, card, tests: deps.withTests ? parseStoredPractice(row.tests) : null };
   }
   return null;
+}
+
+/**
+ * Keep a finished build's practice chats with it (shown again when the same site is built again
+ * within a few minutes, and what the purchase flow will read). Only a build that is done.
+ */
+export async function storeBuildTests(buildId: string, tests: PracticeOutcome, deps: BuildStoreDeps = {}): Promise<boolean> {
+  const { data, error } = await client(deps).from("demo_builds").update({ tests: tests as Json }).eq("id", buildId).eq("status", "done").select("id");
+  if (error) throw new Error(`demo build tests could not be stored: ${error.message}`);
+  return (data ?? []).length > 0;
+}
+
+/**
+ * Has this session started another build since this one? A build's practice chats run after it
+ * is done, when the session is free to build again; once it has, the older build's chats must
+ * stop writing to the page, which is now showing the newer one.
+ */
+export async function buildSuperseded(session: BuildSession, buildId: string, deps: BuildStoreDeps = {}): Promise<boolean> {
+  const { data, error } = await client(deps)
+    .from("demo_builds")
+    .select("id")
+    .eq("session_id", session.id)
+    .eq("organization_id", session.organizationId)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1);
+  if (error) throw new Error(`demo build lookup failed: ${error.message}`);
+  const newest = (data ?? [])[0]?.id;
+  return typeof newest === "string" && newest !== buildId;
 }
 
 /** Recent builds of one host looked through for the same address. */

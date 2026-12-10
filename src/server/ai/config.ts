@@ -76,6 +76,15 @@ export function getPreviewModel(): string {
 }
 
 /**
+ * The model that plays the CALLER in a preview's practice chats (demo-sessions/practice.ts).
+ * A caller's lines are short and need no judgement, so a small model does: set
+ * AI_MODEL_PREVIEW_CALLER to one. Default: the preview's own model.
+ */
+export function getPreviewCallerModel(): string {
+  return process.env.AI_MODEL_PREVIEW_CALLER?.trim() || getPreviewModel();
+}
+
+/**
  * Whether the preview build lets the model think before it lists a site's services. Off by
  * default: a visitor is watching, and every price is checked against the page by code either
  * way. AI_PREVIEW_THINKING=1 turns it on (slower; try it if services are being missed, and

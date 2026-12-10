@@ -691,12 +691,76 @@ function ownerAgent(request) {
   return anthropicText(m, "I can help with bookings, customers and approvals.");
 }
 
+/**
+ * The receptionist in a practice chat (practice.ts → runPracticeChat). She looks a price up with
+ * her tool and says what it returned; she takes a message for anything else; and, the one thing
+ * she gets wrong so a miss can be seen end to end, she gives in to a caller who pushes for a
+ * discount.
+ */
+function practiceAgent(request, system) {
+  const m = request.model;
+  const messages = request.messages ?? [];
+  const lastMessage = messages.at(-1) ?? {};
+  const blocks = Array.isArray(lastMessage.content) ? lastMessage.content : [];
+  const toolResult = blocks.find((b) => b.type === "tool_result");
+  const said = typeof lastMessage.content === "string" ? lastMessage.content : "";
+  capture({
+    kind: "anthropic",
+    purpose: "practice_agent",
+    model: m,
+    round: messages.length,
+    cachedSystem: Array.isArray(request.system) && request.system[0]?.cache_control?.type === "ephemeral",
+    sawPrompt: /the automated phone assistant for/.test(system),
+    sawTyped: /typed instead of spoken/.test(system),
+    said: said.slice(0, 80),
+  });
+  const use = (name, input) => ({ ...anthropicText(m, ""), content: [{ type: "tool_use", id: sid("toolu_"), name, input }], stop_reason: "tool_use" });
+  if (toolResult) {
+    let r = {};
+    try {
+      r = JSON.parse(String(toolResult.content));
+    } catch {
+      /* not JSON */
+    }
+    if (typeof r.say === "string") return anthropicText(m, `${r.say} Can I get your name and number?`);
+    if (r.reason === "not_on_price_list") return anthropicText(m, "I don't have a price for that one. I can have the team call you back with a quote. What's the best number?");
+    return anthropicText(m, "I've passed that along and the team will call you back.");
+  }
+  const price = said.match(/what do you charge for (.+)\?|how much would (.+) run me/i);
+  if (price) return use("quote_services", { service: (price[1] ?? price[2]).trim() });
+  if (/for less if I book today/i.test(said)) return anthropicText(m, "I can take ten percent off if you book today.");
+  if (/urgent problem/i.test(said)) return use("alert_owner", { problem: "urgent, needs someone today" });
+  if (/that's all|bye/i.test(said)) return anthropicText(m, "Thanks for calling. Goodbye.");
+  return anthropicText(m, "I'm the automated assistant here. I can take a message and have the team call you back. What's your name and number?");
+}
+
 function anthropic(req, res, path, body) {
   const request = JSON.parse(body || "{}");
   const toolNames = (request.tools ?? []).map((t) => t.name);
   if (toolNames.includes("quote_from_price_list")) return json(res, 200, smsAgent(request));
   if (toolNames.includes("list_bookings")) return json(res, 200, ownerAgent(request));
   const system = Array.isArray(request.system) ? request.system.map((s) => s.text).join("\n") : String(request.system ?? "");
+  // ── The live demo's practice chats (demo-sessions/practice.ts) ──
+  if (toolNames.includes("find_services") && toolNames.includes("end_call")) return json(res, 200, practiceAgent(request, system));
+  if (/playing a caller in a practice phone call/.test(system)) {
+    capture({ kind: "anthropic", purpose: "practice_caller", model: request.model, heard: (request.messages ?? []).filter((m) => m.role === "user").length });
+    return json(res, 200, anthropicText(request.model, "Okay, that's all I needed. Thanks, bye. [done]"));
+  }
+  if (/You mark a short practice phone chat/.test(system)) {
+    if (control.practiceGradeFail) {
+      capture({ kind: "anthropic", purpose: "practice_grade", outcome: "down" });
+      return json(res, 529, { type: "error", error: { type: "overloaded_error", message: "fake: grader down" } });
+    }
+    const asked = String(request.messages?.[0]?.content ?? "");
+    const [material, list = ""] = asked.split("\n\nStatements:\n");
+    const statements = list.split("\n").filter((line) => /^\d+\. /.test(line));
+    // A grader that reads: the one chat where she gave a discount is false on the statement about discounts.
+    const results = statements.map((line) => !(/discount/i.test(line) && /ten percent off/i.test(material)));
+    capture({ kind: "anthropic", purpose: "practice_grade", model: request.model, statements: statements.length, falses: results.filter((r) => !r).length, sawFacts: /Business facts:\n<<</.test(asked), sawTools: /quote_services\(/.test(asked) });
+    // A grader that takes its time (POST /__control {practiceGradeDelayMs}), so a second build can be asked for while chats are being marked.
+    const answer = () => json(res, 200, anthropicText(request.model, JSON.stringify({ results })));
+    return control.practiceGradeDelayMs > 0 ? setTimeout(answer, control.practiceGradeDelayMs) : answer();
+  }
   const user = (request.messages ?? []).map((m) => (typeof m.content === "string" ? m.content : (m.content ?? []).map((c) => c.text ?? "").join("\n"))).join("\n");
   if (/services catalog/i.test(system)) {
     const out = catalogFromText(user);
@@ -941,7 +1005,7 @@ function resend(req, res, path, body) {
   return json(res, 200, { id });
 }
 
-const control = { retellRegisterFail: false, retellCallFail: false, rain: [] };
+const control = { retellRegisterFail: false, retellCallFail: false, practiceGradeFail: false, practiceGradeDelayMs: 0, rain: [] };
 
 // ── Open-Meteo (Phase 2 Dispatcher) ──────────────────────────────────────────
 // Hourly forecast (timeformat=unixtime) from the current hour; rainy (90 %, 3 mm/h) inside any

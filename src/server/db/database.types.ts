@@ -3512,6 +3512,7 @@ export type Database = {
           site_key: string
           started_at: string | null
           status: string
+          tests: Json | null
           website: string
         }
         Insert: {
@@ -3533,6 +3534,7 @@ export type Database = {
           site_key: string
           started_at?: string | null
           status?: string
+          tests?: Json | null
           website: string
         }
         Update: {
@@ -3554,6 +3556,7 @@ export type Database = {
           site_key?: string
           started_at?: string | null
           status?: string
+          tests?: Json | null
           website?: string
         }
         Relationships: [

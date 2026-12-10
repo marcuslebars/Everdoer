@@ -78,7 +78,7 @@ visitor who hasn't bought yet.
 | 29c | site | The "watch it build" section and the agent card | 29b | **done** (crankleads-system #33; its platform part #325) |
 | 29d | platform | The call joins the session. Part 1: the link and `call.state` events. Part 2: Everly's screen tools | 29a | part 1 **done** (#326); part 2 **built** (this branch), then `job:retell-sales-agent -- --apply` |
 | 29e | site | The call card and follow mode | 29d (can be built against the job in 29a) | **done** (crankleads-system #34) |
-| 29f | platform | Practice chats and the score on the card | 29b | planned |
+| 29f | platform | Practice chats and the score on the card | 29b | **in review** (platform half; off until `EVERDOER_LIVE_DEMO_TESTS=1`). The site's half (showing them) follows. |
 | 29g | site | Homepage redesign around the live pieces | 29c, 29e | planned |
 | 29h | both | From preview to purchase: the card's facts prefill quick setup | 29c | planned |
 
@@ -256,6 +256,16 @@ chats (they are most of a build's cost): measure first.
 
 **Why it matters to an owner:** it answers "what if it says something stupid to my customer"
 with evidence from their own business, before they have paid.
+
+**As built.** `demo-sessions/practice.ts` and `ai/practice-chat.ts`; `build.test` and
+`build.tests` events; the score stored in `demo_builds.tests`. Two differences from the plan
+above. (1) The chats are not taken from `voice/evals/scenarios.ts`: those are written for a
+Retell agent with a seeded company (real tools, a calendar, fixtures), and a preview has only
+the card. The practice chats are their own list, built from the card's facts, with tools
+answered from the card. (2) They are the same list for every trade, not picked per trade; that
+is left for later. A third, small: there is a closing `build.tests { passed, of, questions? }`
+event, so the page knows the chats are over and has the questions in one place. See
+[live-demo.md](../live-demo.md#practice-chats).
 
 ## 29g — Homepage redesign (site)
 

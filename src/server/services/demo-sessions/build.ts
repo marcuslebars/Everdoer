@@ -29,15 +29,17 @@ import { DEFAULT_VOICE_NAME } from "@/server/agent/profile";
 import { NO_BUSINESS_FACTS, readBusinessFacts, type BusinessFacts, type TradeOption } from "@/server/ai/business-reader";
 import { combinePageTexts, draftCatalogFromText, type CatalogDraft } from "@/server/ai/catalog-parser";
 import { isAIConfigured, type AiUsageMeta } from "@/server/ai/claude";
-import { getPreviewModel, previewThinks } from "@/server/ai/config";
+import { getPreviewCallerModel, getPreviewModel, previewThinks } from "@/server/ai/config";
+import { gradePracticeChat, practiceAgentTurn, practiceCallerTurn } from "@/server/ai/practice-chat";
 import { crawlWebsite, type CrawlResult } from "@/server/services/dfy/crawl";
 import { ALL_PACKS } from "@/server/services/packs";
 import { recordAiUsageSafe } from "@/server/services/usage";
 
-import { claimBuild, failBuild, finishBuild, INTERRUPTED_REASON, type BuildOutcome } from "./build-store";
+import { buildSuperseded, claimBuild, failBuild, finishBuild, INTERRUPTED_REASON, storeBuildTests, type BuildOutcome } from "./build-store";
 import { buildAgentCard, businessRecord, cardPrompt, cardSummary, clip, pagePath, rulesRecords, servicesRecord, siteKeyOf, type AgentCard } from "./card";
-import { DEMO_BUILD_TIMEOUT_MS, DEMO_BUILDS_PER_INSTANCE } from "./config";
+import { DEMO_BUILD_TIMEOUT_MS, DEMO_BUILDS_PER_INSTANCE, practiceChatsEnabled } from "./config";
 import { DEMO_BUILD_STEPS, type DemoBuildStep, type DemoProducerEvent } from "./events";
+import { practiceCount, runPracticeChats, type PracticeHooks, type PracticeOutcome } from "./practice";
 import { appendDemoEvent } from "./store";
 
 // ── What a visitor is told when a build stops ────────────────────────────────
@@ -134,8 +136,8 @@ export interface BuildJob {
   session: { id: string; organizationId: string; companyId: string };
   /** The address to read (already normalised and checked by the route). */
   website: string;
-  /** A card built for the same website a few minutes ago: shown again instead of reading the site. */
-  reuse?: { card: AgentCard };
+  /** A card built for the same website a few minutes ago: shown again instead of reading the site, with its practice chats if it had any. */
+  reuse?: { card: AgentCard; tests?: PracticeOutcome | null };
 }
 
 export type BuildEmit = (event: DemoProducerEvent) => Promise<void>;
@@ -158,6 +160,14 @@ export interface BuildDeps {
   finish: (outcome: BuildOutcome) => Promise<boolean>;
   fail: (input: { failure: string; error?: string | null; inputTokens?: number; outputTokens?: number }) => Promise<boolean>;
   recordUsage: (usage: AiUsageMeta) => Promise<void>;
+  /**
+   * The practice chats run after the card (practice.ts). Null when they aren't switched on or no
+   * model is configured: then a build ends at its card, as it always did.
+   */
+  practice: ((card: AgentCard, prompt: string, hooks: PracticeHooks & { onUsage: (usage: AiUsageMeta) => Promise<void> }) => Promise<PracticeOutcome>) | null;
+  storeTests: (tests: PracticeOutcome) => Promise<void>;
+  /** Has the session started another build since this one? Then this build's practice chats stop writing to its page. */
+  superseded: () => Promise<boolean>;
   timeoutMs: number;
   /** Wait before the one retry of a build's last event. */
   retryMs: number;
@@ -166,7 +176,7 @@ export interface BuildDeps {
   now: () => number;
 }
 
-export type BuildResult = { status: "done"; card: AgentCard; reused: boolean } | { status: "failed"; code: string } | { status: "skipped" };
+export type BuildResult = { status: "done"; card: AgentCard; reused: boolean; tests?: PracticeOutcome | null } | { status: "failed"; code: string } | { status: "skipped" };
 
 const TRADES: TradeOption[] = ALL_PACKS.map((pack) => ({ id: pack.id, name: pack.name }));
 
@@ -202,6 +212,24 @@ function defaultDeps(job: BuildJob): BuildDeps {
         responseId: usage.responseId,
         usage: usage.usage,
       }),
+    practice:
+      configured && practiceChatsEnabled()
+        ? (card, prompt, hooks) =>
+            runPracticeChats(
+              card,
+              prompt,
+              {
+                agent: (input) => practiceAgentTurn({ model, ...input }),
+                caller: (input) => practiceCallerTurn({ model: getPreviewCallerModel(), ...input }),
+                grade: (input) => gradePracticeChat({ model, ...input }),
+              },
+              hooks,
+            )
+        : null,
+    storeTests: async (tests) => {
+      await storeBuildTests(job.buildId, tests);
+    },
+    superseded: () => buildSuperseded(job.session, job.buildId),
     timeoutMs: DEMO_BUILD_TIMEOUT_MS,
     retryMs: 300,
     settleMs: 10_000,
@@ -244,7 +272,7 @@ export async function runPreviewBuild(job: BuildJob, overrides: Partial<BuildDep
   // sweep) and writes nothing more; `done` = its row says done and only its last two events
   // remain. `finishing` is true from the moment the row is asked to become done (see the time
   // limit below). An object, so the closures below and the code after them share one value.
-  const state: { phase: "open" | "stopped" | "done"; finishing: boolean; card: AgentCard | null } = { phase: "open", finishing: false, card: null };
+  const state: { phase: "open" | "stopped" | "done"; finishing: boolean; card: AgentCard | null; planned: number; tests: PracticeOutcome | null } = { phase: "open", finishing: false, card: null, planned: 0, tests: null };
   const running = new Set<DemoBuildStep>();
   // Aborted when the build is stopped, so a model call still in flight is cancelled, not paid for and thrown away.
   const cancel = new AbortController();
@@ -387,8 +415,65 @@ export async function runPreviewBuild(job: BuildJob, overrides: Partial<BuildDep
     }
     state.phase = "done";
     state.card = card;
+    // How many practice chats follow the card: a repeat shows the ones it was stored with.
+    state.planned = !deps.practice ? 0 : job.reuse ? (job.reuse.tests?.items.length ?? 0) : practiceCount(card);
     await last({ type: "build.step", payload: { step: "write", state: "done", label: STEP_LABELS.write, detail: stepDetail("write", card) } });
-    await last({ type: "build.card", payload: cardSummary(card, reused) });
+    await last({ type: "build.card", payload: cardSummary(card, reused, state.planned) });
+  };
+
+  /**
+   * After the card: the practice chats, one `build.test` as each is marked, then `build.tests`.
+   * The build is already done and stays done whatever happens here; this never throws. If the
+   * card said chats would follow, the page always gets the closing `build.tests` (unless the
+   * session has closed), so it is never left waiting.
+   */
+  const practise = async (card: AgentCard): Promise<void> => {
+    if (!deps.practice || state.planned === 0) return;
+    // The build is done, so its session may start another while these run. Once it has, the page
+    // is showing that one: nothing more of this build's is written to it, and the chats stop.
+    let stale = false;
+    const current = async (): Promise<boolean> => {
+      if (stale) return false;
+      try {
+        stale = await deps.superseded();
+      } catch (err) {
+        console.error("[demo-builds] could not check for a newer build:", message(err));
+      }
+      if (stale) cancel.abort();
+      return !stale;
+    };
+    const told = async (item: { name: string; result: "passed" | "missed"; note: string }, n: number, of: number): Promise<void> => {
+      if (!(await current())) throw new SessionClosedError();
+      await deps.emit({ type: "build.test", payload: { n, of, name: clip(item.name, 120), result: item.result, note: clip(item.note, 160) } });
+    };
+    let outcome: PracticeOutcome | null = null;
+    try {
+      if (job.reuse?.tests) {
+        outcome = job.reuse.tests;
+        for (const [index, item] of outcome.items.entries()) await told(item, index + 1, outcome.items.length);
+      } else {
+        outcome = await deps.practice(card, cardPrompt(card), { onItem: told, signal: cancel.signal, onUsage: used });
+        // Cut short by a newer build: what was marked isn't the whole result, so it isn't kept or shown.
+        if (!(await current())) return;
+        try {
+          await deps.storeTests(outcome);
+        } catch (err) {
+          console.error("[demo-builds] could not store the practice chats:", message(err));
+        }
+        console.log(`[demo-builds] practice site=${site} passed=${outcome.passed} of=${outcome.of} skipped=${outcome.skipped} in=${outcome.inputTokens} out=${outcome.outputTokens} ms=${outcome.ms}`);
+      }
+    } catch (err) {
+      if (err instanceof SessionClosedError) return;
+      console.error("[demo-builds] practice chats failed:", message(err));
+    }
+    if (!(await current())) return;
+    state.tests = outcome;
+    try {
+      const questions = (outcome?.questions ?? []).map((question) => clip(question, 200)).filter(Boolean);
+      await last({ type: "build.tests", payload: { passed: outcome?.passed ?? 0, of: outcome?.of ?? 0, ...(questions.length ? { questions } : {}) } });
+    } catch (err) {
+      if (!(err instanceof SessionClosedError)) console.error("[demo-builds] could not tell the page the practice chats are over:", message(err));
+    }
   };
 
   const work = async (): Promise<void> => conclude(job.reuse ? await replay(job.reuse.card) : await build());
@@ -465,7 +550,12 @@ export async function runPreviewBuild(job: BuildJob, overrides: Partial<BuildDep
       await settled();
     }
 
-    if (state.card) return ended({ status: "done", card: state.card, reused });
+    if (state.card) {
+      const card = state.card;
+      ended({ status: "done", card, reused });
+      await practise(card);
+      return { status: "done", card, reused, ...(state.tests ? { tests: state.tests } : {}) };
+    }
     return ended({ status: "failed", code: "interrupted" }); // failed elsewhere (the sweep)
   } catch (err) {
     if (state.card) {

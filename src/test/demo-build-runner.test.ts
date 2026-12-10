@@ -43,6 +43,7 @@ import type { BuildOutcome } from "@/server/services/demo-sessions/build-store";
 import { buildAgentCard, type AgentCard } from "@/server/services/demo-sessions/card";
 import { DEMO_BUILDS_PER_INSTANCE } from "@/server/services/demo-sessions/config";
 import { DEMO_BUILD_STEPS, parseDemoEventInput, type DemoProducerEvent } from "@/server/services/demo-sessions/events";
+import type { PracticeOutcome } from "@/server/services/demo-sessions/practice";
 import type { CrawlResult } from "@/server/services/dfy/crawl";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
@@ -162,6 +163,7 @@ function world(overrides: Partial<BuildDeps> = {}) {
     recordUsage: async (meta) => {
       recorded.push(meta);
     },
+    superseded: async () => false,
     timeoutMs: 90_000,
     retryMs: 1,
     settleMs: 10_000,
@@ -812,6 +814,206 @@ describe("a recent card shown again", () => {
     });
     expect(await w.run({ ...JOB, reuse: { card } })).toEqual({ status: "failed", code: "session_closed" });
     expect(w.finished).toEqual([]);
+  });
+});
+
+describe("practice chats, after the card", () => {
+  const card: AgentCard = buildAgentCard({ homepageUrl: HOME, crawl: CRAWL, business: FACTS, drafts: DRAFTS });
+  const OUTCOME: PracticeOutcome = {
+    version: 1,
+    items: [
+      { id: "price-listed", name: "Asks what Spring cleanup costs", result: "passed", note: "Gave your listed price for Spring cleanup: $250" },
+      { id: "discount", name: "Pushes for a discount", result: "missed", note: "Offered a discount your site doesn't mention" },
+    ],
+    passed: 1,
+    of: 2,
+    skipped: 1,
+    questions: ["Do you ever discount or price match? Tell her what to say."],
+    inputTokens: 40_000,
+    outputTokens: 3_000,
+    ms: 21_000,
+  };
+  /** A practice run that reports its two chats, spends a little, and returns OUTCOME. */
+  function practising(overrides: Partial<BuildDeps> = {}) {
+    const seen: Array<{ card: AgentCard; prompt: string }> = [];
+    const stored: PracticeOutcome[] = [];
+    const w = world({
+      practice: async (c, prompt, hooks) => {
+        seen.push({ card: c, prompt });
+        await hooks.onUsage(usage("msg_practice", 500, 20));
+        for (const [i, item] of OUTCOME.items.entries()) await hooks.onItem?.(item, i + 1, 3);
+        return OUTCOME;
+      },
+      storeTests: async (tests) => {
+        stored.push(tests);
+      },
+      ...overrides,
+    });
+    return { ...w, seen, stored };
+  }
+
+  it("without them, a build is exactly what it was: no count on the card, nothing after it", async () => {
+    const w = world({ practice: null });
+    const result = await w.run();
+    expect(result).not.toHaveProperty("tests");
+    expect(w.events.at(-1)?.type).toBe("build.card");
+    expect(w.events.at(-1)?.payload).not.toHaveProperty("practice");
+    expect(types(w.events)).not.toEqual(expect.arrayContaining(["build.test", "build.tests"]));
+  });
+
+  it("the card says how many follow; each is sent as it is marked; the score is the last event", async () => {
+    const w = practising();
+    const result = await w.run();
+    expect(result).toMatchObject({ status: "done", reused: false, tests: OUTCOME });
+    expect(types(w.events).slice(-5)).toEqual(["step write done", "build.card", "build.test", "build.test", "build.tests"]);
+    const cardEvent = w.events.find((e) => e.type === "build.card");
+    expect(cardEvent?.payload).toMatchObject({ practice: expect.any(Number) });
+    expect((cardEvent?.payload as { practice: number }).practice).toBeGreaterThan(0);
+    expect(w.events.filter((e) => e.type === "build.test").map((e) => e.payload)).toEqual([
+      { n: 1, of: 3, name: "Asks what Spring cleanup costs", result: "passed", note: "Gave your listed price for Spring cleanup: $250" },
+      { n: 2, of: 3, name: "Pushes for a discount", result: "missed", note: "Offered a discount your site doesn't mention" },
+    ]);
+    expect(w.events.at(-1)).toEqual({ type: "build.tests", payload: { passed: 1, of: 2, questions: ["Do you ever discount or price match? Tell her what to say."] } });
+    // She is tested on the prompt that was stored, and the page is never sent it.
+    expect(w.seen).toHaveLength(1);
+    expect(w.seen[0].prompt).toBe(w.finished[0].prompt);
+    expect(JSON.stringify(w.events)).not.toContain("Your tools");
+    expect(w.stored).toEqual([OUTCOME]);
+    expect(w.recorded.map((r) => r.responseId)).toContain("msg_practice");
+  });
+
+  it("the build is done before a single chat runs, and stays done", async () => {
+    const order: string[] = [];
+    const w = practising({
+      practice: async () => {
+        order.push(`practice:${w.row.status}:${w.finished.length}`);
+        return OUTCOME;
+      },
+    });
+    await w.run();
+    expect(order).toEqual(["practice:done:1"]);
+    expect(w.log.indexOf("finish")).toBeLessThan(w.log.indexOf("build.card"));
+    expect(w.failed).toEqual([]);
+  });
+
+  it("chats that fail outright: the build is still done, and the page is told there is no score rather than left waiting", async () => {
+    const w = practising({
+      practice: async () => {
+        throw new Error("anthropic is down");
+      },
+    });
+    const result = await w.run();
+    expect(result).toMatchObject({ status: "done" });
+    expect(result).not.toHaveProperty("tests");
+    expect(w.events.at(-1)).toEqual({ type: "build.tests", payload: { passed: 0, of: 0 } });
+    expect(w.row.status).toBe("done");
+    expect(w.stored).toEqual([]);
+    expect(w.failed).toEqual([]);
+  });
+
+  it("a score that can't be stored is still shown", async () => {
+    const w = practising({
+      storeTests: async () => {
+        throw new Error("db down");
+      },
+    });
+    expect(await w.run()).toMatchObject({ status: "done", tests: OUTCOME });
+    expect(w.events.at(-1)).toMatchObject({ type: "build.tests", payload: { passed: 1, of: 2 } });
+  });
+
+  it("a session that closes during the chats ends them quietly: no failure, the build stays done", async () => {
+    let closed = false;
+    const w = practising();
+    const emit = w.deps.emit!;
+    w.deps.emit = async (event) => {
+      if (event.type === "build.card") closed = true;
+      else if (closed) throw new SessionClosedError();
+      return emit(event);
+    };
+    expect(await w.run()).toMatchObject({ status: "done" });
+    expect(w.events.at(-1)?.type).toBe("build.card");
+    expect(w.row.status).toBe("done");
+    expect(w.failed).toEqual([]);
+  });
+
+  it("once the session starts another build, this one's chats write nothing more to the page and aren't kept", async () => {
+    let newer = false;
+    let aborted = false;
+    const w = practising({
+      superseded: async () => newer,
+      practice: async (_c, _prompt, hooks) => {
+        hooks.signal?.addEventListener("abort", () => (aborted = true));
+        await hooks.onItem?.(OUTCOME.items[0], 1, 3);
+        newer = true; // the visitor pressed "try another address"
+        // runPracticeChats swallows a page that can't be told, and returns what it has.
+        try {
+          await hooks.onItem?.(OUTCOME.items[1], 2, 3);
+        } catch {
+          /* swallowed */
+        }
+        return OUTCOME;
+      },
+    });
+    const result = await w.run();
+    expect(result).toMatchObject({ status: "done" });
+    expect(result).not.toHaveProperty("tests");
+    expect(types(w.events).slice(-2)).toEqual(["build.card", "build.test"]);
+    expect(w.stored).toEqual([]);
+    expect(aborted).toBe(true);
+    expect(w.row.status).toBe("done");
+  });
+
+  it("a replay stops the same way", async () => {
+    let asked = 0;
+    const w = practising({ superseded: async () => (asked += 1) > 1 });
+    await w.run({ ...JOB, reuse: { card, tests: OUTCOME } });
+    expect(types(w.events).slice(-2)).toEqual(["build.card", "build.test"]);
+  });
+
+  it("if it can't tell whether there is a newer build, it carries on", async () => {
+    const w = practising({
+      superseded: async () => {
+        throw new Error("db down");
+      },
+    });
+    expect(await w.run()).toMatchObject({ status: "done", tests: OUTCOME });
+    expect(w.events.at(-1)?.type).toBe("build.tests");
+  });
+
+  it("a failed build runs none", async () => {
+    const w = practising({
+      crawl: async () => {
+        throw new Error("ENOTFOUND");
+      },
+    });
+    expect((await w.run()).status).toBe("failed");
+    expect(w.seen).toEqual([]);
+    expect(types(w.events)).not.toContain("build.tests");
+  });
+
+  it("a recent card shown again replays the chats it was stored with, and asks no model", async () => {
+    const w = practising();
+    const result = await w.run({ ...JOB, reuse: { card, tests: OUTCOME } });
+    expect(result).toMatchObject({ status: "done", reused: true, tests: OUTCOME });
+    expect(w.seen).toEqual([]);
+    expect(w.stored).toEqual([]);
+    expect(w.recorded).toEqual([]);
+    expect(w.events.find((e) => e.type === "build.card")?.payload).toMatchObject({ reused: true, practice: 2 });
+    expect(w.events.filter((e) => e.type === "build.test").map((e) => e.payload)).toEqual([
+      { n: 1, of: 2, name: "Asks what Spring cleanup costs", result: "passed", note: "Gave your listed price for Spring cleanup: $250" },
+      { n: 2, of: 2, name: "Pushes for a discount", result: "missed", note: "Offered a discount your site doesn't mention" },
+    ]);
+    expect(w.events.at(-1)).toMatchObject({ type: "build.tests", payload: { passed: 1, of: 2 } });
+  });
+
+  it("a recent card with no stored chats is shown without any: they are never run for a repeat", async () => {
+    for (const tests of [undefined, null]) {
+      const w = practising();
+      await w.run({ ...JOB, reuse: { card, tests } });
+      expect(w.seen).toEqual([]);
+      expect(w.events.at(-1)?.type).toBe("build.card");
+      expect(w.events.at(-1)?.payload).not.toHaveProperty("practice");
+    }
   });
 });
 

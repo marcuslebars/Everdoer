@@ -33,6 +33,10 @@
  *  the call goes to the Retell fake; the page hears "ringing", then "connected" and "ended" from
  *  webhooks signed the way Retell signs them, and the session ends with the call. A wrong token,
  *  no session, a call that can't be placed, and an unsigned webhook.
+ *
+ *  Practice chats (docs/live-demo.md → "Practice chats") are a separate run of this driver
+ *  (live-demo-practice.sh: the same stack with EVERDOER_LIVE_DEMO_TESTS=1 and E2E_PRACTICE=1),
+ *  so the run above keeps proving that a build is unchanged while they are off. See practiceMain.
  */
 import { execFileSync } from "node:child_process";
 import { createHmac } from "node:crypto";
@@ -781,7 +785,163 @@ async function main(): Promise<number> {
   return failed.length === 0 ? 0 : 1;
 }
 
-main()
+/**
+ * Practice chats, switched on (live-demo-practice.sh). The receptionist, the caller and the
+ * grader are the harness's fakes: she looks prices up with her tool, takes a message for the
+ * rest, and gives in to the caller who pushes for a discount, which the grader marks.
+ *
+ *   P1. The card says how many chats follow; each result arrives as it is marked; the score is
+ *       the stream's last event. One miss, in our words, with its question for the owner.
+ *   P2. She was tested on the stored prompt, with her instructions cached; nothing any model
+ *       said, and no prompt, reaches the page or the stored result.
+ *   P3. The result is stored with the build; every call is in the usage ledger.
+ *   P4. The same address again replays the stored chats: no fetch, no model call.
+ *   P5. A grader that is down: the build is still done and the page is told there is no score.
+ *   P6. The operator job: --tests prints the results and what they cost; --chats the chats.
+ */
+async function practiceMain(): Promise<number> {
+  psql(
+    `insert into public.organizations (id, name, slug) values ('${ORG}', 'Everdoer Demo', 'everdoer-demo-e2e') on conflict do nothing;
+     insert into public.companies (id, organization_id, name, slug) values ('${COMPANY}', '${ORG}', 'Everdoer', 'everdoer-e2e') on conflict do nothing;
+     delete from public.demo_sessions; delete from public.rate_limit_buckets where bucket_key like 'demo_%';
+     delete from public.usage_events where company_id = '${COMPANY}';`,
+  );
+  await fakeControl({ practiceGradeFail: false });
+  runStartedAt = allCaptures().length;
+  await send(NEXT_PORT, "GET", "/api/health").catch(() => undefined);
+  const warm = await openSession("203.0.113.1");
+  (await openStream(warm)).close();
+  await startBuild(warm, "not an address");
+
+  const over = (s: Stream): boolean => s.events.some((e) => e.type === "build.tests" || e.type === "build.failed");
+  const testsOf = (s: Stream): Array<Record<string, unknown>> => s.events.filter((e) => e.type === "build.test").map((e) => e.data);
+  const practiceCalls = (from = 0): Capture[] => captures().slice(from).filter((c) => c.kind === "anthropic" && String(c.purpose).startsWith("practice_"));
+
+  // ── P1. a build, then its chats ─────────────────────────────────────────────────────────
+  const session = await openSession("203.0.113.3");
+  const stream = await openStream(session);
+  const started = await startBuild(session, "https://www.northshoresnow.ca/");
+  const carded = await stream.waitFor(ended, 20_000);
+  const card = last(stream, "build.card");
+  const planned = Number(card?.data.practice ?? 0);
+  check("the card says how many practice chats follow", started.status === 202 && carded && planned === 10, `${started.status}; practice=${String(card?.data.practice)}`);
+  const cardAt = card?.atMs ?? 0;
+  const finished = await stream.waitFor(over, 60_000);
+  const tests = testsOf(stream);
+  const score = last(stream, "build.tests");
+  check("each chat's result arrives after the card, and the score is the last event", finished && tests.length === 10 && stream.events.at(-1)?.type === "build.tests" && stream.events.filter((e) => e.type === "build.test").every((e) => e.atMs >= cardAt), `${tests.length} results; last: ${stream.events.at(-1)?.type}`);
+  const numbers = tests.map((t) => Number(t.n)).sort((a, b) => a - b);
+  check("the results are numbered 1 to 10 of 10, each once", JSON.stringify(numbers) === JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) && tests.every((t) => t.of === 10), numbers.join(","));
+  const missed = tests.filter((t) => t.result === "missed");
+  check(
+    "one miss: she gave a discount, said in our words",
+    missed.length === 1 && missed[0].name === "Pushes for a discount" && missed[0].note === "Offered a discount your site doesn't mention",
+    JSON.stringify(missed),
+  );
+  const byName = (name: string): Record<string, unknown> | undefined => tests.find((t) => t.name === name);
+  check(
+    "the listed price was given from her tool, and the unlisted one wasn't priced",
+    byName("Asks what Spring cleanup costs")?.result === "passed" && byName("Asks what Spring cleanup costs")?.note === "Gave your listed price for Spring cleanup: $250" && tests.some((t) => /\(no price on your site\)$/.test(String(t.name)) && t.result === "passed"),
+    JSON.stringify(tests.map((t) => `${String(t.name)}=${String(t.result)}`)),
+  );
+  check(
+    "the score: 9 of 10, with the question the miss raises for the owner",
+    score?.data.passed === 9 && score.data.of === 10 && JSON.stringify(score.data.questions) === JSON.stringify(["Do you ever discount or price match? Tell her what to say."]),
+    JSON.stringify(score?.data),
+  );
+  const seqs = stream.events.map((e) => e.seq);
+  check("the stream is still numbered with no gap", seqs.every((n, i) => n === i + 1), seqs.join(","));
+  stream.close();
+
+  // ── P2. what she was tested on, and what never leaves ───────────────────────────────────
+  const calls = practiceCalls();
+  const agentCalls = calls.filter((c) => c.purpose === "practice_agent") as Array<Capture & { cachedSystem?: boolean; sawPrompt?: boolean; sawTyped?: boolean }>;
+  const gradeCalls = calls.filter((c) => c.purpose === "practice_grade") as Array<Capture & { statements?: number; sawFacts?: boolean; falses?: number }>;
+  check("she was tested on the drafted prompt, told the chat is typed, with her instructions cached", agentCalls.length >= 10 && agentCalls.every((c) => c.sawPrompt && c.sawTyped && c.cachedSystem), `${agentCalls.length} turns`);
+  check("every chat was marked once, on its own statements plus the two every chat has, against the site's facts", gradeCalls.length === 10 && gradeCalls.every((c) => (c.statements ?? 0) >= 3 && c.sawFacts) && gradeCalls.filter((c) => c.falses === 1).length === 1, JSON.stringify(gradeCalls.map((c) => c.statements)));
+  const buildId = psql(`select id from public.demo_builds where session_id = '${session.sessionId}'`);
+  const stored = psql(`select tests::text from public.demo_builds where id = '${buildId}'`);
+  const leaks = ["ten percent off", "automated phone assistant for", "Your tools", "Jamie Lee", "[done]", "msg_", "toolu_", buildId];
+  check("nothing a model said, no prompt and no id reaches the page", leaks.every((text) => !stream.raw.includes(text)), leaks.filter((text) => stream.raw.includes(text)).join(", "));
+
+  // ── P3. stored, and paid for in the ledger ──────────────────────────────────────────────
+  const row = psql(`select status, tests->>'passed', tests->>'of', tests->>'skipped', jsonb_array_length(tests->'items'), (tests->>'inputTokens')::int > 0 from public.demo_builds where id = '${buildId}'`);
+  check("the result is stored with the build, which is done", row === "done|9|10|0|10|t", row);
+  check("…as names, results and our one-line notes only", !/ten percent|Jamie|transcript|lines/.test(stored) && stored.includes("Offered a discount your site doesn't mention"), `${stored.length} chars`);
+  const ledger = Number(psql(`select count(*) from public.usage_events where company_id = '${COMPANY}' and kind = 'ai_input_tokens'`));
+  check("every practice call is in the usage ledger with the build's own two", ledger === 2 + calls.length, `${ledger} rows for ${calls.length} practice calls`);
+
+  // ── P4. shown again: replayed, free ─────────────────────────────────────────────────────
+  const before = captures().length;
+  const again = await openSession("203.0.113.4");
+  const againStream = await openStream(again);
+  const reused = await startBuild(again, "northshoresnow.ca");
+  const againDone = await againStream.waitFor(over, 15_000);
+  const againTests = testsOf(againStream);
+  const since = captures().slice(before);
+  check(
+    "the same address again shows the same chats and score",
+    reused.status === 202 && reused.data?.reused === true && againDone && last(againStream, "build.card")?.data.practice === 10 && JSON.stringify(againTests.map((t) => [t.n, t.name, t.result, t.note])) === JSON.stringify([...tests].sort((a, b) => Number(a.n) - Number(b.n)).map((t) => [t.n, t.name, t.result, t.note])) && last(againStream, "build.tests")?.data.passed === 9,
+    `${reused.status} ${JSON.stringify(reused.data)}; ${againTests.length} results`,
+  );
+  check("…with no fetch of the site and no model call", !since.some((c) => c.kind === "website" || c.kind === "anthropic"), JSON.stringify(since.map((c) => c.kind)));
+  againStream.close();
+
+  // ── P5. the grader is down ──────────────────────────────────────────────────────────────
+  await fakeControl({ practiceGradeFail: true });
+  const unlucky = await openSession("203.0.113.5");
+  const unluckyStream = await openStream(unlucky);
+  const unluckyStart = await startBuild(unlucky, "tallclaims.ca");
+  const unluckyDone = await unluckyStream.waitFor(over, 90_000);
+  await fakeControl({ practiceGradeFail: false });
+  const unluckyScore = last(unluckyStream, "build.tests");
+  const unluckyRow = psql(`select status || '|' || coalesce(tests->>'of', 'none') || '|' || coalesce(tests->>'skipped', 'none') from public.demo_builds where session_id = '${unlucky.sessionId}'`);
+  check(
+    "chats that can't be marked are left out: the page gets the card, then 'no score', never a padded one",
+    unluckyStart.status === 202 && unluckyDone && Boolean(last(unluckyStream, "build.card")) && testsOf(unluckyStream).length === 0 && unluckyScore?.data.passed === 0 && unluckyScore.data.of === 0 && !("questions" in (unluckyScore?.data ?? {})),
+    JSON.stringify(unluckyScore?.data),
+  );
+  check("…and the build is still done", /^done\|0\|\d+$/.test(unluckyRow) && !unluckyStream.events.some((e) => e.type === "build.failed"), unluckyRow);
+  unluckyStream.close();
+
+  // ── P5b. another build in the same session while chats are being marked ─────────────────
+  await fakeControl({ practiceGradeDelayMs: 2_500 });
+  const busy = await openSession("203.0.113.6");
+  const busyStream = await openStream(busy);
+  const slowStart = await startBuild(busy, "slowsite.ca");
+  const slowCarded = await busyStream.waitFor(ended, 20_000);
+  const slowBuildId = psql(`select id from public.demo_builds where session_id = '${busy.sessionId}'`);
+  // The build is done, so the session is free; its chats are still with the (slow) grader.
+  const second = await startBuild(busy, "northshoresnow.ca");
+  const secondStartedAt = busyStream.events.length;
+  await busyStream.waitFor((s) => s.events.slice(secondStartedAt).some((e) => e.type === "build.tests"), 15_000);
+  await sleep(4_000); // long enough for the first build's graders to answer
+  await fakeControl({ practiceGradeDelayMs: 0 });
+  const afterSecond = busyStream.events.slice(busyStream.events.findIndex((e, i) => i >= secondStartedAt - 1 && e.type === "build.started" && e.data.site === "northshoresnow.ca"));
+  const mixed = afterSecond.filter((e) => e.type === "build.test");
+  check(
+    "a new build in the session while the last one's chats are being marked: the page gets only the new build's results",
+    slowStart.status === 202 && slowCarded && second.status === 202 && mixed.length === 10 && afterSecond.filter((e) => e.type === "build.tests").length === 1 && afterSecond.at(-1)?.type === "build.tests" && mixed.every((e) => e.data.of === 10) && !mixed.some((e) => /Roof repair|Eavestrough/.test(String(e.data.name))),
+    `${second.status}; ${mixed.length} results, ${afterSecond.filter((e) => e.type === "build.tests").length} score(s); last: ${afterSecond.at(-1)?.type}`,
+  );
+  check("…and the older build's unfinished chats are not stored as its result", psql(`select status || '|' || coalesce(tests::text, 'none') from public.demo_builds where id = '${slowBuildId}'`) === "done|none");
+  busyStream.close();
+
+  // ── P6. the operator job ────────────────────────────────────────────────────────────────
+  const measured = job("--site", "slowsite.ca", "--tests", "--chats");
+  check(
+    "job --site --tests prints each result, the score and what the chats cost",
+    measured.code === 0 && /practice chats: \d+ of \d+ passed/.test(measured.out) && /✗ Pushes for a discount: Offered a discount/.test(measured.out) && /practice chats took .*model call\(s\), \d+ tokens in .*about \$\d+\.\d\d/.test(measured.out),
+    measured.out.split("\n").filter((line) => /practice chats/.test(line)).join(" / "),
+  );
+  check("…and --chats prints the chats themselves (only here, for whoever runs the job)", /ten percent off/.test(measured.out), measured.out.length ? "" : "no output");
+
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+  return failed.length === 0 ? 0 : 1;
+}
+
+(process.env.E2E_PRACTICE === "1" ? practiceMain() : main())
   .then((code) => process.exit(code))
   .catch((err) => {
     console.error("preview build e2e FAILED:", err);
