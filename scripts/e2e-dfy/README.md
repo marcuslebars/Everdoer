@@ -340,6 +340,12 @@ The same steps as above check a production build; export `EVERDOER_LIVE_DEMO_BUI
 `TURNSTILE_SECRET_KEY=e2e-turnstile-secret`, `DEMO_BUILD_DAILY_CAP=40` and the five `RETELL_`
 settings from `live-demo-build.sh` as well.
 
+`live-demo-build.sh` also sets `CF_BROWSER_ACCOUNT_ID` / `CF_BROWSER_API_TOKEN`, and the fakes
+answer `api.cloudflare.com` as Browser Run's `/content` (docs/live-demo.md → "Sites drawn by
+JavaScript"). `jsapp.ca` and `jsapp-two.ca` send the same empty shell at every address; only
+the fake browser has their text. `POST /__control {"renderRateLimited": true}` makes it answer
+429.
+
 ### Practice chats (`live-demo-practice.sh`)
 
 `scripts/e2e-dfy/live-demo-practice.sh` is the same stack with `EVERDOER_LIVE_DEMO_TESTS=1`,

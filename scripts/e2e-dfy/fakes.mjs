@@ -269,9 +269,52 @@ function logoPng() {
 }
 const LOGO = logoPng();
 
+// What a browser sees at a JavaScript app's addresses (served: JS_SHELL, the same at every address).
+const JS_SHELL = (title) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><div id="root"></div><script type="module" src="/assets/index.js"></script></body></html>`;
+const DRAWN = {
+  "jsapp.ca": {
+    "/": `<h1>Bright Windows</h1><p>Window and eavestrough cleaning for homes in Barrie and Orillia. Family run since 2011, fully insured, and we answer every call. Call (705) 555-0188, Monday to Friday 8am - 5pm.</p><nav><a href="/services">Services</a> <a href="/contact">Contact</a></nav>`,
+    "/services": `<h1>Services</h1><p>What Bright Windows does for homes in Barrie and Orillia, with the prices we publish.</p><ul><li>Exterior window cleaning — $220</li><li>Eavestrough cleaning — $160</li><li>Screen repair — call us</li></ul>`,
+    "/contact": `<h1>Contact</h1><p>Call Bright Windows at (705) 555-0188 or send us a note. We serve Barrie, Orillia and Innisfil and reply the same day, Monday to Friday.</p>`,
+  },
+  "jsapp-two.ca": { "/": `<h1>Tidy Gutters</h1><p>Gutter cleaning in Midland. We clean, flush and check every downspout, and we answer every call. Call (705) 555-0199 for a time that suits you.</p>` },
+};
+
+/** Cloudflare Browser Run's /content (render.ts): the page after its scripts ran, in Cloudflare's usual envelope. */
+function cloudflareRender(req, res, path, body) {
+  const m = path.match(/^\/client\/v4\/accounts\/([0-9a-f]{32})\/browser-run\/content$/);
+  let asked = {};
+  try {
+    asked = JSON.parse(body || "{}");
+  } catch {
+    /* not JSON */
+  }
+  let target = null;
+  try {
+    target = new URL(String(asked.url));
+  } catch {
+    /* not an address */
+  }
+  const authorized = req.headers.authorization === "Bearer e2e-cf-browser-token";
+  capture({ kind: "render", account: m?.[1] ?? null, authorized, host: target?.hostname ?? null, path: target?.pathname ?? null, rejects: asked.rejectResourceTypes ?? null, waitUntil: asked.gotoOptions?.waitUntil ?? null });
+  if (!m || !authorized) return json(res, 403, { success: false, errors: [{ code: 10000, message: "Authentication error" }] });
+  if (control.renderRateLimited) {
+    res.writeHead(429, { "content-type": "application/json", "retry-after": "10" });
+    return res.end(JSON.stringify({ success: false, errors: [{ code: 2001, message: "Rate limit exceeded" }] }));
+  }
+  const drawn = DRAWN[target?.hostname ?? ""]?.[(target?.pathname ?? "/").replace(/\/+$/, "") || "/"];
+  const served = OTHER_SITES[target?.hostname ?? ""]?.().body;
+  // A page the browser has nothing more for comes back as it was served.
+  return json(res, 200, { success: true, result: drawn ? html(target.hostname, `<div id="root">${drawn}</div>`) : (served ?? html("Not found", "")) });
+}
+
 // Websites for the live demo's preview builds (live-demo-build.ts).
 const html = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 const OTHER_SITES = {
+  // Two sites that draw themselves in the browser: the server sends an empty shell at every
+  // address, and only a browser (the fake Cloudflare Browser Run below, DRAWN) sees the text.
+  "jsapp.ca": () => ({ status: 200, everywhere: true, body: JS_SHELL("Bright Windows") }),
+  "jsapp-two.ca": () => ({ status: 200, everywhere: true, body: JS_SHELL("Tidy Gutters") }),
   // All script, no text: nothing to build a card from.
   "emptyshell.ca": () => ({ status: 200, body: html("App", `<div id="root"></div><script>document.getElementById("root").textContent = "Loading " + "x".repeat(4000)</script>`) }),
   "brokensite.ca": () => ({ status: 500, body: "<h1>Internal Server Error</h1>" }),
@@ -295,7 +338,7 @@ function website(req, res, path, host) {
   const other = OTHER_SITES[String(host ?? "")];
   if (other) {
     const site = other();
-    if (p !== "/") {
+    if (p !== "/" && !site.everywhere) {
       res.writeHead(404, { "content-type": "text/html" });
       return res.end("<h1>Not found</h1>");
     }
@@ -1005,7 +1048,7 @@ function resend(req, res, path, body) {
   return json(res, 200, { id });
 }
 
-const control = { retellRegisterFail: false, retellCallFail: false, practiceGradeFail: false, practiceGradeDelayMs: 0, rain: [] };
+const control = { retellRegisterFail: false, retellCallFail: false, practiceGradeFail: false, practiceGradeDelayMs: 0, renderRateLimited: false, rain: [] };
 
 // ── Open-Meteo (Phase 2 Dispatcher) ──────────────────────────────────────────
 // Hourly forecast (timeformat=unixtime) from the current hour; rainy (90 %, 3 mm/h) inside any
@@ -1247,6 +1290,10 @@ createServer(async (req, res) => {
       case "northshoresnow.ca":
       case "www.northshoresnow.ca":
         return website(req, res, path);
+      case "api.cloudflare.com":
+        return cloudflareRender(req, res, new URL(path, "http://x").pathname, body);
+      case "jsapp.ca":
+      case "jsapp-two.ca":
       case "emptyshell.ca":
       case "brokensite.ca":
       case "slowsite.ca":
