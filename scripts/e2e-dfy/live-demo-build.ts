@@ -780,6 +780,51 @@ async function main(): Promise<number> {
   );
   victimStream.close();
 
+  // ── R. a site that draws itself in the browser (docs/live-demo.md → "Sites drawn by JavaScript") ──
+  await fakeControl({ renderRateLimited: false });
+  psql(`delete from public.rate_limit_buckets where bucket_key like 'demo_%'`);
+  const rBefore = captures().length;
+  const js = await openSession("203.0.113.40");
+  const jsStream = await openStream(js);
+  const jsStart = await startBuild(js, "jsapp.ca");
+  const jsDone = await jsStream.waitFor(ended, 40_000);
+  const jsCard = last(jsStream, "build.card");
+  check("a site that sends an empty page and draws itself in the browser still gets a card", jsStart.status === 202 && jsDone && Boolean(jsCard) && String(jsCard?.data.greeting).startsWith("Thanks for calling"), `${jsStart.status}; ${JSON.stringify(jsCard?.data ?? last(jsStream, "build.failed")?.data)}`);
+  check("…with the three pages and the two priced services only the browser could see", jsCard?.data.services === 2 && jsCard.data.priced === 2 && jsCard.data.pages === 3 && jsStream.events.some((e) => e.type === "build.record" && /\$220/.test(JSON.stringify(e.data))), JSON.stringify(jsCard?.data));
+  const renders = captures().slice(rBefore).filter((c) => c.kind === "render") as Array<Capture & { authorized?: boolean; host?: string; path?: string; account?: string; rejects?: string[] }>;
+  check(
+    "the browser was asked for that site's own pages only, with the token in a header and images skipped",
+    renders.length === 3 && renders.every((c) => c.authorized && c.host === "jsapp.ca" && c.account === "0123456789abcdef0123456789abcdef" && JSON.stringify(c.rejects) === JSON.stringify(["image", "media", "font"])) && JSON.stringify(renders.map((c) => c.path)) === JSON.stringify(["/", "/services", "/contact"]),
+    JSON.stringify(renders.map((c) => `${c.host}${c.path}`)),
+  );
+  check("neither the token nor Cloudflare's address reaches the page", !jsStream.raw.includes("e2e-cf-browser-token") && !jsStream.raw.includes("cloudflare"));
+  jsStream.close();
+
+  // An ordinary site is never sent to the browser.
+  const plainBefore = captures().length;
+  const ordinary = await openSession("203.0.113.41");
+  const plainStream = await openStream(ordinary);
+  await startBuild(ordinary, "slowsite.ca");
+  await plainStream.waitFor(ended, 40_000);
+  check("a site with its text in its HTML is not opened in a browser", Boolean(last(plainStream, "build.card")) && !captures().slice(plainBefore).some((c) => c.kind === "render"));
+  plainStream.close();
+
+  // Cloudflare says slow down: the build fails the way it did before, after one ask.
+  await fakeControl({ renderRateLimited: true });
+  const limitedBefore = captures().length;
+  const limited = await openSession("203.0.113.42");
+  const limitedStream = await openStream(limited);
+  await startBuild(limited, "jsapp-two.ca");
+  await limitedStream.waitFor(ended, 40_000);
+  await fakeControl({ renderRateLimited: false });
+  const limitedFailure = last(limitedStream, "build.failed");
+  check(
+    "the browser is told to slow down: one ask, then the same 'not enough text' as before",
+    limitedFailure?.data.code === "too_little" && captures().slice(limitedBefore).filter((c) => c.kind === "render").length === 1 && !captures().slice(limitedBefore).some((c) => c.kind === "anthropic"),
+    JSON.stringify(limitedFailure?.data),
+  );
+  limitedStream.close();
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   return failed.length === 0 ? 0 : 1;

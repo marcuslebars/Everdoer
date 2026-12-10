@@ -28,6 +28,10 @@ export EVERDOER_CALLBACK_COMPANY_ID="${EVERDOER_CALLBACK_COMPANY_ID:-e2e0d000-00
 export TURNSTILE_SECRET_KEY="e2e-turnstile-secret"
 export TURNSTILE_SITE_KEY="e2e-turnstile-site-key"
 export DEMO_BUILD_DAILY_CAP="${DEMO_BUILD_DAILY_CAP:-40}"
+# Sites that draw themselves in the browser are opened with Cloudflare Browser Run (render.ts);
+# api.cloudflare.com is the harness's fake.
+export CF_BROWSER_ACCOUNT_ID="0123456789abcdef0123456789abcdef"
+export CF_BROWSER_API_TOKEN="e2e-cf-browser-token"
 # "Have Everly call me" from a page with a session (docs/live-demo.md → "The call"): outbound
 # calls go to the Retell fake, and the driver signs call_started / call_ended the way Retell does.
 export RETELL_OUTBOUND_ENABLED=1

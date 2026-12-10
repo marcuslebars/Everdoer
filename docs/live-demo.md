@@ -287,6 +287,46 @@ fetched and no model is called. "The same address" is the host and the path (`ac
 `sites.google.com/view/bob` are not). A repeat still needs the bot check and counts toward the
 session's and the visitor's limits. It doesn't count toward the daily cap.
 
+### Sites drawn by JavaScript
+
+Many small-business sites (React, Vue, most AI site builders; everdoer.com itself) send an
+almost empty page and draw their text in the visitor's browser. The crawler reads what the
+server sends, so on its own it finds a title and nothing else, and the build fails with
+"There wasn't enough text on that site to work from."
+
+When `CF_BROWSER_ACCOUNT_ID` and `CF_BROWSER_API_TOKEN` are both set, a page that comes back
+with under 400 characters of readable text is opened in a real browser by Cloudflare Browser
+Run (`POST …/accounts/{id}/browser-run/content`; `services/dfy/render.ts`) and read from the
+HTML after its scripts have run. With either unset nothing changes.
+
+- Only the home page decides. If it had to be opened in a browser and that showed more text,
+  the site is a JavaScript app: its links are taken from what the browser showed, and its inner
+  pages are opened the same way. An ordinary site is never sent to the browser, not even for a
+  short contact page.
+- At most 4 pages of a site, 20 seconds a page, 40 seconds in all. Images, media and fonts are
+  not loaded.
+- The browser runs on Cloudflare's network, so it can reach nothing private to this service.
+  It is still only ever given an address the crawler has already fetched through its own guard
+  (`safe-fetch.ts`).
+- It can't make a build worse. Cloudflare down, slow, out of its allowance ("slow down" stops
+  the asking for the rest of that site) or showing no more than was served: the page is read as
+  served, and the build ends as it would have without any of this.
+- What comes back is a web page like any other: cut to a size, stripped to text by the same
+  extractor, and treated as untrusted by the same checks.
+- A JavaScript app answers every address with the same empty shell. An inner page that reads
+  like the shell, or like a page already read, is not counted as a page.
+
+Cost: Cloudflare bills browser time. Workers Free includes 10 minutes a day and allows one
+request every 10 seconds, which in practice means the home page only (the second page is told
+to slow down, and the card is built from the home page). Workers Paid ($5 a month) includes 10
+hours a month and lifts that limit; beyond it, $0.09 a browser hour. A site takes a few seconds
+of browser time per page. The log has one line per page opened
+(`[crawl] render ok host=… ms=… chars=…`).
+
+The same crawler reads a new customer's site at onboarding (`services/dfy/enrich.ts`), so with
+the two settings on the **worker** service as well, a customer whose site is a JavaScript app
+gets their services read at setup too.
+
 ### Practice chats
 
 Off unless `EVERDOER_LIVE_DEMO_TESTS=1` is set as well as the builds' switch. With it unset a
@@ -590,6 +630,16 @@ build is deleted with its session.
    key (`TURNSTILE_SITE_KEY` or `VITE_TURNSTILE_SITE_KEY`).
 7. To switch builds off: unset `EVERDOER_LIVE_DEMO_BUILDS`. A build that is running finishes.
 
+### Setup for sites drawn by JavaScript
+
+1. In the Cloudflare dashboard: create an API token with the **Browser Rendering: Edit**
+   permission for your account, and copy your account id (32 hex characters).
+2. Set `CF_BROWSER_ACCOUNT_ID` and `CF_BROWSER_API_TOKEN` on the **web** service (previews) and
+   the **worker** service (onboarding).
+3. Check it: `railway run --service Everdoer -- npm run job:demo-build -- --site everdoer.com`
+   should now reach a card, with `[crawl] render ok` lines above it.
+4. To switch it off: unset either one.
+
 ### Setup for practice chats
 
 1. Run migration `20261213100000_demo_build_tests.sql` (one nullable column,
@@ -667,6 +717,12 @@ their cost is measured before it is); `--chats` is the only place a chat's words
 - `scripts/sql-tests/zz_demo_sessions.test.sql` (real Postgres): no table, column, sequence or
   function privilege for `anon` / `authenticated`, the functions run with the caller's rights,
   numbering, the cap, ending once, the checks, the composite keys, cascades.
+- `npm run test`, sites drawn by JavaScript: `js-site-reader` (off unless both settings are there,
+  what is sent to Cloudflare and that only a plain web address ever is, every other answer an
+  outcome and never a throw, the crawler rendering only a nearly empty home page and that
+  site's own inner pages, never an address its guard refused, and reading the site as before
+  when the browser can't help). `live-demo-build.sh` has a JavaScript app that gets a card, an
+  ordinary site that is never sent to the browser, and a "slow down".
 - `scripts/sql-tests/zz_demo_build_tests.test.sql` (real Postgres): the practice chats' column
   adds no privilege, is empty unless written, and refuses a non-object or anything far larger
   than a score.

@@ -28,8 +28,11 @@ const HOSTS = new Set([
   "brokensite.ca",
   "slowsite.ca",
   "tallclaims.ca",
+  "jsapp.ca",
+  "jsapp-two.ca",
+  "api.cloudflare.com",
 ]);
-const WEBSITE_HOSTS = new Set(["northshoresnow.ca", "www.northshoresnow.ca", "emptyshell.ca", "brokensite.ca", "slowsite.ca", "tallclaims.ca"]);
+const WEBSITE_HOSTS = new Set(["northshoresnow.ca", "www.northshoresnow.ca", "emptyshell.ca", "brokensite.ca", "slowsite.ca", "tallclaims.ca", "jsapp.ca", "jsapp-two.ca"]);
 const FAKE_PUBLIC_IP = "93.184.215.14";
 
 const realFetch = globalThis.fetch;

@@ -8,6 +8,7 @@
  * parser reads services + stated prices from.
  */
 import { extractReadableText } from "@/server/ai/catalog-parser";
+import { renderConfig, renderPage, type RenderOutcome } from "./render";
 import { isPageContentType, safeFetchText, type SafeFetchOptions } from "@/server/net/safe-fetch";
 
 export const MAX_EXTRA_PAGES = 5;
@@ -89,6 +90,15 @@ export function extractLinks(html: string, baseUrl: string): PageLink[] {
     out.push({ url, text });
   }
   return out;
+}
+
+/** A host for a log line (never the whole address: paths can carry anything). */
+function safeHost(url: string): string {
+  try {
+    return new URL(url).hostname.slice(0, 80);
+  } catch {
+    return "?";
+  }
 }
 
 function siteKey(host: string): string {
@@ -277,15 +287,60 @@ export interface CrawlResult {
   phones: string[];
   /** Pages we tried and couldn't read (url → reason). */
   failures: Array<{ url: string; reason: string }>;
+  /** Pages that came back nearly empty and were opened in a browser to be read (render.ts). */
+  rendered?: string[];
 }
+
+/** A served page with less readable text than this is taken for a JavaScript app's empty shell. */
+export const THIN_PAGE_CHARS = 400;
+/** At most this many pages of one site are opened in a browser. */
+export const MAX_RENDERED_PAGES = 4;
+/** …and for no longer than this in all, so a slow site can't use up a build's time. */
+export const RENDER_BUDGET_MS = 40_000;
 
 export type CrawlDeps = Pick<SafeFetchOptions, "fetchImpl" | "resolveHost" | "timeoutMs"> & {
   /** Called after each page is read or given up on, in order (the live demo shows them as they come). */
   onPage?: (page: { url: string; ok: boolean; reason?: string }) => void;
+  /**
+   * Opens a page in a browser and returns its HTML after its scripts ran (render.ts). Used only
+   * for pages that came back nearly empty. Default: Cloudflare's, when it is set up; null = never.
+   */
+  render?: ((url: string) => Promise<RenderOutcome>) | null;
 };
 
 export async function crawlWebsite(rawUrl: string, businessName: string | null, deps: CrawlDeps = {}): Promise<CrawlResult> {
-  const { onPage, ...fetchDeps } = deps;
+  const { onPage, render: renderDep, ...fetchDeps } = deps;
+  const render = renderDep === undefined ? (renderConfig() ? (url: string) => renderPage(url) : null) : renderDep;
+  const rendered: string[] = [];
+  let renderOff = render === null;
+  let renderMs = 0;
+  /**
+   * The page as it should be read: as served, unless that is nearly empty and a browser shows
+   * more. A page a browser can't improve on is read as served, as it always was.
+   */
+  const readable = async (url: string, served: string): Promise<{ html: string; text: string }> => {
+    const text = extractReadableText(served);
+    if (renderOff || !render || text.length >= THIN_PAGE_CHARS || rendered.length >= MAX_RENDERED_PAGES || renderMs >= RENDER_BUDGET_MS) return { html: served, text };
+    const started = Date.now();
+    let outcome: RenderOutcome;
+    try {
+      outcome = await render(url);
+    } catch (err) {
+      outcome = { ok: false, reason: "failed", detail: err instanceof Error ? err.message : String(err), ms: 0 };
+    }
+    renderMs += Math.max(outcome.ms, Date.now() - started);
+    if (outcome.ok === false) {
+      // "Slow down" or not set up: asking again for the next page would get the same answer.
+      if (outcome.reason === "rate_limited" || outcome.reason === "not_configured") renderOff = true;
+      console.warn(`[crawl] render ${outcome.reason} host=${safeHost(url)} ms=${outcome.ms}: ${outcome.detail}`);
+      return { html: served, text };
+    }
+    const shown = extractReadableText(outcome.html);
+    console.log(`[crawl] render ok host=${safeHost(url)} ms=${outcome.ms} chars=${shown.length} (served ${text.length})`);
+    if (shown.length <= text.length) return { html: served, text };
+    rendered.push(url);
+    return { html: outcome.html, text: shown };
+  };
   // A listener that throws must never break the crawl.
   const report = (page: { url: string; ok: boolean; reason?: string }): void => {
     try {
@@ -298,12 +353,19 @@ export async function crawlWebsite(rawUrl: string, businessName: string | null, 
   const home = await safeFetchText(rawUrl, fetchOpts);
   if (home.status < 200 || home.status >= 300) throw new Error(`The website answered ${home.status}.`);
   if (!isPageContentType(home.contentType)) throw new Error(`The website's homepage isn't a web page (${home.contentType}).`);
-  const pages: CrawledPage[] = [{ url: home.url, text: extractReadableText(home.body) }];
-  const htmls: string[] = [home.body];
+  const homeRead = await readable(home.url, home.body);
+  // Only a site whose home page had to be opened in a browser is a JavaScript app: only its
+  // inner pages are opened too. An ordinary site's short contact page is read as served.
+  const jsApp = rendered.length > 0;
+  if (!jsApp) renderOff = true;
+  const shellText = extractReadableText(home.body);
+  const pages: CrawledPage[] = [{ url: home.url, text: homeRead.text }];
+  const htmls: string[] = [homeRead.html];
   const failures: CrawlResult["failures"] = [];
   report({ url: home.url, ok: true });
 
-  for (const url of selectCrawlLinks(extractLinks(home.body, home.url), home.url)) {
+  // A JavaScript app's links only exist once it has drawn itself: follow the ones in what was read.
+  for (const url of selectCrawlLinks(extractLinks(homeRead.html, home.url), home.url)) {
     try {
       const page = await safeFetchText(url, fetchOpts);
       if (page.status < 200 || page.status >= 300 || !isPageContentType(page.contentType)) {
@@ -312,8 +374,15 @@ export async function crawlWebsite(rawUrl: string, businessName: string | null, 
         report({ url, ok: false, reason });
         continue;
       }
-      pages.push({ url: page.url, text: extractReadableText(page.body) });
-      htmls.push(page.body);
+      const read = await readable(page.url, page.body);
+      // A JavaScript app answers every address with the same empty shell: an inner page that
+      // reads exactly like one already read adds nothing.
+      if (jsApp && (read.text === shellText || pages.some((p) => p.text === read.text))) {
+        report({ url: page.url, ok: false, reason: "same as a page already read" });
+        continue;
+      }
+      pages.push({ url: page.url, text: read.text });
+      htmls.push(read.html);
       report({ url: page.url, ok: true });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
@@ -326,10 +395,11 @@ export async function crawlWebsite(rawUrl: string, businessName: string | null, 
   return {
     homepageUrl: home.url,
     pages,
-    logoUrl: pickLogo(home.body, home.url, businessName),
+    logoUrl: pickLogo(homeRead.html, home.url, businessName),
     description: htmls.map(extractMetaDescription).find((d): d is string => Boolean(d)) ?? null,
     hoursText: extractHoursText(allText),
     phones: extractPhones(allText),
     failures,
+    ...(rendered.length > 0 ? { rendered } : {}),
   };
 }
