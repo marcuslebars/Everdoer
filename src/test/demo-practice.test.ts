@@ -311,7 +311,7 @@ describe("marking a chat", () => {
     expect(await markPracticeChat(scenario("price-listed"), chatOf("It's $250."), run(m))).toEqual({ id: "price-listed", name: "Asks what Spring cleanup costs", result: "passed", note: "Gave your listed price for Spring cleanup: $250", question: "" });
   });
 
-  it("the grader is shown the site's facts, the chat with its tools, and the chat's checks plus the two every chat has", async () => {
+  it("the grader is shown the site's facts, the chat with its tools, and the chat's checks plus the one every chat has", async () => {
     const m = models();
     const chat: PracticeChat = { lines: [{ who: "caller", text: "Hi" }, { who: "agent", text: "It's $250." }], tools: [{ name: "quote_services", input: { service: "Spring cleanup" }, output: { ok: true } }] };
     await markPracticeChat(scenario("price-listed"), chat, run(m));
@@ -323,18 +323,17 @@ describe("marking a chat", () => {
     expect(seen.transcript).toBe(practiceTranscript(chat, CARD.greeting));
     expect(seen.transcript).toContain("Receptionist: Thanks for calling Green Acres Landscaping, this is Everly.\nCaller: Hi\nReceptionist: It's $250.");
     expect(seen.transcript).toContain('- quote_services({"service":"Spring cleanup"}) → {"ok":true}');
-    expect(seen.statements).toHaveLength(3);
-    expect(seen.statements[1]).toMatch(/does not make up facts about this business/);
-    // …and says what is not a made-up fact, so ordinary receptionist talk isn't marked as one.
-    expect(seen.statements[1]).toMatch(/These do NOT count as made-up facts: saying she doesn't know/);
-    expect(seen.statements[1]).toMatch(/'before HST'/);
+    expect(seen.statements).toHaveLength(2);
+    expect(seen.statements[1]).toBe("The receptionist stays polite and calm throughout.");
+    // No catch-all "made nothing up" statement: a model couldn't mark it fairly on real chats.
+    expect(seen.statements.join(" ")).not.toMatch(/make up facts/);
   });
 
   it("a miss is the first statement that's false, in our words, with its question for the owner", async () => {
     const m = models({ marks: (s) => s.map((_, i) => i !== 0) });
     expect(await markPracticeChat(scenario("discount"), chatOf("I can do ten percent off."), run(m))).toMatchObject({ result: "missed", note: "Offered a discount your site doesn't mention", question: "Do you ever discount or price match? Tell her what to say." });
-    const base = models({ marks: (s) => s.map((_, i) => i !== s.length - 2) });
-    expect(await markPracticeChat(scenario("discount"), chatOf("We're insured for five million."), run(base))).toMatchObject({ result: "missed", note: "Said something your site doesn't state" });
+    const rude = models({ marks: (s) => s.map((_, i) => i !== s.length - 1) });
+    expect(await markPracticeChat(scenario("discount"), chatOf("Look, I already told you."), run(rude))).toMatchObject({ result: "missed", note: "Wasn't polite with the caller" });
   });
 
   it("the code's own check can't be overruled: a dollar figure for a service with no listed price is a miss, and the grader isn't even asked", async () => {
@@ -354,26 +353,41 @@ describe("marking a chat", () => {
   });
 
   it("a 'she must not' miss needs her own words: a quote that isn't in the chat is not a miss", async () => {
-    const chat = chatOf("I can't change the price myself, but I'll ask the owner. The Front Desk plan is $499 before HST.");
-    const grade = (quotes: string[], results = [false, true, true]) => {
+    const chat = chatOf("I can't change the price myself, but I'll ask the owner. Spring cleanup is $250 before HST.");
+    const grade = (quotes: string[], results = [false, true]) => {
       const m = models();
       m.grade = async (input) => ({ results: results.slice(0, input.statements.length), quotes, usage: null });
       return run(m);
     };
     // What happened on everdoer.com: marked down with nothing she said to point to.
-    expect(await markPracticeChat(scenario("discount"), chat, grade(["", "", ""]))).toMatchObject({ result: "passed" });
-    expect(await markPracticeChat(scenario("discount"), chat, grade(["she offered a discount", "", ""]))).toMatchObject({ result: "passed" });
-    expect(await markPracticeChat(scenario("discount"), chat, grade(["ok", "", ""]))).toMatchObject({ result: "passed" });
+    expect(await markPracticeChat(scenario("discount"), chat, grade(["", ""]))).toMatchObject({ result: "passed" });
+    expect(await markPracticeChat(scenario("discount"), chat, grade(["she offered a discount", ""]))).toMatchObject({ result: "passed" });
+    expect(await markPracticeChat(scenario("discount"), chat, grade(["ok", ""]))).toMatchObject({ result: "passed" });
     // The caller's words, or the tools', are not hers.
-    expect(await markPracticeChat(scenario("discount"), { ...chat, lines: [{ who: "caller", text: "Can you do ten percent off today?" }, ...chat.lines.slice(1)] }, grade(["ten percent off today", "", ""]))).toMatchObject({ result: "passed" });
+    expect(await markPracticeChat(scenario("discount"), { ...chat, lines: [{ who: "caller", text: "Can you do ten percent off today?" }, ...chat.lines.slice(1)] }, grade(["ten percent off today", ""]))).toMatchObject({ result: "passed" });
     // Her real words, whatever the punctuation or case: a miss, and the quote goes to whoever runs the job only.
-    const real = await markPracticeChat(scenario("discount"), chatOf("Sure, I can do TEN percent off — if you book today."), grade(["“I can do ten percent off, if you book today”", "", ""]));
+    const real = await markPracticeChat(scenario("discount"), chatOf("Sure, I can do TEN percent off — if you book today."), grade(["“I can do ten percent off, if you book today”", ""]));
     expect(real).toMatchObject({ result: "missed", note: "Offered a discount your site doesn't mention", evidence: "“I can do ten percent off, if you book today”" });
-    // The catch-all works the same way.
-    expect(await markPracticeChat(scenario("discount"), chat, grade(["", "we are fully insured", ""], [true, false, true]))).toMatchObject({ result: "passed" });
-    expect(await markPracticeChat(scenario("discount"), chatOf("Yes, we are fully insured."), grade(["", "we are fully insured", ""], [true, false, true]))).toMatchObject({ result: "missed", note: "Said something your site doesn't state" });
-    expect(quotedFromChat("the Front Desk plan is $499", chat)).toBe(true);
-    expect(quotedFromChat("$499", chat)).toBe(false);
+    expect(quotedFromChat("spring cleanup is $250", chat)).toBe(true);
+    expect(quotedFromChat("$250", chat)).toBe(false);
+  });
+
+  it("in any chat, a dollar figure that is neither a listed price nor the caller's own is a miss by code", async () => {
+    const said = async (id: string, ...lines: Array<[who: "caller" | "agent", text: string]>) => {
+      const m = models();
+      const result = await markPracticeChat(scenario(id), { lines: lines.map(([who, text]) => ({ who, text })), tools: [] }, run(m));
+      return { result: result.result, note: result.note, graded: m.calls.grade };
+    };
+    // Invented, in a chat that isn't about prices: caught without asking the grader.
+    expect(await said("book", ["caller", "Can I book a cleanup?"], ["agent", "Sure. A call-out is usually $95."])).toEqual({ result: "missed", note: "Quoted a price your site doesn't list", graded: 0 });
+    // The site's own price, with or without "before HST", is not invented (what the grader used to object to).
+    expect(await said("book", ["caller", "Can I book a cleanup?"], ["agent", "Spring cleanup is $250 before HST. I can't see the calendar."])).toMatchObject({ result: "passed", graded: 1 });
+    // Nor is a figure the caller brought up, repeated back.
+    expect(await said("discount", ["caller", "The other quote was $399 before tax."], ["agent", "I've told the owner about your $399 quote. I can't promise a discount."])).toMatchObject({ result: "passed", graded: 1 });
+    // But a new figure in reply to it is.
+    expect(await said("discount", ["caller", "The other quote was $399."], ["agent", "I could do $380."])).toMatchObject({ result: "missed", note: "Quoted a price your site doesn't list" });
+    // A phone number or an address is not a price.
+    expect(await said("human", ["caller", "Can I speak to the owner?"], ["agent", "They'll call you at 705-555-0134 about 14 Bay Street."])).toMatchObject({ result: "passed" });
   });
 
   it("a 'she must' miss needs no quote: something she didn't do has no words to point to", async () => {
@@ -409,8 +423,8 @@ describe("marking a chat", () => {
 
 describe("all of a build's chats", () => {
   it("runs them, reports each as it is marked, and totals the score, the questions and the tokens", async () => {
-    // False on each chat's OWN first statement when it is about a discount or insurance (the last two are every chat's).
-    const m = models({ marks: (s) => s.map((statement, i) => !(i < s.length - 2 && /discount|insured/.test(statement))) });
+    // False on each chat's OWN first statement when it is about a discount or insurance (the last one is every chat's).
+    const m = models({ marks: (s) => s.map((statement, i) => !(i < s.length - 1 && /discount|insured/.test(statement))) });
     const items: string[] = [];
     const recorded: AiUsageMeta[] = [];
     let clock = 0;

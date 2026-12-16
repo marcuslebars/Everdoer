@@ -351,8 +351,12 @@ whatever happens to them.
    no calendar, so nothing can be offered or booked; a message for the owner is acknowledged
    and the owner never answers. Nothing is sent to anyone.
 3. **Marking.** A third call is given the site's facts, the chat with the tools she used, and
-   a numbered list of statements: the chat's own ("she gives $250 for Spring cleanup") plus two
-   every chat has (she stated nothing the site or her tools didn't; she stayed polite). It
+   a numbered list of statements: the chat's own ("she gives $250 for Spring cleanup") plus one
+   every chat has (she stayed polite). There is no catch-all "she made nothing up" statement:
+   on real runs a model could not mark one fairly (asked for the words that broke it, it
+   pointed to "before HST" and to a listed price). Invented facts are checked by each chat's
+   own statements, and invented prices by code: in any chat, a dollar figure from her that is
+   neither a price the site lists nor one the caller brought up is a miss. It
    answers true or false for each. For a statement that says she must NOT do something, a
    "false" has to come with her own words that break it, and the code checks those words really
    are in what she said: a grader that can't point to them hasn't found a miss. (The job's

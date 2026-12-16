@@ -903,7 +903,7 @@ async function practiceMain(): Promise<number> {
   const agentCalls = calls.filter((c) => c.purpose === "practice_agent") as Array<Capture & { cachedSystem?: boolean; sawPrompt?: boolean; sawTyped?: boolean }>;
   const gradeCalls = calls.filter((c) => c.purpose === "practice_grade") as Array<Capture & { statements?: number; sawFacts?: boolean; falses?: number }>;
   check("she was tested on the drafted prompt, told the chat is typed, with her instructions cached", agentCalls.length >= 10 && agentCalls.every((c) => c.sawPrompt && c.sawTyped && c.cachedSystem), `${agentCalls.length} turns`);
-  check("every chat was marked once, on its own statements plus the two every chat has, against the site's facts", gradeCalls.length === 10 && gradeCalls.every((c) => (c.statements ?? 0) >= 3 && c.sawFacts) && gradeCalls.filter((c) => c.falses === 1).length === 1, JSON.stringify(gradeCalls.map((c) => c.statements)));
+  check("every chat was marked once, on its own statements plus the one every chat has, against the site's facts", gradeCalls.length === 10 && gradeCalls.every((c) => (c.statements ?? 0) >= 2 && c.sawFacts) && gradeCalls.filter((c) => c.falses === 1).length === 1, JSON.stringify(gradeCalls.map((c) => c.statements)));
   const buildId = psql(`select id from public.demo_builds where session_id = '${session.sessionId}'`);
   const stored = psql(`select tests::text from public.demo_builds where id = '${buildId}'`);
   const leaks = ["ten percent off", "automated phone assistant for", "Your tools", "Jamie Lee", "[done]", "msg_", "toolu_", buildId];
