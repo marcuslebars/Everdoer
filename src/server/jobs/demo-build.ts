@@ -123,9 +123,10 @@ async function main(): Promise<number> {
                   },
                   {
                     ...hooks,
-                    onChat: (scenario, chat, item) => {
+                    onChat: (scenario, chat, item, evidence) => {
                       if (!has("--chats")) return;
                       console.log(`\n── ${scenario.name}: ${item.result.toUpperCase()} (${item.note}) ──`);
+                      if (evidence) console.log(`The grader pointed to: "${evidence}"`);
                       console.log(practiceTranscript(chat, card.greeting));
                     },
                   },

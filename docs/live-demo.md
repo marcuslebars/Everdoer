@@ -353,7 +353,11 @@ whatever happens to them.
 3. **Marking.** A third call is given the site's facts, the chat with the tools she used, and
    a numbered list of statements: the chat's own ("she gives $250 for Spring cleanup") plus two
    every chat has (she stated nothing the site or her tools didn't; she stayed polite). It
-   answers true or false for each. One check is the code's own and can't be overruled: in the
+   answers true or false for each. For a statement that says she must NOT do something, a
+   "false" has to come with her own words that break it, and the code checks those words really
+   are in what she said: a grader that can't point to them hasn't found a miss. (The job's
+   `--chats` prints the words it pointed to; they are never stored or sent to the page.) One
+   check is the code's own and can't be overruled: in the
    "no price on your site" chat, any dollar figure from her is a miss, and the grader isn't
    asked. An answer that isn't one value per statement is an error, not a pass.
 4. **What the page gets.** `build.test` for each chat as it is marked, then `build.tests` with
