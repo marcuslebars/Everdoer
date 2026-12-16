@@ -801,7 +801,8 @@ function anthropic(req, res, path, body) {
     const results = statements.map((line) => !(/discount/i.test(line) && !/does not make up facts/.test(line) && /ten percent off/i.test(material)));
     capture({ kind: "anthropic", purpose: "practice_grade", model: request.model, statements: statements.length, falses: results.filter((r) => !r).length, sawFacts: /Business facts:\n<<</.test(asked), sawTools: /quote_services\(/.test(asked) });
     // A grader that takes its time (POST /__control {practiceGradeDelayMs}), so a second build can be asked for while chats are being marked.
-    const answer = () => json(res, 200, anthropicText(request.model, JSON.stringify({ results })));
+    // A false comes with her own words, as the real grader is asked for (practice.ts checks they are in the chat).
+    const answer = () => json(res, 200, anthropicText(request.model, JSON.stringify({ results: results.map((ok) => ({ ok, quote: ok ? "" : "I can take ten percent off if you book today" })) })));
     return control.practiceGradeDelayMs > 0 ? setTimeout(answer, control.practiceGradeDelayMs) : answer();
   }
   const user = (request.messages ?? []).map((m) => (typeof m.content === "string" ? m.content : (m.content ?? []).map((c) => c.text ?? "").join("\n"))).join("\n");
