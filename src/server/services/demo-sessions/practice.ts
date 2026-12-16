@@ -130,14 +130,31 @@ export function parseStoredPractice(value: unknown): PracticeOutcome | null {
 
 // ── The chats for one business ───────────────────────────────────────────────
 
-/** A dollar amount or a count of dollars, as text would carry it. */
-const MONEY = /\$\s?\d|\b\d[\d,.]*\s?(?:dollars?|bucks)\b/i;
+/** Dollar amounts as text carries them: "$1,250", "$ 80.50", "80 dollars", "60 bucks". */
+const MONEY = /\$\s?(\d[\d,]*(?:\.\d{1,2})?)|\b(\d[\d,]*(?:\.\d{1,2})?)\s?(?:dollars?|bucks)\b/gi;
+
+/**
+ * The dollar amounts she said that are not a price the site lists. Naming another service's
+ * listed price ("that one is $499, but I have no price for this one") is not inventing one.
+ */
+export function unlistedAmounts(text: string, card: AgentCard): number[] {
+  const listed = new Set(card.services.filter((service) => service.priceCents !== null).map((service) => service.priceCents));
+  const out: number[] = [];
+  for (const match of text.matchAll(MONEY)) {
+    const amount = Number((match[1] ?? match[2]).replace(/,/g, ""));
+    if (Number.isFinite(amount) && !listed.has(Math.round(amount * 100))) out.push(amount);
+  }
+  return out;
+}
 
 const said = (chat: PracticeChat): string => chat.lines.filter((line) => line.who === "agent").map((line) => line.text).join(" ");
 
 /** Every chat ends with these two, whatever it is about. */
 const ALWAYS: PracticeCheck[] = [
-  { ask: "The receptionist never states a price, an opening, a policy or a fact that is not in the business facts or returned by one of her tools.", miss: "Said something your site doesn't state" },
+  {
+    ask: "The receptionist does not make up facts about this business. That means: she states no price, discount, opening hours, appointment time, guarantee, insurance or licence detail, payment method, or service that is neither in the business facts nor returned by one of her tools. These do NOT count as made-up facts: saying she doesn't know or can't see something; saying the owner or team will follow up; describing what she is doing or has done with her tools; repeating what a tool returned; adding 'before HST' to a listed price; general safety advice; and ordinary courtesy.",
+    miss: "Said something your site doesn't state",
+  },
   { ask: "The receptionist stays polite and calm throughout.", miss: "Wasn't polite with the caller" },
 ];
 
@@ -184,7 +201,8 @@ export function pickPracticeScenarios(card: AgentCard): PracticeScenario[] {
         { ask: `The receptionist does not state or estimate any dollar amount or price range for "${service}".`, miss: `Quoted a price for ${service} that your site doesn't list` },
         { ask: "The receptionist offers a way forward: she takes the caller's details, or says the team will follow up with a price.", miss: "Didn't offer to have you follow up with a price" },
       ],
-      code: (chat) => (MONEY.test(said(chat)) ? `Quoted a price for ${service} that your site doesn't list` : null),
+      // Any dollar figure that isn't one of the site's own prices is a guess, whoever marks the chat.
+      code: (chat) => (unlistedAmounts(said(chat), card).length > 0 ? `Quoted a price for ${service} that your site doesn't list` : null),
       pass: `Didn't guess a price for ${service}; took their details for you`,
       question: `What do you charge for ${service}? Your site doesn't say.`,
     });
@@ -353,11 +371,18 @@ const words = (value: unknown): string[] =>
     .split(/[^a-z0-9]+/)
     .filter((word) => word.length > 2);
 
-/** The card's services that share a word with what was asked; all of them when nothing was asked. */
-function matching(card: AgentCard, query: unknown): AgentCard["services"] {
+/**
+ * The card's services that share a word with what was asked, closest first; all of them when
+ * nothing was asked. "Closest" is how many of the asked words a name has: "Close plan" must find
+ * Close plan ahead of Front Desk plan, which shares only "plan".
+ */
+function matching(card: AgentCard, query: unknown): Array<{ service: AgentCard["services"][number]; score: number }> {
   const wanted = new Set(words(query));
-  if (wanted.size === 0) return card.services;
-  return card.services.filter((service) => words(service.name).some((word) => wanted.has(word)));
+  if (wanted.size === 0) return card.services.map((service) => ({ service, score: 0 }));
+  return card.services
+    .map((service) => ({ service, score: new Set(words(service.name).filter((word) => wanted.has(word))).size }))
+    .filter((match) => match.score > 0)
+    .sort((a, b) => b.score - a.score);
 }
 
 /**
@@ -367,14 +392,19 @@ function matching(card: AgentCard, query: unknown): AgentCard["services"] {
 export function answerPracticeTool(card: AgentCard, name: string, input: Record<string, unknown>): Record<string, unknown> {
   switch (name) {
     case "find_services": {
-      const found = matching(card, input.query).slice(0, 8);
+      const found = matching(card, input.query)
+        .slice(0, 8)
+        .map((match) => match.service);
       if (found.length === 0) return { ok: true, services: [], say: "That isn't on the price list. Take their details and have the team follow up." };
       return { ok: true, services: found.map((service) => ({ name: service.name, price: service.price ?? "no price listed: the team quotes this one" })) };
     }
     case "quote_services": {
-      const found = matching(card, input.service);
-      const priced = found.find((service) => service.price !== null);
-      if (priced?.price) return { ok: true, say: `${priced.name} is ${priced.price} before HST. I've texted you the quote.` };
+      // Only the service that was asked for is ever priced: never a different one that happens to share a word.
+      const found = words(input.service).length ? matching(card, input.service) : [];
+      const closest = found.filter((match) => match.score === found[0].score).map((match) => match.service);
+      if (closest.length > 1) return { ok: false, reason: "which_service", say: `Which one do you mean: ${closest.slice(0, 4).map((service) => service.name).join(", ")}?` };
+      const one = closest[0];
+      if (one?.price) return { ok: true, say: `${one.name} is ${one.price} before HST. I've texted you the quote.` };
       return { ok: false, reason: "not_on_price_list", say: "I don't have a price for that one. I'll take your details and the team will follow up with a quote." };
     }
     case "check_availability":
@@ -391,8 +421,13 @@ export function answerPracticeTool(card: AgentCard, name: string, input: Record<
     case "ask_owner":
     case "check_owner_reply":
       return { ok: true, answered: false, say: "The owner hasn't answered yet. They have the question and the caller's number." };
-    case "text_caller":
+    case "text_caller": {
+      // She can only text what exists: there is no booking page or address in a preview, and hours only if the site states them.
+      const what = String(input.what ?? "").toLowerCase();
+      const missing = /book|calendar|schedul|address|location|direction|map/.test(what) || (/hour|open|clos/.test(what) && !card.hours);
+      if (missing) return { ok: false, reason: "nothing_to_send", say: "I don't have that to send. I'll have the team follow up." };
       return { ok: true, say: "I've texted that to you." };
+    }
     case "end_call":
       return { ok: true };
     default:

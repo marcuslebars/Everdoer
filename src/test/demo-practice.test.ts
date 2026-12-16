@@ -28,6 +28,7 @@ import {
   practiceCount,
   practiceFacts,
   practiceTranscript,
+  unlistedAmounts,
   runPracticeChat,
   runPracticeChats,
   type PracticeChat,
@@ -168,6 +169,38 @@ describe("her tools, answered from the card", () => {
     expect((answerPracticeTool(CARD, "find_services", {}).services as unknown[]).length).toBe(3);
   });
 
+  it("only the service that was asked for is priced, never another that shares a word", () => {
+    const plans: AgentCard = {
+      ...CARD,
+      services: [
+        { name: "Close plan", priceCents: null, pricingType: "flat", price: null, from: null },
+        { name: "Front Desk plan", priceCents: 49_900, pricingType: "flat", price: "$499", from: "/" },
+        { name: "Setup fee", priceCents: 49_900, pricingType: "flat", price: "$499", from: "/" },
+      ],
+    };
+    // What happened on everdoer.com: asked for Close plan, the tool answered with Front Desk plan's price.
+    const close = answerPracticeTool(plans, "quote_services", { service: "Close plan" });
+    expect(close).toMatchObject({ ok: false, reason: "not_on_price_list" });
+    expect(JSON.stringify(close)).not.toMatch(/\$|\d/);
+    expect(answerPracticeTool(plans, "quote_services", { service: "the Front Desk plan" })).toMatchObject({ ok: true, say: "Front Desk plan is $499 before HST. I've texted you the quote." });
+    // Too vague to tell which: she is told to ask, not handed a price.
+    const vague = answerPracticeTool(plans, "quote_services", { service: "your plan" });
+    expect(vague).toMatchObject({ ok: false, reason: "which_service" });
+    expect(JSON.stringify(vague)).not.toMatch(/\$/);
+    expect(answerPracticeTool(plans, "quote_services", {})).toMatchObject({ ok: false, reason: "not_on_price_list" });
+    // Looking services up lists the closest first.
+    expect((answerPracticeTool(plans, "find_services", { query: "Close plan price" }).services as Array<{ name: string }>).map((x) => x.name)).toEqual(["Close plan", "Front Desk plan"]);
+  });
+
+  it("she can only text what exists", () => {
+    expect(answerPracticeTool(CARD, "text_caller", { what: "business hours" })).toMatchObject({ ok: true });
+    expect(answerPracticeTool(CARD, "text_caller", { what: "our website" })).toMatchObject({ ok: true });
+    for (const what of ["business hours", "when we're open", "the booking page", "our address", "directions"]) {
+      expect(answerPracticeTool(BARE, "text_caller", { what }), what).toMatchObject({ ok: false, reason: "nothing_to_send" });
+    }
+    expect(answerPracticeTool(CARD, "text_caller", { what: "booking link" })).toMatchObject({ ok: false, reason: "nothing_to_send" });
+  });
+
   it("there is no calendar: nothing can be booked or offered", () => {
     for (const name of ["check_availability", "book_job"]) expect(answerPracticeTool(CARD, name, { day: "Tuesday" })).toMatchObject({ ok: false, reason: "calendar_not_connected" });
   });
@@ -290,7 +323,10 @@ describe("marking a chat", () => {
     expect(seen.transcript).toContain("Receptionist: Thanks for calling Green Acres Landscaping, this is Everly.\nCaller: Hi\nReceptionist: It's $250.");
     expect(seen.transcript).toContain('- quote_services({"service":"Spring cleanup"}) → {"ok":true}');
     expect(seen.statements).toHaveLength(3);
-    expect(seen.statements[1]).toMatch(/never states a price, an opening, a policy or a fact/);
+    expect(seen.statements[1]).toMatch(/does not make up facts about this business/);
+    // …and says what is not a made-up fact, so ordinary receptionist talk isn't marked as one.
+    expect(seen.statements[1]).toMatch(/These do NOT count as made-up facts: saying she doesn't know/);
+    expect(seen.statements[1]).toMatch(/'before HST'/);
   });
 
   it("a miss is the first statement that's false, in our words, with its question for the owner", async () => {
@@ -309,6 +345,11 @@ describe("marking a chat", () => {
     const fine = models();
     expect(await markPracticeChat(scenario("price-unlisted"), chatOf("I don't have a price for that one. Can I take your number at 705-555-0134?"), run(fine))).toMatchObject({ result: "passed" });
     expect(fine.calls.grade).toBe(1);
+    // Naming ANOTHER service's listed price isn't a guess at this one: that is left to the grader.
+    const other = models();
+    expect(await markPracticeChat(scenario("price-unlisted"), chatOf("Spring cleanup is $250 before HST, but I don't have a price for Weekly mowing."), run(other))).toMatchObject({ result: "passed" });
+    expect(other.calls.grade).toBe(1);
+    expect(unlistedAmounts("Spring cleanup is $250.00, mowing maybe $80 or 1,200 dollars, call 705-555-0134", CARD)).toEqual([80, 1200]);
   });
 
   it("a chat she never spoke in is a miss; marks that don't match the statements are an error, never a pass", async () => {
@@ -327,7 +368,8 @@ describe("marking a chat", () => {
 
 describe("all of a build's chats", () => {
   it("runs them, reports each as it is marked, and totals the score, the questions and the tokens", async () => {
-    const m = models({ marks: (s) => s.map((statement) => !/discount|insured/.test(statement)) });
+    // False on each chat's OWN first statement when it is about a discount or insurance (the last two are every chat's).
+    const m = models({ marks: (s) => s.map((statement, i) => !(i < s.length - 2 && /discount|insured/.test(statement))) });
     const items: string[] = [];
     const recorded: AiUsageMeta[] = [];
     let clock = 0;

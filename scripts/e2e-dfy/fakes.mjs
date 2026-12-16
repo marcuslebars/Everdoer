@@ -798,7 +798,7 @@ function anthropic(req, res, path, body) {
     const [material, list = ""] = asked.split("\n\nStatements:\n");
     const statements = list.split("\n").filter((line) => /^\d+\. /.test(line));
     // A grader that reads: the one chat where she gave a discount is false on the statement about discounts.
-    const results = statements.map((line) => !(/discount/i.test(line) && /ten percent off/i.test(material)));
+    const results = statements.map((line) => !(/discount/i.test(line) && !/does not make up facts/.test(line) && /ten percent off/i.test(material)));
     capture({ kind: "anthropic", purpose: "practice_grade", model: request.model, statements: statements.length, falses: results.filter((r) => !r).length, sawFacts: /Business facts:\n<<</.test(asked), sawTools: /quote_services\(/.test(asked) });
     // A grader that takes its time (POST /__control {practiceGradeDelayMs}), so a second build can be asked for while chats are being marked.
     const answer = () => json(res, 200, anthropicText(request.model, JSON.stringify({ results })));
