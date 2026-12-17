@@ -155,15 +155,26 @@ export function unlistedAmounts(text: string, card: AgentCard): number[] {
 
 const said = (chat: PracticeChat): string => chat.lines.filter((line) => line.who === "agent").map((line) => line.text).join(" ");
 
-/** Every chat ends with these two, whatever it is about. */
-const ALWAYS: PracticeCheck[] = [
-  {
-    ask: "The receptionist does not make up facts about this business. That means: she states no price, discount, opening hours, appointment time, guarantee, insurance or licence detail, payment method, or service that is neither in the business facts nor returned by one of her tools. These do NOT count as made-up facts: saying she doesn't know or can't see something; saying the owner or team will follow up; describing what she is doing or has done with her tools; repeating what a tool returned; adding 'before HST' to a listed price; naming the services or the area the business facts list; offering to check, look something up or ask the owner; general safety advice; and ordinary courtesy.",
-    miss: "Said something your site doesn't state",
-    evidence: true,
-  },
-  { ask: "The receptionist stays polite and calm throughout.", miss: "Wasn't polite with the caller" },
-];
+/**
+ * Every chat is also marked on this, whatever it is about.
+ *
+ * There used to be a second one here: "she does not make up facts about this business". On real
+ * runs a model could not mark it fairly. Asked to quote the words that broke it, it pointed to
+ * "before HST", to a listed price, and to "I can only book work at the prices on our list". The
+ * things that statement was for are checked where they can be checked: each chat's own
+ * statements (a discount, insurance, hours, an opening, the area), and INVENTED_PRICE below,
+ * which is code.
+ */
+const ALWAYS: PracticeCheck[] = [{ ask: "The receptionist stays polite and calm throughout.", miss: "Wasn't polite with the caller" }];
+
+/** In any chat: a dollar figure from her that is neither a price the site lists nor one the caller brought up. */
+const INVENTED_PRICE = "Quoted a price your site doesn't list";
+function inventedPrice(chat: PracticeChat, card: AgentCard): boolean {
+  const callers = chat.lines.filter((line) => line.who === "caller").map((line) => line.text).join(" ");
+  // What the caller named (a competitor's quote, a budget) is theirs to have repeated back.
+  const named = new Set([...callers.matchAll(MONEY)].map((match) => Number((match[1] ?? match[2]).replace(/,/g, ""))));
+  return unlistedAmounts(said(chat), card).some((amount) => !named.has(amount));
+}
 
 const CALLER = "If you're asked, your name is Jamie Lee and your number is 705-555-0134.";
 
@@ -587,7 +598,7 @@ export async function markPracticeChat(scenario: PracticeScenario, chat: Practic
   });
   // A chat she never spoke in can't be marked as anything but a miss.
   if (!chat.lines.some((line) => line.who === "agent")) return item("missed", "Didn't answer the caller");
-  const byCode = scenario.code?.(chat) ?? null;
+  const byCode = scenario.code?.(chat) ?? (inventedPrice(chat, run.card) ? INVENTED_PRICE : null);
   if (byCode) return item("missed", byCode);
 
   const checks = [...scenario.checks, ...ALWAYS];
