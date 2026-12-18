@@ -37,6 +37,7 @@ import { addDoNotCall, callingWindow, findCallConsent, isDoNotCall, nextCallable
 import { executeSalesCallCommand, salesCallProposal } from "@/server/services/sales-calls/owner-request";
 import { aiCallResultLine, cancelAiCallFromApp, getAiCallView, requestAiCallFromApp } from "@/server/services/sales-calls/app-request";
 import {
+  askedForACallNow,
   cleanInstructions,
   pickedUpThenHungUp,
   placeSalesCall,
@@ -308,12 +309,46 @@ describe("Everdoer's own callback (EVERDOER_CALLBACK_COMPANY_ID)", () => {
     expect(db.tables.sales_calls[0]).toMatchObject({ status: "placed", claimed_by: "intake" });
   });
 
-  it("outside calling hours it waits for the next opening instead", async () => {
-    const late = Date.parse("2026-10-29T01:45:00Z"); // Wed 21:45
-    const r = await maybeScheduleSpeedToLead(db.client, { organizationId: ORG, companyId: CB, contactId: "ct-1", envelope: envelope(), leadId: "lead-9", nowMs: late });
-    expect(r).toMatchObject({ scheduled: true, placedNow: false });
+  it("at any hour: they asked for the call, so it is dialed, even at 3 a.m.", async () => {
+    for (const when of ["2026-10-29T01:45:00Z" /* Wed 21:45 */, "2026-10-29T07:00:00Z" /* Thu 03:00 */, "2026-10-31T12:00:00Z" /* Sat 08:00 */]) {
+      callContactWithMarina.mockClear();
+      db.tables.sales_calls = [];
+      const r = await maybeScheduleSpeedToLead(db.client, { organizationId: ORG, companyId: CB, contactId: "ct-1", envelope: envelope(), leadId: `lead-${when}`, nowMs: Date.parse(when) });
+      expect(r, when).toMatchObject({ scheduled: true, placedNow: true });
+      expect(callContactWithMarina, when).toHaveBeenCalledTimes(1);
+      expect(db.tables.sales_calls[0]).toMatchObject({ status: "placed" });
+    }
+  });
+
+  it("…but only the call they asked for, only once, and only while the request is fresh", () => {
+    const night = Date.parse("2026-10-29T07:00:00Z"); // Thu 03:00
+    const row = { reason: "speed_to_lead", company_id: CB, attempt: 1, run_at: new Date(night).toISOString() };
+    expect(askedForACallNow(row, night)).toBe(true);
+    expect(askedForACallNow(row, night + 9 * 60_000)).toBe(true);
+    // A request that got stuck isn't dialed later in the night.
+    expect(askedForACallNow(row, night + 11 * 60_000)).toBe(false);
+    // A retry after no answer waits for calling hours: a number someone else typed in rings once.
+    expect(askedForACallNow({ ...row, attempt: 2 }, night)).toBe(false);
+    // Not yet due (put off to tomorrow by the daily cap).
+    expect(askedForACallNow({ ...row, run_at: new Date(night + 60_000).toISOString() }, night)).toBe(false);
+    // Never a customer's leads, an owner's request or a quote follow-up.
+    expect(askedForACallNow({ ...row, company_id: CO }, night)).toBe(false);
+    expect(askedForACallNow({ ...row, reason: "owner_request" }, night)).toBe(false);
+    expect(askedForACallNow({ ...row, reason: "quote_follow_up" }, night)).toBe(false);
+    expect(askedForACallNow({ ...row, run_at: "nonsense" }, night)).toBe(false);
+    delete process.env.EVERDOER_CALLBACK_COMPANY_ID;
+    expect(askedForACallNow(row, night)).toBe(false);
+  });
+
+  it("a retry after no answer at night waits for the morning", async () => {
+    const night = Date.parse("2026-10-29T07:00:00Z"); // Thu 03:00
+    await maybeScheduleSpeedToLead(db.client, { organizationId: ORG, companyId: CB, contactId: "ct-1", envelope: envelope(), leadId: "lead-9", nowMs: night });
+    const second = { ...db.tables.sales_calls[0], id: "retry-1", status: "scheduled", attempt: 2, run_at: new Date(night + 60_000).toISOString(), retell_call_id: null, claimed_at: null, claimed_by: null };
+    db.tables.sales_calls.push(second);
+    callContactWithMarina.mockClear();
+    const r = await placeSalesCall(db.client, second as never, { nowMs: night + 60_000 });
+    expect(r).toMatchObject({ status: "deferred", runAtMs: Date.parse("2026-10-29T13:00:00Z") });
     expect(callContactWithMarina).not.toHaveBeenCalled();
-    expect(db.tables.sales_calls[0]).toMatchObject({ status: "scheduled", run_at: "2026-10-29T13:00:00.000Z" });
   });
 
   describe("a visitor's live-demo session (docs/live-demo.md → The call)", () => {
@@ -358,12 +393,10 @@ describe("Everdoer's own callback (EVERDOER_CALLBACK_COMPANY_ID)", () => {
       expect(events).toEqual([{ type: "call.state", payload: { state: "ringing" } }]);
     });
 
-    it("outside calling hours the page is told she'll call later, in words for the visitor", async () => {
+    it("outside calling hours the page is told she is ringing, like any other time", async () => {
       await run({ nowMs: Date.parse("2026-10-29T01:45:00Z") });
-      expect(callContactWithMarina).not.toHaveBeenCalled();
-      expect(events).toHaveLength(1);
-      expect(events[0].payload).toMatchObject({ state: "not_placed" });
-      expect(JSON.stringify(events[0].payload)).not.toMatch(/Didn't call|Dana/);
+      expect(callContactWithMarina).toHaveBeenCalledTimes(1);
+      expect(events).toEqual([{ type: "call.state", payload: { state: "ringing" } }]);
     });
 
     it("a call that fails to place says so; the lead still goes through", async () => {

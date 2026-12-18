@@ -454,7 +454,8 @@ on the call, ended, or why it wasn't placed.
 
 ### Rules
 
-- **The call is not changed.** Same consent wording, same do-not-call list, same calling hours,
+- **The call is not changed.** Same consent wording, same do-not-call list, same calling hours
+  rule (a call the visitor asks for is dialed at any hour, first attempt only: docs/sales-calls.md),
   same daily cap, same prompt, same agent. This only tells a page what the call is doing.
 - **The page can't be told about a call that isn't its own.** The webhook finds the session
   from the queued call's id, which the server put in the call's metadata when it placed it. The
