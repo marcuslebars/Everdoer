@@ -269,9 +269,30 @@ export async function decideDial(admin: AdminClient, row: SalesCallRow, inputs: 
   }
   if (!inputs.businessNumber) return { kind: "skip", reason: "no_business_number" };
   if ((row.reason === "speed_to_lead" || (row.reason === "quote_follow_up" && !ownerAsked(row))) && (await alreadyInTouch(admin, row))) return { kind: "skip", reason: "already_in_touch" };
-  const window = callingWindow(nowMs, inputs.timeZone, inputs.settings.anyTime);
+  const window = callingWindow(nowMs, inputs.timeZone, inputs.settings.anyTime || askedForACallNow(row, nowMs));
   if (!window.open) return { kind: "defer", runAtMs: window.nextOpenMs };
   return { kind: "dial" };
+}
+
+/** How long after "call me now" a call still counts as the one they asked for. */
+export const CALL_ME_NOW_FRESH_MS = 10 * 60_000;
+
+/**
+ * Did this person just press "Have Everly call me now" on Everdoer's own site? Then the call is
+ * the one they asked for, whatever the hour: calling hours are for calls nobody is waiting on.
+ * Kept narrow on purpose:
+ *   - only Everdoer's own callback company (never a customer's leads);
+ *   - only the first attempt (a retry after no answer waits for calling hours, so a number typed
+ *     in by someone else rings once, not all night);
+ *   - only while the request is fresh (a row that got stuck, or was put off to tomorrow by the
+ *     daily cap, isn't dialed in the small hours).
+ * Consent, do-not-call and the daily cap all still apply. PURE given the environment.
+ */
+export function askedForACallNow(row: Pick<SalesCallRow, "reason" | "company_id" | "attempt" | "run_at">, nowMs: number): boolean {
+  if (row.reason !== "speed_to_lead" || !isEverdoerCallbackCompany(row.company_id) || row.attempt > 1) return false;
+  // Their request is queued for the moment they asked (speed-to-lead.ts), so "due just now" is "asked just now".
+  const due = Date.parse(row.run_at);
+  return Number.isFinite(due) && nowMs - due >= 0 && nowMs - due <= CALL_ME_NOW_FRESH_MS;
 }
 
 /**

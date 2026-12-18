@@ -5,6 +5,8 @@
  *     10:00–18:00, in the business's time zone (its customers are local). A call is only started
  *     with at least CALL_END_MARGIN_MIN left in the window. A business that turns on "any time"
  *     (sales_call_settings.anyTime) skips this rule: the owner's choice, off by default.
+ *     So does the one call a visitor asks for with "call me now" on Everdoer's own site
+ *     (queue.ts → askedForACallNow): first attempt only, while the request is fresh.
  *   - Express consent to automated calls to THIS number (call_consents): an AI voice that calls
  *     to sell is treated as an automatic dialing-announcing device, which needs express consent.
  *   - The internal do-not-call list (do_not_call): a "don't call me" is kept 3 years + 14 days.
