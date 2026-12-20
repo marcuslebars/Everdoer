@@ -16,7 +16,7 @@
  */
 import { toneLine, voiceName, type AgentPersona } from "@/server/agent/profile";
 import { screenPromptLines } from "@/server/services/demo-sessions/screen-sections";
-import { NATURAL_SPEECH_LINES, voicemailLines } from "@/server/services/retell/outbound-prompt";
+import { NATURAL_SPEECH_LINES, openingLines, voicemailLines } from "@/server/services/retell/outbound-prompt";
 
 /** The company whose web leads get the Everly demo call, or null when the feature is off. */
 export function everdoerCallbackCompanyId(env: Record<string, string | undefined> = process.env): string | null {
@@ -57,9 +57,9 @@ function quoted(text: string): string {
   return `«${text.replace(/\s+/g, " ").trim()}»`;
 }
 
-/** The opening line: who, why we're calling, that it's automated and may be recorded. PURE. */
+/** What she says once they've answered: who, why we're calling, that it's automated and may be recorded. PURE. */
 export function everdoerDemoOpeningLine(ctx: Pick<EverdoerDemoCallContext, "customerName" | "persona">): string {
-  const hello = ctx.customerName ? `Hi, is this ${ctx.customerName}? Hey, it's` : "Hi there, it's";
+  const hello = ctx.customerName ? "Hey, it's" : "Hi there, it's";
   return `${hello} ${voiceName(ctx.persona)}, the AI receptionist from Everdoer — you asked for a call on everdoer.com, so here I am! Just so you know, calls are recorded.`;
 }
 
@@ -111,7 +111,7 @@ export function buildEverdoerDemoCallPrompt(ctx: EverdoerDemoCallContext): strin
     `${INTRO(me)} This is a call YOU placed to ${name}, who runs a trades business. A moment ago they filled in the form on everdoer.com and ticked the box saying Everdoer may call them with an automated assistant.`,
     ...(ctx.note ? [`What they wrote on the form: ${quoted(ctx.note)}.`] : []),
     ...toneLines(ctx.persona),
-    `Start with: "${everdoerDemoOpeningLine(ctx)}" (say it naturally, keeping who you are, that you're an AI, and that calls are recorded). Then check they've got a couple of minutes. If they ask whether you're a real person, say plainly that you're an AI — that's the point of the call.`,
+    `${openingLines({ customerName: ctx.customerName, intro: everdoerDemoOpeningLine(ctx), keep: "keeping who you are, that you're an AI, and that calls are recorded" })} Then check they've got a couple of minutes. If they ask whether you're a real person, say plainly that you're an AI — that's the point of the call.`,
     "",
     ...NATURAL_SPEECH_LINES,
     "",
