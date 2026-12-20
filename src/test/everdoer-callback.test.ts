@@ -56,8 +56,27 @@ describe("the demo prompt", () => {
 
   it("opens as Everly, says why, says it's automated and may be recorded", () => {
     const line = everdoerDemoOpeningLine(base);
-    expect(line).toBe("Hi, is this Dana? Hey, it's Everly, the AI receptionist from Everdoer — you asked for a call on everdoer.com, so here I am! Just so you know, calls are recorded.");
-    expect(buildEverdoerDemoCallPrompt(base)).toContain(`Start with: "${line}" (say it naturally`);
+    expect(line).toBe("Hey, it's Everly, the AI receptionist from Everdoer — you asked for a call on everdoer.com, so here I am! Just so you know, calls are recorded.");
+    expect(buildEverdoerDemoCallPrompt(base)).toContain(`once they have answered: say "${line}" (say it naturally`);
+  });
+
+  it("asks who she's speaking to and waits for the answer before introducing herself", () => {
+    const prompt = buildEverdoerDemoCallPrompt(base);
+    // The question is her whole first turn: it used to run straight into the introduction, so she talked over the answer.
+    expect(prompt).toContain('Step one: say only "Hi, is this Dana?" and then stop talking. That question is your whole first turn');
+    expect(prompt).toContain("Wait for them to answer, even if it takes a few seconds.");
+    expect(prompt).not.toContain("Hi, is this Dana? Hey");
+    expect(prompt.indexOf("Hi, is this Dana?")).toBeLessThan(prompt.indexOf("Hey, it's Everly"));
+    // Still says who she is, that she's an AI and that calls are recorded, right after.
+    expect(prompt).toContain("keeping who you are, that you're an AI, and that calls are recorded");
+    // Someone else picks up, or they ask who's calling, or nobody speaks.
+    expect(prompt).toContain('If they answer with a question ("who\'s this?", "who\'s calling?"), go straight to step two.');
+    expect(prompt).toContain("If they say it isn't Dana, say who you are, then ask whether Dana is around.");
+    expect(prompt).toContain('If you hear nothing at all, say "Hello?" once and wait again.');
+    // With no name there is no question to wait on: one opening line, as before.
+    const nameless = buildEverdoerDemoCallPrompt({ ...base, customerName: null });
+    expect(nameless).toContain('Start with: "Hi there, it\'s Everly, the AI receptionist from Everdoer');
+    expect(nameless).not.toContain("Step one");
   });
 
   it("says nothing of screens unless the call was asked for from a page with a session", () => {

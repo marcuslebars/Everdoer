@@ -695,7 +695,7 @@ describe("the sales prompt, agent and outbound tool requests", () => {
       attempt: 1,
     });
     expect(salesOpeningLine({ companyName: "Northshore Home", customerName: null })).toBe("Hi there, it's Everly with Northshore Home. Just so you know, calls are recorded.");
-    expect(salesOpeningLine({ companyName: "Northshore Home", customerName: "Kim", persona: { name: "Marina", tone: null } })).toBe("Hi, is this Kim? Hey, it's Marina with Northshore Home. Just so you know, calls are recorded.");
+    expect(salesOpeningLine({ companyName: "Northshore Home", customerName: "Kim", persona: { name: "Marina", tone: null } })).toBe("Hey, it's Marina with Northshore Home. Just so you know, calls are recorded.");
     expect(prompt).toContain("How to talk (this matters as much as what you say):");
     expect(prompt).toContain("You don't need to say you're an AI unless it comes up, but never claim or pretend to be a person");
     expect(prompt).toContain("say plainly that you're Northshore Home's AI assistant");
@@ -1074,7 +1074,8 @@ describe("the owner's name on calls", () => {
     expect(prompt).toContain("Marcus's instructions for this call: «Ask how the shrink wrap went.»");
     expect(prompt).toContain("tell them Marcus will call them back");
     expect(prompt).not.toMatch(/tell them the owner/);
-    expect(prompt).toContain('Start with: "Hi, is this Kim? Hey, it\'s Marina with A1 Marine Care. Just so you know, calls are recorded."');
+    expect(prompt).toContain('say only "Hi, is this Kim?" and then stop talking.');
+    expect(prompt).toContain('once they have answered: say "Hey, it\'s Marina with A1 Marine Care. Just so you know, calls are recorded."');
     expect(prompt).not.toContain("the AI assistant over at");
   });
 

@@ -86,10 +86,26 @@ export function defaultOutboundBrief(companyName: string, who: string): OwnerCal
   };
 }
 
-/** The agent's opening line (the global outbound agent has no begin message; the prompt sets it). */
+/**
+ * How a call we place opens. When we know who we're calling, the opening is a question ("Hi, is
+ * this Dana?") and then a pause: she says nothing more until they have answered. Run together
+ * with her introduction (as it used to be), she asked and then talked straight over the answer.
+ * `intro` is what she says once they have answered; `keep` is what must survive her rewording.
+ * PURE.
+ */
+export function openingLines(input: { customerName: string | null | undefined; intro: string; keep: string }): string {
+  if (!input.customerName) return `Start with: "${input.intro}" (say it naturally, ${input.keep}).`;
+  return [
+    `Open in two steps. Step one: say only "Hi, is this ${input.customerName}?" and then stop talking. That question is your whole first turn: do not add your name, the business or anything else to it. Wait for them to answer, even if it takes a few seconds.`,
+    `Step two, once they have answered: say "${input.intro}" (say it naturally, ${input.keep}).`,
+    `If they answer with a question ("who's this?", "who's calling?"), go straight to step two. If they say it isn't ${input.customerName}, say who you are, then ask whether ${input.customerName} is around. If you hear nothing at all, say "Hello?" once and wait again.`,
+  ].join(" ");
+}
+
+/** What the agent says once they've answered (the global outbound agent has no begin message; the prompt sets it). */
 export function outboundOpeningLine(ctx: Pick<OutboundCallContext, "companyName" | "customerName" | "persona">): string {
   const me = `it's ${voiceName(ctx.persona)} with ${ctx.companyName}`;
-  return ctx.customerName ? `Hi, is this ${ctx.customerName}? Hey, ${me}.` : `Hi there, ${me}.`;
+  return ctx.customerName ? `Hey, ${me}.` : `Hi there, ${me}.`;
 }
 
 function quoted(text: string): string {
@@ -101,7 +117,7 @@ export function buildOutboundCallPrompt(ctx: OutboundCallContext, brief: OwnerCa
   const lines = [
     `You are ${voiceName(ctx.persona)}, the AI phone assistant calling on behalf of ${ctx.companyName}. This is a call YOU placed to ${ctx.customerName ?? "a customer"}.`,
     ...(toneLine(ctx.persona) ? [toneLine(ctx.persona) as string] : []),
-    `Start with: "${outboundOpeningLine(ctx)}" (say it naturally, keeping your name and the business). ${aiHonestyLine(ctx.companyName)} If they ask about recording, tell them the call may be recorded.`,
+    `${openingLines({ customerName: ctx.customerName, intro: outboundOpeningLine(ctx), keep: "keeping your name and the business" })} ${aiHonestyLine(ctx.companyName)} If they ask about recording, tell them the call may be recorded.`,
     ...ownerNameLines(ctx),
     "",
     ...NATURAL_SPEECH_LINES,
@@ -183,10 +199,10 @@ function ownerInstructions(text: string): string {
   return `«${clean}»`;
 }
 
-/** The sales call's opening line: who, that it's automated, that it may be recorded. PURE. */
+/** What the sales call says once they've answered: who, and that it may be recorded. PURE. */
 export function salesOpeningLine(ctx: Pick<SalesCallContext, "companyName" | "customerName" | "persona">): string {
   const me = `it's ${voiceName(ctx.persona)} with ${ctx.companyName}`;
-  const hello = ctx.customerName ? `Hi, is this ${ctx.customerName}? Hey, ${me}` : `Hi there, ${me}`;
+  const hello = ctx.customerName ? `Hey, ${me}` : `Hi there, ${me}`;
   return `${hello}. Just so you know, calls are recorded.`;
 }
 
@@ -252,7 +268,7 @@ export function buildSalesCallPrompt(ctx: SalesCallContext): string {
   const lines = [
     `You are ${voiceName(ctx.persona)}, the AI phone assistant for ${ctx.companyName}. This is a call YOU placed to ${name}. ${why}`,
     ...(toneLine(ctx.persona) ? [toneLine(ctx.persona) as string] : []),
-    `Start with: "${salesOpeningLine(ctx)}" (say it naturally, keeping your name, the business, and that calls are recorded). Then say why you're calling in a few casual words${ctx.reason === "speed_to_lead" ? " (they asked about it a moment ago)" : quote ? ` ("just following up on the quote ${ownerRef(ctx)} sent over")` : ""} and check it's an OK time. ${aiHonestyLine(ctx.companyName)}`,
+    `${openingLines({ customerName: ctx.customerName, intro: salesOpeningLine(ctx), keep: "keeping your name, the business, and that calls are recorded" })} Then say why you're calling in a few casual words${ctx.reason === "speed_to_lead" ? " (they asked about it a moment ago)" : quote ? ` ("just following up on the quote ${ownerRef(ctx)} sent over")` : ""} and check it's an OK time. ${aiHonestyLine(ctx.companyName)}`,
     ...ownerNameLines(ctx),
     "",
     ...NATURAL_SPEECH_LINES,
