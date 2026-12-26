@@ -169,23 +169,30 @@ describe("createAndSendSetupIntake", () => {
     expect(out.status).toBe("failed");
   });
 
-  it("bought at night: no text until 08:00 (the welcome email has the link); an email copy only if the welcome email failed", async () => {
+  it("bought at night: the text goes straight away, like any other hour (the welcome page says \"we just texted you\")", async () => {
     const NIGHT = NOON_MS + 12 * 3_600_000; // midnight Toronto
     const out = await createAndSendSetupIntake(admin, { organizationId: ORG, companyId: COMPANY, emailBackup: "if_sms_fails" }, { deliver, now: () => NIGHT });
-    expect(out).toMatchObject({ status: "queued", email: false });
-    expect(deliver).not.toHaveBeenCalled();
-    expect(intakes()[0]).toMatchObject({ status: "pending", send_attempts: 0 });
-    // Welcome email failed → the email copy goes now, still no text.
-    intakes()[0].created_at = new Date(NIGHT - 3_600_000).toISOString();
-    const backup = await createAndSendSetupIntake(admin, { organizationId: ORG, companyId: COMPANY, emailBackup: "always" }, { deliver, now: () => NIGHT });
-    expect(backup).toMatchObject({ status: "queued", email: true });
-    expect(deliver.mock.calls.map(([m]) => m.channel)).toEqual(["email"]);
-    expect(intakes()[0]).toMatchObject({ status: "pending", last_error: null });
-    // Next morning → the retry sweep texts it.
+    expect(out).toMatchObject({ status: "sent", sms: true, email: false });
+    expect(deliver.mock.calls.map(([m]) => m.channel)).toEqual(["sms"]);
+    expect(intakes()[0]).toMatchObject({ status: "sent", send_attempts: 1 });
+    // Once only: a second provisioning pass the same night sends nothing more.
+    const again = await createAndSendSetupIntake(admin, { organizationId: ORG, companyId: COMPANY, emailBackup: "if_sms_fails" }, { deliver, now: () => NIGHT + 60_000 });
+    expect(again.status).toBe("already_sent");
+    expect(deliver).toHaveBeenCalledTimes(1);
+  });
+
+  it("a text that fails at night is retried from 08:00, not through the night", async () => {
+    const NIGHT = NOON_MS + 12 * 3_600_000;
+    deliver.mockImplementation(async (input) => ({ status: input.channel === "sms" ? "failed" : "sent", reason: "Twilio rejected", body: input.body }));
+    const out = await createAndSendSetupIntake(admin, { organizationId: ORG, companyId: COMPANY, emailBackup: "if_sms_fails" }, { deliver, now: () => NIGHT });
+    expect(out.status).toBe("failed");
     deliver.mockClear();
+    deliver.mockImplementation(async (input) => ({ status: "sent", body: input.body }));
+    intakes()[0].created_at = new Date(NIGHT - 60_000).toISOString();
     intakes()[0].updated_at = new Date(NIGHT - 3_600_000).toISOString();
-    const morning = NOON_MS + 20 * 3_600_000 + 5 * 60_000;
-    expect(await processPendingIntakeSends(admin, { nowMs: morning }, { deliver })).toEqual({ attempted: 1, sent: 1 });
+    expect((await processPendingIntakeSends(admin, { nowMs: NIGHT + 30 * 60_000 }, { deliver })).attempted).toBe(0);
+    const MORNING = NIGHT + 8.5 * 3_600_000; // 08:30 Toronto
+    expect((await processPendingIntakeSends(admin, { nowMs: MORNING }, { deliver })).sent).toBe(1);
     expect(deliver.mock.calls.map(([m]) => m.channel)).toEqual(["sms"]);
   });
 

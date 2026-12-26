@@ -182,8 +182,6 @@ export type EmailBackupMode = "always" | "if_sms_fails" | "never";
 
 export type IntakeSendOutcome =
   | { status: "sent"; sms: boolean; email: boolean; url: string; quietHours?: boolean }
-  /** Outside 08:00–21:00 their time: the text waits for the retry sweep (from 08:00). */
-  | { status: "queued"; email: boolean; url: string }
   | { status: "texts_stopped"; url: string }
   | { status: "already_sent"; url: string }
   | { status: "failed"; error: string; url: string }
@@ -310,7 +308,7 @@ async function deliverClaimed(
 
 /**
  * Create (once) and send the buyer their quick-setup link: a text from the platform number
- * plus an email backup. Idempotent — an intake already sent is not re-sent. A failure is
+ * plus an email backup, at whatever hour they bought. Idempotent — an intake already sent is not re-sent. A failure is
  * recorded (last_error, status stays 'pending') for processPendingIntakeSends to retry;
  * it never throws for a delivery problem.
  */
@@ -324,17 +322,8 @@ export async function createAndSendSetupIntake(
   if (intake.status !== "pending") return { status: "already_sent", url };
   if (intake.send_attempts >= MAX_SEND_ATTEMPTS) return { status: "failed", error: intake.last_error ?? "gave up", url };
   if (await loadOwnerTextBlock(admin, intake.organization_id, intake.company_id)) return { status: "texts_stopped", url };
-  const company = await loadCompany(admin, intake.organization_id, intake.company_id);
-  if (!inLiveWindow(company.timezone || FALLBACK_TIMEZONE, deps.now())) {
-    // Bought at night: no text now — processPendingIntakeSends sends it from 08:00 their time
-    // (the welcome email already carries the link). Only when the welcome email failed does an
-    // email copy go now.
-    if ((input.emailBackup ?? "always") !== "always") return { status: "queued", email: false, url };
-    const claimed = await claimSendAttempt(admin, intake, deps.now());
-    if (!claimed) return { status: "busy", url };
-    const out = await deliverClaimed(admin, claimed, url, brand, "always", deps, false);
-    return { status: "queued", email: out.status === "sent" && out.email, url };
-  }
+  // Any hour: this text answers a purchase made seconds ago, and the welcome page says "we just
+  // texted you". Retries of a failed send and the operator's resend keep to 08:00-21:00.
   const claimed = await claimSendAttempt(admin, intake, deps.now());
   if (!claimed) return { status: "busy", url };
   return deliverClaimed(admin, claimed, url, brand, input.emailBackup ?? "always", deps);
