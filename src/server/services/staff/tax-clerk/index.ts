@@ -13,6 +13,7 @@
  * Sweeps: tax_clerk:hst, tax_clerk:nudges. Off for house orgs unless switched on (settings.ts).
  * Prepared figures only: nothing is ever filed with CRA.
  */
+import { withoutSettingUp } from "@/server/services/done-for-you/setting-up";
 import type { AdminClient } from "@/server/services/front-desk/contracts";
 import { emptyRole, type StaffRoleModule, type StaffSweep } from "@/server/services/staff/types";
 import { ACCOUNTANT_PACKET_KIND } from "./approvals";
@@ -53,7 +54,8 @@ export const TAX_CLERK_SWEEPS: StaffSweep[] = [
     name: "tax_clerk:nudges",
     intervalMs: 15 * 60_000,
     run: async (admin, nowMs) => {
-      const companies = (await companiesFor(admin, nowMs)).filter((c) => c.settings.receipts.enabled && c.ownerPhone);
+      // Tips and nudges wait until a new business is live; HST deadlines above do not.
+      const companies = await withoutSettingUp(admin, nowMs, (await companiesFor(admin, nowMs)).filter((c) => c.settings.receipts.enabled && c.ownerPhone));
       if (companies.length) await sweepNudges(admin, nowMs, companies);
     },
   },

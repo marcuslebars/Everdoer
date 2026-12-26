@@ -3,6 +3,7 @@
  * review reply drafts, and weekly Google listing post drafts. Every one waits for the owner's
  * Y by text (approval kinds marketing_campaign, review_reply, google_post).
  */
+import { withoutSettingUp } from "@/server/services/done-for-you/setting-up";
 import { marketerActiveFor } from "@/server/services/staff/marketer/settings";
 import { executeMarketingCampaign, MARKETING_CAMPAIGN_KIND, sendCampaignBatches, sweepMonthlyWinBack } from "@/server/services/staff/marketer/campaigns";
 import { defaultMarketerDeps } from "@/server/services/staff/marketer/deps";
@@ -44,7 +45,8 @@ export const marketerRole: StaffRoleModule = {
       intervalMs: 60 * 60_000,
       run: async (admin, nowMs) => {
         const at = { ...deps, now: () => nowMs };
-        const companies = await listMarketingCompanies(admin);
+        // Drafts and their owner texts wait until a new business is live (done-for-you/setting-up.ts).
+        const companies = await withoutSettingUp(admin, nowMs, await listMarketingCompanies(admin));
         await sweepMonthlyWinBack(admin, at, companies);
         await sweepGoogleReviews(admin, at, companies);
         await sweepGooglePosts(admin, at, companies);

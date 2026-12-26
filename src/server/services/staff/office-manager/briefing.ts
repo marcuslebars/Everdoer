@@ -13,6 +13,7 @@
  * briefingTakesMoneyAlert); its untold items ride in the briefing and are marked reported only
  * once the briefing went out (only the ones that fit).
  */
+import { withoutSettingUp } from "@/server/services/done-for-you/setting-up";
 import { EVERDOER_BRAND } from "@/lib/platform-brand";
 import type { AdminClient } from "@/server/services/front-desk/contracts";
 import { ctxFor, sendOwnerSms, signaturePrefix } from "@/server/services/owner-channel/common";
@@ -170,8 +171,8 @@ async function rowsForToday(admin: AdminClient, due: Array<{ company: BriefingCo
 
 /** Scheduler pass: every company whose briefing is due now (set time → 11:00 local, briefing day). */
 export async function runMorningBriefings(admin: AdminClient, nowMs: number = Date.now(), deps: BriefingDeps = defaultBriefingDeps): Promise<BriefingOutcome[]> {
-  const due = (await loadBriefingCompanies(admin))
-    .filter((c) => c.ownerPhone && briefingDue(c.settings, nowMs, c.timeZone))
+  // A business still being set up hears about its setup only (done-for-you/setting-up.ts).
+  const due = (await withoutSettingUp(admin, nowMs, (await loadBriefingCompanies(admin)).filter((c) => c.ownerPhone && briefingDue(c.settings, nowMs, c.timeZone))))
     .map((company) => ({ company, today: localDate(new Date(nowMs), company.timeZone) }));
   if (due.length === 0) return [];
   const existing = await rowsForToday(admin, due);
