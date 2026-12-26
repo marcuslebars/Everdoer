@@ -30,6 +30,15 @@ never within 3 hours of purchase or of a quick-setup / forwarding text, and stop
 they're live. Not live 24 hours after purchase → Marcus (or a closer) gets "Call <name>" and
 finishes it from the concierge console.
 
+Until they are live they hear about setup only. The routine texts a running business gets are
+held for a business that is provisioned and not yet live, for at most 14 days after it was
+provisioned (`done-for-you/setting-up.ts`): the morning briefing, the marketer's Google post,
+review-reply and monthly win-back drafts, and the tax clerk's tips and nudges. HST deadline
+reminders and anything about an event (a call, a customer's text, an approval they asked for)
+are not held. Before this (found on the Nov 2026 test purchase) a buyer got "Morning - all
+quiet…" one minute after paying, a Google post draft five minutes later and a failed win-back
+notice within the hour.
+
 What they never get: the 8-step wizard, a "connect Stripe" chase, two texts for the same moment
 (a forwarding pass that makes them live sends only "You're live", not also "✅ text-back is
 live"), or the page link twice.

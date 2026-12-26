@@ -31,6 +31,7 @@ import { decideApproval } from "@/server/services/owner-channel/approvals";
 import { runDailyMoneyAlerts } from "@/server/services/staff/bookkeeper/daily-alert";
 import type { Forecast, WeatherProvider } from "@/server/services/staff/dispatcher/weather";
 import { clearWeatherMemoryCache } from "@/server/services/staff/dispatcher/weather";
+import { resetSettingUpCache } from "@/server/services/done-for-you/setting-up";
 import { officeManagerRole } from "@/server/services/staff/office-manager";
 import { runMorningBriefings } from "@/server/services/staff/office-manager/briefing";
 import { clock, composeBriefing, gsmPlain, MAX_BRIEFING_SEPTETS, sentence, septets, waitingLine, type BriefingInput } from "@/server/services/staff/office-manager/compose";
@@ -201,6 +202,7 @@ beforeEach(() => {
   delete process.env.WEATHER_PROVIDER;
   h.userId = "u-owner";
   clearWeatherMemoryCache();
+  resetSettingUpCache();
   sendSms.mockReset();
   sendSms.mockImplementation(() => Promise.resolve({ sid: `SM${Math.random().toString(36).slice(2, 8)}` }));
   seed();
@@ -503,6 +505,29 @@ describe("morning briefing sweep", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("a business still being set up gets no briefing; it starts once it is live, or 14 days after it was set up", async () => {
+    const purchase = { id: "p1", organization_id: ORG, status: "provisioned", live_at: null as string | null, provisioned_at: "2026-10-13T10:00:00Z" };
+    rows("crankleads_purchases").push(purchase);
+    await run();
+    expect(sendSms).not.toHaveBeenCalled();
+    expect(rows("owner_briefings")).toHaveLength(0);
+
+    // Live: the briefing goes out the same morning.
+    resetSettingUpCache();
+    purchase.live_at = "2026-10-13T10:30:00Z";
+    await run();
+    expect(smsTo(OWNER)).toHaveLength(1);
+  });
+
+  it("a buyer who never went live is a running business after 14 days; a purchase that is not set up yet holds nobody", async () => {
+    rows("crankleads_purchases").push(
+      { id: "p-old", organization_id: ORG, status: "provisioned", live_at: null, provisioned_at: "2026-09-28T10:00:00Z" },
+      { id: "p-unpaid", organization_id: null, status: "checkout_created", live_at: null, provisioned_at: null },
+    );
+    await run();
+    expect(smsTo(OWNER)).toHaveLength(1);
   });
 
   it("a paused company gets nothing", async () => {
