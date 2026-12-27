@@ -15,6 +15,7 @@
 import { buildDemoScreenTools } from "@/server/services/demo-sessions/screen";
 import type { RetellClient } from "@/server/services/retell/provision";
 import { buildReceptionistTools } from "@/server/services/retell/receptionist-tools";
+import { isSpeechToSpeechModel, modelFields } from "@/server/services/voice/retell-models";
 
 export const SALES_AGENT_NAME = "Sales calls (speed-to-lead)";
 
@@ -53,7 +54,32 @@ export interface SalesAgentConfigInput {
   baseUrl: string;
   /** RETELL_FUNCTION_SECRET — sent as each tool's auth header. */
   functionSecret: string;
-  voiceId?: string;
+  /**
+   * The model to put the agent on (`--model`), e.g. grok-voice-3.0. Unset: a new agent gets
+   * SALES_AGENT_DEFAULT_MODEL, an existing one keeps the model it has.
+   */
+  model?: string | null;
+  /**
+   * The voice (`--voice`). Unset: a new agent gets the default voice for its model; an existing
+   * one keeps its voice, unless `model` moves it to a speech-to-speech model, which only speaks
+   * with its own voices (then SALES_AGENT_S2S_VOICE).
+   */
+  voiceId?: string | null;
+}
+
+/** A new agent's model when none is asked for. */
+export const SALES_AGENT_DEFAULT_MODEL = "gpt-4.1";
+/** A new text-model agent's voice. */
+export const SALES_AGENT_TEXT_VOICE = "11labs-Adrian";
+/** The voice a speech-to-speech agent gets when none is named: one of grok-voice's own (the message agent's). */
+export const SALES_AGENT_S2S_VOICE = "xai-Liora";
+
+/** The model and voice this run sets, or null for each one it leaves as it is. PURE. */
+export function salesAgentModelAndVoice(input: Pick<SalesAgentConfigInput, "model" | "voiceId">, options: { update: boolean }): { model: string | null; voiceId: string | null } {
+  const asked = input.model?.trim() || null;
+  const model = asked ?? (options.update ? null : SALES_AGENT_DEFAULT_MODEL);
+  const voiceId = input.voiceId?.trim() || (isSpeechToSpeechModel(model) ? SALES_AGENT_S2S_VOICE : options.update ? null : SALES_AGENT_TEXT_VOICE);
+  return { model, voiceId };
 }
 
 /** The sales tools, taken from the receptionist's (same routes, same secret header). PURE. */
@@ -72,9 +98,10 @@ export function buildSalesAgentTools(input: SalesAgentConfigInput): Array<Record
 
 export function buildSalesAgentConfig(input: SalesAgentConfigInput): { llm: Record<string, unknown>; agent: (llmId: string) => Record<string, unknown> } {
   const base = input.baseUrl.replace(/\/+$/, "");
+  const { model, voiceId } = salesAgentModelAndVoice(input, { update: false });
   return {
     llm: {
-      model: "gpt-4.1",
+      ...modelFields(model),
       start_speaker: "agent",
       // No begin message: the per-call prompt dictates the opening line.
       general_prompt: "{{system_prompt}}",
@@ -84,7 +111,7 @@ export function buildSalesAgentConfig(input: SalesAgentConfigInput): { llm: Reco
     agent: (llmId: string) => ({
       agent_name: SALES_AGENT_NAME,
       response_engine: { type: "retell-llm", llm_id: llmId },
-      voice_id: input.voiceId ?? "11labs-Adrian",
+      voice_id: voiceId,
       language: "en-US",
       webhook_url: `${base}/api/retell/webhook`,
       post_call_analysis_data: SALES_AGENT_ANALYSIS_FIELDS,
@@ -102,15 +129,22 @@ export function buildSalesAgentConfig(input: SalesAgentConfigInput): { llm: Reco
  * What an UPDATE sends: only what the code owns (prompt passthrough, tools, webhook, the
  * post-call analysis the outcome text reads). The voice, model and conversation feel (voice,
  * speed, temperature, responsiveness, interruption sensitivity, backchannel, model…) are set at
- * creation and then left to the Retell dashboard, so tuning there isn't undone by a re-run. PURE.
+ * creation and then left to the Retell dashboard, so tuning there isn't undone by a re-run.
+ * The exception is a model or voice this run was asked for (`set`): those are sent. PURE.
  */
-export function salesAgentManagedFields(config: ReturnType<typeof buildSalesAgentConfig>, llmId: string): { llm: Record<string, unknown>; agent: Record<string, unknown> } {
-  const { model: _model, ...llm } = config.llm;
+export function salesAgentManagedFields(
+  config: ReturnType<typeof buildSalesAgentConfig>,
+  llmId: string,
+  set: { model: string | null; voiceId: string | null } = { model: null, voiceId: null },
+): { llm: Record<string, unknown>; agent: Record<string, unknown> } {
+  const { model: _model, model_config: _modelConfig, ...rest } = config.llm;
+  const llm = { ...rest, ...modelFields(set.model) };
   const full = config.agent(llmId);
   const agent = {
     response_engine: full.response_engine,
     webhook_url: full.webhook_url,
     post_call_analysis_data: full.post_call_analysis_data,
+    ...(set.voiceId ? { voice_id: set.voiceId } : {}),
   };
   return { llm, agent };
 }
@@ -143,13 +177,15 @@ export async function ensureSalesAgent(
   const config = buildSalesAgentConfig(input);
   const existingLlm = input.existing?.llmId ?? null;
   const existingAgent = input.existing?.agentId ?? null;
+  // What an update changes about the model and voice: only what this run was asked for.
+  const set = salesAgentModelAndVoice(input, { update: true });
 
   if (!existingLlm || !existingAgent || !client.getAgent) {
     const llmId = existingLlm
-      ? (await client.updateLlm(existingLlm, salesAgentManagedFields(config, existingLlm).llm)).llm_id
+      ? (await client.updateLlm(existingLlm, salesAgentManagedFields(config, existingLlm, set).llm)).llm_id
       : (await client.createLlm(config.llm)).llm_id;
     const agentId = existingAgent
-      ? (await client.updateAgent(existingAgent, salesAgentManagedFields(config, llmId).agent)).agent_id
+      ? (await client.updateAgent(existingAgent, salesAgentManagedFields(config, llmId, set).agent)).agent_id
       : (await client.createAgent(config.agent(llmId))).agent_id;
     return { llmId, agentId, created: { llm: !existingLlm, agent: !existingAgent }, version: null, publish: "not_needed" };
   }
@@ -165,7 +201,7 @@ export async function ensureSalesAgent(
   // The LLM the agent actually runs on, and the version of it this draft uses.
   const llmId = typeof engine.llm_id === "string" ? engine.llm_id : existingLlm;
   const llmVersion = typeof engine.version === "number" ? engine.version : undefined;
-  const managed = salesAgentManagedFields(config, llmId);
+  const managed = salesAgentManagedFields(config, llmId, set);
   await client.updateLlm(llmId, managed.llm, llmVersion);
   // The draft already points at its own LLM version: sending the engine again without one would move it.
   const { response_engine: _engine, ...agentFields } = managed.agent;
@@ -185,6 +221,18 @@ export async function ensureSalesAgent(
     }
   }
   return { llmId, agentId: existingAgent, created: { llm: false, agent: false }, version, publish };
+}
+
+/** What the live agent runs on, as Retell reports it. PURE. */
+export function describeLiveSalesAgent(live: { llm: unknown; agent: unknown }): string[] {
+  const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" ? (v as Record<string, unknown>) : {});
+  const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const llm = rec(live.llm);
+  const agent = rec(live.agent);
+  const model = text(rec(rec(llm.model_config).primary).model) ?? text(llm.s2s_model) ?? text(llm.model);
+  const s2s = rec(llm.model_config).type === "s2s" || Boolean(text(llm.s2s_model)) || isSpeechToSpeechModel(model);
+  const version = typeof agent.version === "number" ? `version ${agent.version}${agent.is_published === true ? " (published)" : agent.is_published === false ? " (draft, not published)" : ""}` : "version unknown";
+  return [`Model:  ${model ?? "unknown"}${s2s ? " (speech-to-speech)" : ""}`, `Voice:  ${text(agent.voice_id) ?? "unknown"}`, `Agent:  ${version}`];
 }
 
 /** RETELL_SALES_AGENT_ID, or null when sales calls aren't set up on this deployment. */
