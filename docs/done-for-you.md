@@ -8,13 +8,14 @@ through database state, so each can be read on its own below.
 
 Times are typical for a Catch / Close buyer who answers straight away (Front Desk is the same,
 with the AI receptionist's number instead of the text-back number). Every owner text comes from
-the platform number (`TWILIO_FROM_NUMBER`) and only between 08:00 and 21:00 their time; anything
-due at night waits for the morning.
+the platform number (`TWILIO_FROM_NUMBER`). The quick-setup text goes at whatever hour they buy
+(it answers a purchase made seconds ago); every other owner text goes only between 08:00 and
+21:00 their time, and anything due at night waits for the morning.
 
 | When | They get | Sent by |
 | --- | --- | --- |
 | **0 min** — they pay | `/welcome/crankleads` page: *"Check your texts — we'll finish setting things up for you"* and the four steps below. **Welcome email**: we're setting things up, the quick-setup link, the set-password link (no DIY steps, no time estimate). Their number is bought in the background. | billing worker (`done-for-you/provision.ts`) |
-| **0 min** (08:00–21:00 their time) | **Quick-setup text**: *"CrankLeads: you're in. 60 seconds and we'll set the rest up for you: …/setup/<token>"*. Bought at night → the text waits for the retry sweep from 08:00 (the welcome email already carries the link; an email copy goes now only if the welcome email failed). Retried up to 3× if it didn't go. The concierge resend outside hours sends the email only and says so. | `dfy/intake.ts` |
+| **0 min**, any hour | **Quick-setup text**: *"CrankLeads: you're in. 60 seconds and we'll set the rest up for you: …/setup/<token>"*. A text that fails is retried up to 3× between 08:00 and 21:00 (with an email copy if it still can't go). The concierge resend outside those hours sends the email only and says so. | `dfy/intake.ts` |
 | **~1–5 min after they answer** | Nothing to read — we look up their Google listing + website, switch every automation on and build + publish their page. | enrichment → orchestrator (page built inline) |
 | **right after that** | **Forwarding text + email** (once): *"… is almost live. Last step: turn on call forwarding … It's one tap: …/forward/<token>"*. | orchestrator |
 | **~1 min after they tap** | We place one automatic test call. | orchestrator → forwarding test |
