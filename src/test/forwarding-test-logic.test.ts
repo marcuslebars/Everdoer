@@ -315,7 +315,8 @@ describe("owner messages (golden)", () => {
   });
   it("answered / failed", () => {
     expect(buildForwardingResultMessage({ ...base, outcome: "answered", answeredBy: "human" }).sms).toBe(
-      "Our forwarding test call to (705) 555-9999 was answered, so we couldn't check forwarding for Muskoka Plumbing. Let it ring next time. " +
+      "Someone answered our test call to (705) 555-9999, so we couldn't tell whether forwarding works for Muskoka Plumbing. " +
+        "Nothing is broken. Run the test again and let the phone ring without picking up. " +
         "Test again: https://app.example.test/onboarding?step=phone",
     );
     expect(buildForwardingResultMessage({ ...base, outcome: "failed", link: null }).sms).toBe(

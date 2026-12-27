@@ -393,7 +393,10 @@ export function buildForwardingResultMessage(input: ForwardingResultMessageInput
     }
     case "answered":
       if (answeredByHuman(input.answeredBy)) {
-        sms = `Our forwarding test call to ${line} was answered, so we couldn't check forwarding for ${name}. Let it ring next time.${again}`;
+        // Says what happened, that nothing is broken, and the one thing to do differently.
+        sms =
+          `Someone answered our test call to ${line}, so we couldn't tell whether forwarding works for ${name}. ` +
+          `Nothing is broken. Run the test again and let the phone ring without picking up.${again}`;
         subject = `Forwarding test for ${name} was answered`;
       } else {
         // Twilio couldn't tell who picked up. Most often it's the carrier's voicemail answering

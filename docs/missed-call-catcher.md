@@ -295,7 +295,7 @@ company's catcher number; email when there's no owner mobile), claimed once per 
 - not_forwarded — "{Heads up: }Missed-call text-back for {business} isn't working: our test call to
   {line} rang out / went to voicemail instead of forwarding. From that phone dial **004*{catcher}#
   and press Call. Test again: {APP_BASE_URL}/onboarding?step=phone"
-- answered — "…was answered, so we couldn't check forwarding… Let it ring next time. Test again: …"
+- answered — "Someone answered our test call to …, so we couldn't tell whether forwarding works for …. Nothing is broken. Run the test again and let the phone ring without picking up. Test again: …"
 - busy — "…got a busy signal, so we couldn't check forwarding… Try again when the line is free…"
 - failed — "We couldn't complete the forwarding test call to {line}… Check your business number in the app…"
 
