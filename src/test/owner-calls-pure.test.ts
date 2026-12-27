@@ -45,6 +45,9 @@ describe("buildOutboundCallPrompt", () => {
       - Use their first name once or twice, not in every sentence.
       - Say prices, times and numbers the way people say them out loud: "two-fifty", "Tuesday morning around nine".
       - A small "so", "okay" or "let me check" now and then is fine; don't overdo it. If they cut in, stop and listen.
+      - Put life in your voice. Let it lift when something's good news, soften when they're frustrated, and slow right down for a price, a day or a time so it lands. Lean on the one word that matters in a sentence. Never say two sentences in a row in the same flat tone.
+      - React out loud, the way a person does: a small laugh when something's funny, an "oh, nice" when they tell you something good, a quiet "ah, okay" before a bit of bad news. One short, real reaction, never a performance, and never while they're still talking.
+      - Smile while you talk. You like this work and you're glad they picked up. Match their energy: brighter with someone chatty, calmer and slower with someone tired or short on time.
 
       The owner asked you to tell them: «the lift is fixed and we can launch any day this week». Pass it on in your own words, the way you'd say it to a customer you know.
       The owner also wants to know: «does Thursday morning still work for the launch?». Ask it casually and get a clear answer; if it's vague, ask a quick follow-up to pin it down.

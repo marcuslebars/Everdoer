@@ -227,6 +227,20 @@ sensitivity, backchannel, model) are tuned in the Retell dashboard on the shared
 agent; on an update it sends only what the code owns (prompt passthrough, tools, webhook,
 post-call analysis), so dashboard tuning survives a re-run.
 
+To move the agent to another model or voice from here, name it on the job:
+
+    npm run job:retell-sales-agent -- --show                                  # what it runs on now
+    npm run job:retell-sales-agent -- --apply --model grok-voice-3.0          # voice: xai-Liora
+    npm run job:retell-sales-agent -- --apply --model grok-voice-3.0 --voice <an xai voice id>
+
+`grok-voice-3.0` is a speech-to-speech model (sent as `model_config` type `s2s`): one model
+hears and speaks, and it only speaks with xAI voices, so the voice changes with it. Retell's
+"expressive mode" switch applies to Retell's own voices only, not to xAI voices: how lively a
+speech-to-speech agent sounds comes from the per-call prompt (`NATURAL_SPEECH_LINES` in
+`retell/outbound-prompt.ts`: lift and soften the voice, slow down for prices and times, react
+out loud). To go back: `--apply --model gpt-4.1 --voice <the previous voice id>`; `--show`
+first, to note what that was.
+
 A person who picks up and hangs up (`user_hangup` after 5+ seconds, not voicemail) counts as
 reached: no retry.
 

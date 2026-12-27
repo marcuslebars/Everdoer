@@ -53,7 +53,7 @@ import { applySalesCallPatch, DEFAULT_SALES_CALL_SETTINGS, parseSalesCallSetting
 import { leadNote, maybeScheduleSpeedToLead } from "@/server/services/sales-calls/speed-to-lead";
 import type { LeadEnvelope } from "@/server/services/lead-intake/envelope";
 import { buildPublicFormEnvelope, callConsentText } from "@/server/services/lead-intake/public-form-envelope";
-import { buildSalesAgentConfig, ensureSalesAgent, SALES_TOOL_NAMES } from "@/server/services/voice/sales-agent";
+import { buildSalesAgentConfig, describeLiveSalesAgent, ensureSalesAgent, SALES_AGENT_S2S_VOICE, SALES_TOOL_NAMES } from "@/server/services/voice/sales-agent";
 import { firstNameOf, resolveOwnerName } from "@/server/agent/profile";
 import { effectiveVoiceForProfile } from "@/server/services/company-voice-profiles";
 import { createFakeDb, type FakeDb } from "@/test/helpers/fake-supabase";
@@ -999,6 +999,57 @@ describe("updating the shared sales agent in Retell (a published version can't b
     const names = ((client.updateLlm.mock.calls[0][1] as { general_tools: Array<{ name: string }> }).general_tools).map((t) => t.name);
     expect(names).toEqual(expect.arrayContaining(["show_on_screen", "preview_status", "book_job"]));
     expect((client.updateLlm.mock.calls[0][1] as Record<string, unknown>).model).toBeUndefined();
+  });
+
+  it("--model grok-voice-3.0: the draft's LLM goes speech-to-speech and the agent gets one of that model's own voices, then it is published", async () => {
+    const { client, calls } = retell({ version: 4, published: true, llmVersion: 4 });
+    await ensureSalesAgent(client as never, { ...input, model: "grok-voice-3.0" });
+    expect(calls).toEqual(["createVersion(base 4)", "updateLlm(llm_1, v5)", "updateAgent(post_call_analysis_data,voice_id,webhook_url)", "publish(v5)"]);
+    const llm = client.updateLlm.mock.calls[0][1] as Record<string, unknown>;
+    expect(llm.model_config).toEqual({ type: "s2s", primary: { model: "grok-voice-3.0" } });
+    expect(llm.model).toBeUndefined();
+    // The per-call prompt and the tools are untouched by the switch.
+    expect(llm.general_prompt).toBe("{{system_prompt}}");
+    expect((llm.general_tools as unknown[]).length).toBeGreaterThan(5);
+    expect((client.updateAgent.mock.calls[0][1] as Record<string, unknown>).voice_id).toBe(SALES_AGENT_S2S_VOICE);
+  });
+
+  it("a named voice wins; a voice alone changes only the voice; a text model alone leaves the voice", async () => {
+    const named = retell({ version: 4, published: true, llmVersion: 4 });
+    await ensureSalesAgent(named.client as never, { ...input, model: "grok-voice-3.0", voiceId: "xai-Other" });
+    expect((named.client.updateAgent.mock.calls[0][1] as Record<string, unknown>).voice_id).toBe("xai-Other");
+
+    const voiceOnly = retell({ version: 4, published: true, llmVersion: 4 });
+    await ensureSalesAgent(voiceOnly.client as never, { ...input, voiceId: "xai-Other" });
+    const llm = voiceOnly.client.updateLlm.mock.calls[0][1] as Record<string, unknown>;
+    expect(llm.model).toBeUndefined();
+    expect(llm.model_config).toBeUndefined();
+    expect((voiceOnly.client.updateAgent.mock.calls[0][1] as Record<string, unknown>).voice_id).toBe("xai-Other");
+
+    const text = retell({ version: 4, published: true, llmVersion: 4 });
+    await ensureSalesAgent(text.client as never, { ...input, model: "claude-5.5-sonnet" });
+    expect((text.client.updateLlm.mock.calls[0][1] as Record<string, unknown>).model).toBe("claude-5.5-sonnet");
+    expect(text.client.updateAgent.mock.calls[0][1]).not.toHaveProperty("voice_id");
+  });
+
+  it("a new agent: gpt-4.1 with the text voice unless a model is named; a speech-to-speech one gets its own voice", () => {
+    const base = { baseUrl: "https://app.everdoer.com", functionSecret: "s" };
+    const plain = buildSalesAgentConfig(base);
+    expect(plain.llm.model).toBe("gpt-4.1");
+    expect(plain.agent("l").voice_id).toBe("11labs-Adrian");
+    const grok = buildSalesAgentConfig({ ...base, model: "grok-voice-3.0" });
+    expect(grok.llm.model).toBeUndefined();
+    expect(grok.llm.model_config).toEqual({ type: "s2s", primary: { model: "grok-voice-3.0" } });
+    expect(grok.agent("l").voice_id).toBe("xai-Liora");
+  });
+
+  it("the live agent is described from what Retell reports", () => {
+    expect(describeLiveSalesAgent({ llm: { model_config: { type: "s2s", primary: { model: "grok-voice-3.0" } } }, agent: { voice_id: "xai-Liora", version: 5, is_published: true } })).toEqual([
+      "Model:  grok-voice-3.0 (speech-to-speech)",
+      "Voice:  xai-Liora",
+      "Agent:  version 5 (published)",
+    ]);
+    expect(describeLiveSalesAgent({ llm: { model: "gpt-4.1" }, agent: { voice_id: "11labs-Adrian" } })).toEqual(["Model:  gpt-4.1", "Voice:  11labs-Adrian", "Agent:  version unknown"]);
   });
 
   it("the draft is read back when Retell's answer doesn't carry it", async () => {
