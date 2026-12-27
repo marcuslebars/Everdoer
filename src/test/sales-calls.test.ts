@@ -53,7 +53,7 @@ import { applySalesCallPatch, DEFAULT_SALES_CALL_SETTINGS, parseSalesCallSetting
 import { leadNote, maybeScheduleSpeedToLead } from "@/server/services/sales-calls/speed-to-lead";
 import type { LeadEnvelope } from "@/server/services/lead-intake/envelope";
 import { buildPublicFormEnvelope, callConsentText } from "@/server/services/lead-intake/public-form-envelope";
-import { buildSalesAgentConfig, describeLiveSalesAgent, ensureSalesAgent, SALES_AGENT_S2S_VOICE, SALES_TOOL_NAMES } from "@/server/services/voice/sales-agent";
+import { buildSalesAgentConfig, describeLiveSalesAgent, describeVoices, ensureSalesAgent, SALES_AGENT_S2S_VOICE, SALES_TOOL_NAMES, validVoiceSpeed } from "@/server/services/voice/sales-agent";
 import { firstNameOf, resolveOwnerName } from "@/server/agent/profile";
 import { effectiveVoiceForProfile } from "@/server/services/company-voice-profiles";
 import { createFakeDb, type FakeDb } from "@/test/helpers/fake-supabase";
@@ -1044,12 +1044,43 @@ describe("updating the shared sales agent in Retell (a published version can't b
   });
 
   it("the live agent is described from what Retell reports", () => {
-    expect(describeLiveSalesAgent({ llm: { model_config: { type: "s2s", primary: { model: "grok-voice-3.0" } } }, agent: { voice_id: "xai-Liora", version: 5, is_published: true } })).toEqual([
+    expect(describeLiveSalesAgent({ llm: { model_config: { type: "s2s", primary: { model: "grok-voice-3.0" } } }, agent: { voice_id: "xai-Liora", voice_speed: 0.92, version: 5, is_published: true } })).toEqual([
       "Model:  grok-voice-3.0 (speech-to-speech)",
       "Voice:  xai-Liora",
+      "Speed:  0.92",
       "Agent:  version 5 (published)",
     ]);
-    expect(describeLiveSalesAgent({ llm: { model: "gpt-4.1" }, agent: { voice_id: "11labs-Adrian" } })).toEqual(["Model:  gpt-4.1", "Voice:  11labs-Adrian", "Agent:  version unknown"]);
+    expect(describeLiveSalesAgent({ llm: { model: "gpt-4.1" }, agent: { voice_id: "11labs-Adrian" } })).toEqual(["Model:  gpt-4.1", "Voice:  11labs-Adrian", "Speed:  1 (not set)", "Agent:  version unknown"]);
+  });
+
+  it("--voice and --speed alone: only the voice and its speed are added to what an update sends; the model is untouched", async () => {
+    const { client, calls } = retell({ version: 4, published: true, llmVersion: 4 });
+    await ensureSalesAgent(client as never, { ...input, voiceId: "xai-Other", voiceSpeed: 0.92 });
+    expect(calls).toEqual(["createVersion(base 4)", "updateLlm(llm_1, v5)", "updateAgent(post_call_analysis_data,voice_id,voice_speed,webhook_url)", "publish(v5)"]);
+    expect(client.updateAgent.mock.calls[0][1]).toMatchObject({ voice_id: "xai-Other", voice_speed: 0.92 });
+    const llm = client.updateLlm.mock.calls[0][1] as Record<string, unknown>;
+    expect(llm.model).toBeUndefined();
+    expect(llm.model_config).toBeUndefined();
+  });
+
+  it("a speed outside Retell's range is never sent", async () => {
+    expect([0.5, 0.92, 2].every(validVoiceSpeed)).toBe(true);
+    expect([0.4, 2.1, Number.NaN, "1", null].some(validVoiceSpeed)).toBe(false);
+    const { client } = retell({ version: 4, published: true, llmVersion: 4 });
+    await ensureSalesAgent(client as never, { ...input, voiceSpeed: 3 });
+    expect(client.updateAgent.mock.calls[0][1]).not.toHaveProperty("voice_speed");
+  });
+
+  it("the voice list: one provider's voices (xai for a Grok model), optionally one gender, in id order", () => {
+    const voices = [
+      { voice_id: "xai-Zed", voice_name: "Zed", provider: "xai", gender: "male", accent: "American" },
+      { voice_id: "xai-Liora", voice_name: "Liora", provider: "xai", gender: "female", accent: "American", preview_audio_url: "https://example.test/liora.mp3" },
+      { voice_id: "11labs-Anna", voice_name: "Anna", provider: "elevenlabs", gender: "female" },
+      { voice_id: "xai-Ara", voice_name: "Ara", provider: "xai", gender: "female" },
+    ];
+    expect(describeVoices(voices, { provider: "xai", gender: "female" })).toEqual(["xai-Ara    Ara  (female)", "xai-Liora  Liora  (female, American)  https://example.test/liora.mp3"]);
+    expect(describeVoices(voices, { provider: "xai" })).toHaveLength(3);
+    expect(describeVoices(voices, { provider: "cartesia" })).toEqual(["No voices matched."]);
   });
 
   it("the draft is read back when Retell's answer doesn't carry it", async () => {

@@ -38,6 +38,8 @@ export interface RetellClient {
   /** Read-backs and publishing, for the setup jobs (voice/owner-agent.ts). Optional: test fakes needn't have them. */
   getLlm?(llmId: string): Promise<Record<string, unknown>>;
   getAgent?(agentId: string): Promise<Record<string, unknown>>;
+  /** Every voice this account can use (GET /list-voices). */
+  listVoices?(): Promise<Array<Record<string, unknown>>>;
   publishAgentVersion?(agentId: string, version: number): Promise<unknown>;
   /** A new draft version of the agent (and its LLM) from `baseVersion`; published versions can't be edited. */
   createAgentVersion?(agentId: string, baseVersion: number): Promise<Record<string, unknown>>;
@@ -128,6 +130,10 @@ export function createRetellClient(apiKey: string): RetellClient {
     updateAgent: (id, b) => call("PATCH", `/update-agent/${id}`, b) as Promise<{ agent_id: string }>,
     getLlm: (id) => call("GET", `/get-retell-llm/${id}`) as Promise<Record<string, unknown>>,
     getAgent: (id) => call("GET", `/get-agent/${id}`) as Promise<Record<string, unknown>>,
+    listVoices: async () => {
+      const voices = await call("GET", "/list-voices");
+      return Array.isArray(voices) ? (voices as Array<Record<string, unknown>>) : [];
+    },
     publishAgentVersion: (id, version) => call("POST", `/publish-agent-version/${id}`, { version }),
     createAgentVersion: (id, baseVersion) => call("POST", `/create-agent-version/${id}`, { base_version: baseVersion }) as Promise<Record<string, unknown>>,
     createPhoneNumber: (b) => call("POST", "/create-phone-number", b) as Promise<RetellPhoneNumber>,

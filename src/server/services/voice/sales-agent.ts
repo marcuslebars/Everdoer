@@ -65,6 +65,13 @@ export interface SalesAgentConfigInput {
    * with its own voices (then SALES_AGENT_S2S_VOICE).
    */
   voiceId?: string | null;
+  /** How fast she talks (`--speed`), Retell's voice_speed: 0.5 to 2, 1 is the voice's own pace. Unset: left as it is. */
+  voiceSpeed?: number | null;
+}
+
+/** Retell's range for voice_speed. */
+export function validVoiceSpeed(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0.5 && value <= 2;
 }
 
 /** A new agent's model when none is asked for. */
@@ -112,6 +119,7 @@ export function buildSalesAgentConfig(input: SalesAgentConfigInput): { llm: Reco
       agent_name: SALES_AGENT_NAME,
       response_engine: { type: "retell-llm", llm_id: llmId },
       voice_id: voiceId,
+      ...(validVoiceSpeed(input.voiceSpeed) ? { voice_speed: input.voiceSpeed } : {}),
       language: "en-US",
       webhook_url: `${base}/api/retell/webhook`,
       post_call_analysis_data: SALES_AGENT_ANALYSIS_FIELDS,
@@ -135,7 +143,7 @@ export function buildSalesAgentConfig(input: SalesAgentConfigInput): { llm: Reco
 export function salesAgentManagedFields(
   config: ReturnType<typeof buildSalesAgentConfig>,
   llmId: string,
-  set: { model: string | null; voiceId: string | null } = { model: null, voiceId: null },
+  set: { model: string | null; voiceId: string | null; voiceSpeed?: number | null } = { model: null, voiceId: null },
 ): { llm: Record<string, unknown>; agent: Record<string, unknown> } {
   const { model: _model, model_config: _modelConfig, ...rest } = config.llm;
   const llm = { ...rest, ...modelFields(set.model) };
@@ -145,6 +153,7 @@ export function salesAgentManagedFields(
     webhook_url: full.webhook_url,
     post_call_analysis_data: full.post_call_analysis_data,
     ...(set.voiceId ? { voice_id: set.voiceId } : {}),
+    ...(validVoiceSpeed(set.voiceSpeed) ? { voice_speed: set.voiceSpeed } : {}),
   };
   return { llm, agent };
 }
@@ -178,7 +187,7 @@ export async function ensureSalesAgent(
   const existingLlm = input.existing?.llmId ?? null;
   const existingAgent = input.existing?.agentId ?? null;
   // What an update changes about the model and voice: only what this run was asked for.
-  const set = salesAgentModelAndVoice(input, { update: true });
+  const set = { ...salesAgentModelAndVoice(input, { update: true }), voiceSpeed: input.voiceSpeed ?? null };
 
   if (!existingLlm || !existingAgent || !client.getAgent) {
     const llmId = existingLlm
@@ -232,7 +241,27 @@ export function describeLiveSalesAgent(live: { llm: unknown; agent: unknown }): 
   const model = text(rec(rec(llm.model_config).primary).model) ?? text(llm.s2s_model) ?? text(llm.model);
   const s2s = rec(llm.model_config).type === "s2s" || Boolean(text(llm.s2s_model)) || isSpeechToSpeechModel(model);
   const version = typeof agent.version === "number" ? `version ${agent.version}${agent.is_published === true ? " (published)" : agent.is_published === false ? " (draft, not published)" : ""}` : "version unknown";
-  return [`Model:  ${model ?? "unknown"}${s2s ? " (speech-to-speech)" : ""}`, `Voice:  ${text(agent.voice_id) ?? "unknown"}`, `Agent:  ${version}`];
+  const speed = typeof agent.voice_speed === "number" ? String(agent.voice_speed) : "1 (not set)";
+  return [`Model:  ${model ?? "unknown"}${s2s ? " (speech-to-speech)" : ""}`, `Voice:  ${text(agent.voice_id) ?? "unknown"}`, `Speed:  ${speed}`, `Agent:  ${version}`];
+}
+
+/**
+ * The voices a model can speak with, as lines for the job's output: a speech-to-speech Grok
+ * model only speaks with Retell's xai voices, so those are the ones listed for it. PURE.
+ */
+export function describeVoices(voices: Array<Record<string, unknown>>, options: { provider?: string | null; gender?: string | null } = {}): string[] {
+  const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+  const rows = voices
+    .filter((v) => !options.provider || text(v.provider).toLowerCase() === options.provider.toLowerCase())
+    .filter((v) => !options.gender || text(v.gender).toLowerCase() === options.gender.toLowerCase())
+    .sort((a, b) => text(a.voice_id).localeCompare(text(b.voice_id)));
+  if (rows.length === 0) return ["No voices matched."];
+  const width = Math.max(...rows.map((v) => text(v.voice_id).length));
+  return rows.map((v) => {
+    const details = [text(v.gender), text(v.accent), text(v.age)].filter(Boolean).join(", ");
+    const preview = text(v.preview_audio_url);
+    return `${text(v.voice_id).padEnd(width)}  ${text(v.voice_name) || "(no name)"}${details ? `  (${details})` : ""}${preview ? `  ${preview}` : ""}`;
+  });
 }
 
 /** RETELL_SALES_AGENT_ID, or null when sales calls aren't set up on this deployment. */

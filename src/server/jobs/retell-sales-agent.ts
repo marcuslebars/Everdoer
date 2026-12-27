@@ -9,6 +9,10 @@
  *   npm run job:retell-sales-agent -- --apply   # create / update it in Retell
  *   npm run job:retell-sales-agent -- --show    # print the model and voice the live agent runs on
  *   npm run job:retell-sales-agent -- --apply --model grok-voice-3.0 [--voice xai-Liora]
+ *   npm run job:retell-sales-agent -- --voices [--gender female] [--provider xai]   # voices to choose from
+ *   npm run job:retell-sales-agent -- --apply --voice <voice id> --speed 0.92
+ *
+ * --speed is Retell's voice_speed (0.5 to 2; 1 is the voice's own pace). Left as it is unless given.
  *
  * The model and the voice are left as they are in Retell unless --model / --voice (or
  * RETELL_SALES_AGENT_MODEL / RETELL_SALES_AGENT_VOICE_ID) name one. A speech-to-speech model
@@ -19,7 +23,7 @@
  * web AND worker services (the worker places speed-to-lead calls).
  */
 import { createRetellClient } from "@/server/services/retell/provision";
-import { buildSalesAgentConfig, describeLiveSalesAgent, ensureSalesAgent } from "@/server/services/voice/sales-agent";
+import { buildSalesAgentConfig, describeLiveSalesAgent, describeVoices, ensureSalesAgent, validVoiceSpeed } from "@/server/services/voice/sales-agent";
 
 /** `--name value`, or null. */
 function flag(name: string): string | null {
@@ -39,7 +43,24 @@ async function main(): Promise<number> {
   }
   const model = flag("model") ?? (process.env.RETELL_SALES_AGENT_MODEL?.trim() || null);
   const voiceId = flag("voice") ?? (process.env.RETELL_SALES_AGENT_VOICE_ID?.trim() || null);
-  const input = { baseUrl, functionSecret: secret, model, voiceId };
+  const speedText = flag("speed");
+  const voiceSpeed = speedText === null ? null : Number(speedText);
+  if (voiceSpeed !== null && !validVoiceSpeed(voiceSpeed)) {
+    console.error("[retell-sales-agent] --speed must be a number from 0.5 to 2 (1 is the voice's own pace).");
+    return 1;
+  }
+  if (process.argv.includes("--voices")) {
+    if (!apiKey) {
+      console.error("[retell-sales-agent] --voices needs RETELL_API_KEY.");
+      return 1;
+    }
+    const client = createRetellClient(apiKey);
+    const voices = client.listVoices ? await client.listVoices() : [];
+    // A Grok model only speaks with xai voices: those unless another provider is asked for.
+    for (const line of describeVoices(voices, { provider: flag("provider") ?? "xai", gender: flag("gender") })) console.log(line);
+    return 0;
+  }
+  const input = { baseUrl, functionSecret: secret, model, voiceId, voiceSpeed };
   const ids = { llmId: process.env.RETELL_SALES_LLM_ID?.trim() || null, agentId: process.env.RETELL_SALES_AGENT_ID?.trim() || null };
   /** The live agent's model and voice, read back from Retell. */
   const show = async (key: string): Promise<void> => {

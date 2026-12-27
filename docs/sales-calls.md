@@ -233,6 +233,13 @@ To move the agent to another model or voice from here, name it on the job:
     npm run job:retell-sales-agent -- --apply --model grok-voice-3.0          # voice: xai-Liora
     npm run job:retell-sales-agent -- --apply --model grok-voice-3.0 --voice <an xai voice id>
 
+    npm run job:retell-sales-agent -- --voices --gender female                # xai voices to choose from
+    npm run job:retell-sales-agent -- --apply --voice <voice id> --speed 0.92 # another voice, a little slower
+
+`--speed` is Retell's `voice_speed` (0.5 to 2; 1 is the voice's own pace). Pace also comes from
+the per-call prompt ("Take your time…" in `NATURAL_SPEECH_LINES`), which is the lever a
+speech-to-speech model is sure to follow.
+
 `grok-voice-3.0` is a speech-to-speech model (sent as `model_config` type `s2s`): one model
 hears and speaks, and it only speaks with xAI voices, so the voice changes with it. Retell's
 "expressive mode" switch applies to Retell's own voices only, not to xAI voices: how lively a
