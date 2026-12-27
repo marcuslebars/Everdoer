@@ -379,7 +379,7 @@ describe("outcomes", () => {
     await job(view.id, "finalize", {}, T0 + 110_000);
     expect(tests()[0].status).toBe("answered");
     expect(vn()).toMatchObject({ forwarding_verified_at: "2026-09-01T00:00:00.000Z", forwarding_last_test_result: "answered" });
-    expect(String(h.sent[0].body)).toContain("was answered");
+    expect(String(h.sent[0].body)).toContain("Someone answered our test call");
   });
 
   it("busy → inconclusive: verification kept, no 'not working' message", async () => {
