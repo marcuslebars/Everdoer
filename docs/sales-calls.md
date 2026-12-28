@@ -237,8 +237,9 @@ To move the agent to another model or voice from here, name it on the job:
     npm run job:retell-sales-agent -- --apply --voice <voice id> --speed 0.92 # another voice, a little slower
 
 `--speed` is Retell's `voice_speed` (0.5 to 2; 1 is the voice's own pace). Pace also comes from
-the per-call prompt ("Take your time…" in `NATURAL_SPEECH_LINES`), which is the lever a
-speech-to-speech model is sure to follow.
+the per-call prompt ("Keep a natural, brisk phone pace…" in `NATURAL_SPEECH_LINES`). A line asking
+her to talk slower than feels natural was tried in Dec 2026 and removed: with speed 0.92 on
+Grok Voice it made her sound unnaturally slow.
 
 `grok-voice-3.0` is a speech-to-speech model (sent as `model_config` type `s2s`): one model
 hears and speaks, and it only speaks with xAI voices, so the voice changes with it. Retell's
