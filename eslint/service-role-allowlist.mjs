@@ -140,6 +140,7 @@ export const SERVICE_ROLE_ALLOWLIST = [
   "src/server/services/owner-channel/app.ts",
   "src/server/services/portal/notify.ts",
   "src/server/services/portal/public.ts",
+  "src/server/services/public-activity.ts",
   "src/server/services/public-booking.ts",
   "src/server/services/push/activity.ts",
   "src/server/services/push/conflicts.ts",
