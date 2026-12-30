@@ -33,10 +33,13 @@ vi.mock("@/server/services/owner-channel/common", async (importOriginal) => ({
 import { UsageCapExceeded } from "@/server/organizations/context";
 import { parseRetellFunctionBody } from "@/server/services/retell/functions";
 import { buildSalesCallPrompt, salesOpeningLine } from "@/server/services/retell/outbound-prompt";
+import { parseClock, readRequestedCallback, requestCallback, resolveCallbackTime, spokenCallbackTime } from "@/server/services/sales-calls/callback-request";
+import { buildEverdoerDemoCallPrompt } from "@/server/services/sales-calls/everdoer-callback";
 import { addDoNotCall, callingWindow, findCallConsent, isDoNotCall, nextCallableAt, recordCallConsent } from "@/server/services/sales-calls/compliance";
 import { executeSalesCallCommand, salesCallProposal } from "@/server/services/sales-calls/owner-request";
 import { aiCallResultLine, cancelAiCallFromApp, getAiCallView, requestAiCallFromApp } from "@/server/services/sales-calls/app-request";
 import {
+  askedForThisTime,
   askedForACallNow,
   cleanInstructions,
   pickedUpThenHungUp,
@@ -537,6 +540,145 @@ describe("placing a call (every rule at dial time)", () => {
   });
 });
 
+describe("a call back they ask for (schedule_callback)", () => {
+  function placed(over: Partial<SalesCallRow> = {}) {
+    consent();
+    return queued({ status: "placed", retell_call_id: "call_abc", ...over });
+  }
+  const answered = { callId: "call_abc", callSuccessful: true, inVoicemail: false, disconnectionReason: "agent_hangup", durationMs: 95_000 };
+  const at = (iso: string) => Date.parse(iso);
+
+  it("the time they said, in the business's time zone", () => {
+    const ok = (args: Record<string, unknown>) => {
+      const r = resolveCallbackTime(args, WED_10AM, TZ);
+      return "reason" in r ? r.reason : new Date(r.atMs).toISOString();
+    };
+    expect(ok({ in_minutes: 30 })).toBe("2026-10-28T14:30:00.000Z");
+    expect(ok({ day: "today", time: "15:30" })).toBe("2026-10-28T19:30:00.000Z");
+    expect(ok({ day: "tomorrow", time: "09:00" })).toBe("2026-10-29T13:00:00.000Z");
+    // A weekday is the next one; today counts only while the time is still ahead.
+    expect(ok({ day: "friday", time: "3:30 pm" })).toBe("2026-10-30T19:30:00.000Z");
+    expect(ok({ day: "wednesday", time: "16:00" })).toBe("2026-10-28T20:00:00.000Z");
+    expect(ok({ day: "wednesday", time: "09:00" })).toBe("2026-11-04T14:00:00.000Z"); // EST by then
+    expect(ok({ day: "2026-11-02", time: "08:15" })).toBe("2026-11-02T13:15:00.000Z");
+    // A bare time that has gone by today means tomorrow.
+    expect(ok({ time: "9am" })).toBe("2026-10-29T13:00:00.000Z");
+    expect(ok({ time: "17:00" })).toBe("2026-10-28T21:00:00.000Z");
+  });
+
+  it("what can't be booked says why, so she asks again", () => {
+    const why = (args: Record<string, unknown>) => {
+      const r = resolveCallbackTime(args, WED_10AM, TZ);
+      return "reason" in r ? r.reason : "ok";
+    };
+    expect(why({})).toBe("no_time");
+    expect(why({ day: "tomorrow" })).toBe("no_time");
+    expect(why({ day: "today", time: "09:00" })).toBe("past");
+    expect(why({ in_minutes: 1 })).toBe("too_soon");
+    expect(why({ in_minutes: 0 })).toBe("bad_time");
+    expect(why({ day: "2026-12-25", time: "10:00" })).toBe("too_far");
+    expect(why({ day: "someday", time: "10:00" })).toBe("bad_time");
+    expect(why({ day: "tomorrow", time: "25:00" })).toBe("no_time");
+    expect([parseClock("15:30"), parseClock("3:30 pm"), parseClock("12am"), parseClock("12 p.m."), parseClock("9"), parseClock("nine"), parseClock("13 pm")]).toEqual([930, 930, 0, 720, 540, null, null]);
+  });
+
+  it("the time is said back the way a person would", () => {
+    expect(spokenCallbackTime(at("2026-10-28T19:30:00Z"), WED_10AM, TZ)).toBe("today at 3:30 pm");
+    expect(spokenCallbackTime(at("2026-10-29T13:00:00Z"), WED_10AM, TZ)).toBe("tomorrow at 9:00 am");
+    expect(spokenCallbackTime(at("2026-11-02T13:15:00Z"), WED_10AM, TZ)).toBe("Monday, November 2 at 8:15 am");
+  });
+
+  it("the tool writes the time on the call in progress and queues nothing yet", async () => {
+    const row = placed();
+    const answer = await requestCallback(db.client, { salesCallId: row.id, args: { day: "tomorrow", time: "09:00", note: "  wants to   talk pricing " }, nowMs: WED_10AM });
+    expect(answer).toMatchObject({ ok: true, when: "tomorrow at 9:00 am" });
+    expect(answer.note).toContain("tomorrow at 9:00 am");
+    expect(readRequestedCallback(rowOf(row.id).outcome)).toEqual({ atMs: at("2026-10-29T13:00:00Z"), note: "wants to talk pricing" });
+    expect(db.tables.sales_calls).toHaveLength(1);
+    // They change their mind on the same call: the later time stands.
+    await requestCallback(db.client, { salesCallId: row.id, args: { in_minutes: 45 }, nowMs: WED_10AM });
+    expect(readRequestedCallback(rowOf(row.id).outcome)?.atMs).toBe(WED_10AM + 45 * 60_000);
+  });
+
+  it("no call behind the tool, a call that is over, or a time that can't be booked: nothing is written", async () => {
+    expect(await requestCallback(db.client, { salesCallId: null, args: { in_minutes: 30 }, nowMs: WED_10AM })).toMatchObject({ ok: false, reason: "no_call" });
+    expect(await requestCallback(db.client, { salesCallId: "sc-nope", args: { in_minutes: 30 }, nowMs: WED_10AM })).toMatchObject({ ok: false, reason: "no_call" });
+    const done = placed({ status: "completed" });
+    expect(await requestCallback(db.client, { salesCallId: done.id, args: { in_minutes: 30 }, nowMs: WED_10AM })).toMatchObject({ ok: false, reason: "no_call" });
+    expect(rowOf(done.id).outcome).toBeNull();
+    const live = queued({ contact_id: "ct-2", status: "placed" });
+    expect(await requestCallback(db.client, { salesCallId: live.id, args: { day: "tomorrow" }, nowMs: WED_10AM })).toMatchObject({ ok: false, reason: "no_time" });
+    expect(rowOf(live.id).outcome).toBeNull();
+  });
+
+  it("when the call ends, the call back is queued for that time and the owner is told when", async () => {
+    const row = placed();
+    await requestCallback(db.client, { salesCallId: row.id, args: { day: "tomorrow", time: "09:00", note: "pricing" }, nowMs: WED_10AM });
+    const r = await recordSalesCallOutcome(db.client, { ...answered, salesCallId: row.id, organizationId: ORG, callSummary: "Sam was driving and asked for a call tomorrow morning.", customAnalysisData: { sales_outcome: "call_back_later", callback_time: "tomorrow morning" }, nowMs: WED_10AM + 120_000 });
+    expect(r).toEqual({ notified: true, retryId: null });
+    expect(rowOf(row.id)).toMatchObject({ status: "completed" });
+    expect(readRequestedCallback(rowOf(row.id).outcome)?.atMs).toBe(at("2026-10-29T13:00:00Z"));
+    const next = db.tables.sales_calls[1];
+    expect(next).toMatchObject({ reason: "customer_callback", status: "scheduled", run_at: "2026-10-29T13:00:00.000Z", attempt: 1, max_attempts: 2, note: "pricing", contact_id: "ct-1", raw_lead_id: "lead-1" });
+    expect((sendOwnerSms.mock.calls[0][1] as { body: string }).body).toContain("New-lead call - Sam Lee: asked to be called back. I'll call them tomorrow at 9:00 am.");
+    // A redelivered result queues nothing more.
+    await recordSalesCallOutcome(db.client, { ...answered, salesCallId: row.id, organizationId: ORG, callSummary: null, customAnalysisData: {}, nowMs: WED_10AM + 180_000 });
+    expect(db.tables.sales_calls).toHaveLength(2);
+  });
+
+  it("a call Retell judged unsuccessful still owes the call back, and gets no second retry on top", async () => {
+    const row = placed();
+    await requestCallback(db.client, { salesCallId: row.id, args: { in_minutes: 30 }, nowMs: WED_10AM });
+    await recordSalesCallOutcome(db.client, { salesCallId: row.id, organizationId: ORG, callId: "call_abc", callSuccessful: false, inVoicemail: false, disconnectionReason: "user_hangup", callSummary: null, durationMs: 3_000, customAnalysisData: {}, nowMs: WED_10AM + 60_000 });
+    expect(rowOf(row.id)).toMatchObject({ status: "completed" });
+    expect(db.tables.sales_calls.map((c) => c.reason)).toEqual(["speed_to_lead", "customer_callback"]);
+  });
+
+  it("\"don't call me\" or a wrong number cancels the call back they'd asked for", async () => {
+    const row = placed();
+    await requestCallback(db.client, { salesCallId: row.id, args: { in_minutes: 30 }, nowMs: WED_10AM });
+    await recordSalesCallOutcome(db.client, { ...answered, salesCallId: row.id, organizationId: ORG, callSummary: null, customAnalysisData: { do_not_call_requested: true }, nowMs: WED_10AM + 60_000 });
+    expect(db.tables.sales_calls).toHaveLength(1);
+    expect((sendOwnerSms.mock.calls[0][1] as { body: string }).body).not.toContain("I'll call them");
+  });
+
+  it("a time that went by while the call ran on is dialled a minute later, not dropped", async () => {
+    const row = placed();
+    await requestCallback(db.client, { salesCallId: row.id, args: { in_minutes: 3 }, nowMs: WED_10AM });
+    await recordSalesCallOutcome(db.client, { ...answered, salesCallId: row.id, organizationId: ORG, callSummary: null, customAnalysisData: {}, nowMs: WED_10AM + 10 * 60_000 });
+    expect(db.tables.sales_calls[1].run_at).toBe(new Date(WED_10AM + 11 * 60_000).toISOString());
+  });
+
+  it("the call back is dialled at the time they named, even outside calling hours, once; and it opens as a call back", async () => {
+    consent();
+    const SIX_AM = Date.parse("2026-10-29T10:00:00Z"); // 06:00 Toronto
+    const early = queued({ reason: "customer_callback", run_at: new Date(SIX_AM).toISOString(), note: "pricing" });
+    expect(askedForThisTime(early, SIX_AM + 60_000)).toBe(true);
+    expect(askedForThisTime({ ...early, attempt: 2 }, SIX_AM + 60_000)).toBe(false);
+    expect(askedForThisTime(early, SIX_AM + 11 * 60_000)).toBe(false);
+    expect(askedForThisTime({ ...early, reason: "speed_to_lead" }, SIX_AM + 60_000)).toBe(false);
+    const result = await placeSalesCall(db.client, early, { nowMs: SIX_AM + 60_000 });
+    expect(result.status).toBe("placed");
+    const prompt = (callContactWithMarina.mock.calls[0][2] as { sales: { prompt: string } }).sales.prompt;
+    expect(prompt).toContain("You spoke with Sam Lee earlier and they asked you to call back at this time. It is about «pricing».");
+    expect(prompt).toContain("you're calling back like they asked");
+  });
+
+  it("every sales and demo call is told how to book one, and never to promise one it didn't book", () => {
+    const sales = buildSalesCallPrompt({ ownerName: "Dana", companyName: "Northshore Home", customerName: "Sam", services: [], hoursText: null, serviceArea: null, transferNumber: null, reason: "speed_to_lead", note: null, callbackNumber: null, voicemail: "leave_message", attempt: 1 });
+    const demo = buildEverdoerDemoCallPrompt({ customerName: "Sam", note: null, services: [], notes: [], callbackNumber: null, voicemail: "leave_message", attempt: 1 });
+    for (const prompt of [sales, demo]) {
+      expect(prompt).toContain("use schedule_callback with that day and time");
+      expect(prompt).toContain("Only promise a call back that schedule_callback confirmed.");
+      expect(prompt).not.toContain("If it's not a good time: ask when would be better, thank them, and end the call.");
+    }
+    const back = buildEverdoerDemoCallPrompt({ customerName: "Sam", note: "pricing", services: [], notes: [], callbackNumber: null, voicemail: "leave_message", attempt: 1, callback: true });
+    expect(back).toContain("they asked you to call back at this time");
+    expect(back).toContain("calling you back like you asked");
+    expect(back).not.toContain("A moment ago they filled in the form");
+  });
+});
+
 describe("outcomes", () => {
   function placed(over: Partial<SalesCallRow> = {}) {
     consent();
@@ -712,7 +854,11 @@ describe("the sales prompt, agent and outbound tool requests", () => {
     expect(config.llm.general_prompt).toBe("{{system_prompt}}");
     const names = (config.llm.general_tools as Array<{ name: string }>).map((t) => t.name).sort();
     // The sales tools, plus the two for Everdoer's own demo call-back (demo-sessions/screen.ts).
-    expect(names).toEqual([...SALES_TOOL_NAMES, "show_on_screen", "preview_status"].sort());
+    expect(names).toEqual([...SALES_TOOL_NAMES, "schedule_callback", "show_on_screen", "preview_status"].sort());
+    const callback = (config.llm.general_tools as Array<{ name: string; url: string; args_at_root: boolean }>).find((t) => t.name === "schedule_callback")!;
+    expect(callback.url).toBe("https://app.everdoer.com/api/retell/functions/schedule-callback");
+    // Which call it is comes from Retell's trusted call object, never from the arguments.
+    expect(callback.args_at_root).toBe(false);
     expect(names).not.toContain("capture_lead");
     const screen = (config.llm.general_tools as Array<{ name: string; url: string }>).filter((t) => t.name === "show_on_screen" || t.name === "preview_status");
     expect(screen.map((t) => t.url)).toEqual(["https://app.everdoer.com/api/retell/functions/demo-screen", "https://app.everdoer.com/api/retell/functions/demo-screen"]);

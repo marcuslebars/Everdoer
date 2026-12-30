@@ -1284,7 +1284,7 @@ export function startContactCall(orgId: string, contactId: string): Promise<Cont
 export interface AiCallSummary {
   id: string;
   status: "scheduled" | "dialing" | "placed" | "completed" | "failed" | "cancelled" | "skipped";
-  reason: "speed_to_lead" | "owner_request" | "quote_follow_up";
+  reason: "speed_to_lead" | "owner_request" | "quote_follow_up" | "customer_callback";
   runAt: string;
   createdAt: string;
   instructions: string | null;

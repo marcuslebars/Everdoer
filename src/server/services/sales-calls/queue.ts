@@ -30,6 +30,7 @@ import { loadCompanyFacts } from "@/server/services/voice/company-facts";
 import { requireReceptionistMinutes } from "@/server/services/voice/minutes";
 import { salesAgentId } from "@/server/services/voice/sales-agent";
 
+import { readRequestedCallback, spokenCallbackTime, type RequestedCallback } from "./callback-request";
 import { addDoNotCall, callingWindow, findCallConsent, isDoNotCall, nextCallableAt } from "./compliance";
 import { demoCallHasPage } from "@/server/services/demo-sessions/call";
 
@@ -102,11 +103,11 @@ export function cleanInstructions(text: string | null | undefined): string | nul
   return t ? t.slice(0, SALES_CALL_INSTRUCTIONS_MAX) : null;
 }
 
-export type SalesCallReason = "speed_to_lead" | "owner_request" | "quote_follow_up";
+export type SalesCallReason = "speed_to_lead" | "owner_request" | "quote_follow_up" | "customer_callback";
 
 /** A row's reason (an unknown value reads as owner_request). PURE. */
 export function salesCallReason(row: Pick<SalesCallRow, "reason">): SalesCallReason {
-  return row.reason === "speed_to_lead" || row.reason === "quote_follow_up" ? row.reason : "owner_request";
+  return row.reason === "speed_to_lead" || row.reason === "quote_follow_up" || row.reason === "customer_callback" ? row.reason : "owner_request";
 }
 
 /** The owner asked for this call (by text or in the app), rather than an automatic one. PURE. */
@@ -268,8 +269,9 @@ export async function decideDial(admin: AdminClient, row: SalesCallRow, inputs: 
     if (!ownerAsked(row) && !inputs.settings.quoteFollowUp) return { kind: "skip", reason: "turned_off" };
   }
   if (!inputs.businessNumber) return { kind: "skip", reason: "no_business_number" };
-  if ((row.reason === "speed_to_lead" || (row.reason === "quote_follow_up" && !ownerAsked(row))) && (await alreadyInTouch(admin, row))) return { kind: "skip", reason: "already_in_touch" };
-  const window = callingWindow(nowMs, inputs.timeZone, inputs.settings.anyTime || askedForACallNow(row, nowMs));
+  // A call back they asked for is dropped the same way if they rang us first.
+  if ((row.reason === "speed_to_lead" || row.reason === "customer_callback" || (row.reason === "quote_follow_up" && !ownerAsked(row))) && (await alreadyInTouch(admin, row))) return { kind: "skip", reason: "already_in_touch" };
+  const window = callingWindow(nowMs, inputs.timeZone, inputs.settings.anyTime || askedForACallNow(row, nowMs) || askedForThisTime(row, nowMs));
   if (!window.open) return { kind: "defer", runAtMs: window.nextOpenMs };
   return { kind: "dial" };
 }
@@ -293,6 +295,40 @@ export function askedForACallNow(row: Pick<SalesCallRow, "reason" | "company_id"
   // Their request is queued for the moment they asked (speed-to-lead.ts), so "due just now" is "asked just now".
   const due = Date.parse(row.run_at);
   return Number.isFinite(due) && nowMs - due >= 0 && nowMs - due <= CALL_ME_NOW_FRESH_MS;
+}
+
+/**
+ * A call back at the time the customer named ("call me at six before work"): dialled then,
+ * whatever the business's calling hours, because they chose the time. Only the first attempt and
+ * only while it is fresh; a retry after no answer waits for calling hours. PURE.
+ */
+export function askedForThisTime(row: Pick<SalesCallRow, "reason" | "attempt" | "run_at">, nowMs: number): boolean {
+  if (row.reason !== "customer_callback" || row.attempt > 1) return false;
+  const due = Date.parse(row.run_at);
+  return Number.isFinite(due) && nowMs - due >= 0 && nowMs - due <= CALL_ME_NOW_FRESH_MS;
+}
+
+/**
+ * Queue the call back a customer asked for on a call that has now ended. Null when there is
+ * nothing to queue or the customer already has an open call. Never throws.
+ */
+async function scheduleRequestedCallback(admin: AdminClient, row: SalesCallRow, requested: RequestedCallback, nowMs: number): Promise<SalesCallRow | null> {
+  try {
+    const next = await scheduleSalesCall(admin, {
+      scope: { organizationId: row.organization_id, companyId: row.company_id },
+      contactId: row.contact_id,
+      reason: "customer_callback",
+      // A time that went by while the call ran on is dialled a minute from now.
+      runAtMs: Math.max(requested.atMs, nowMs + 60_000),
+      maxAttempts: row.max_attempts,
+      note: requested.note ?? row.note,
+      rawLeadId: row.raw_lead_id,
+    });
+    return next === "already_open" ? null : next;
+  } catch (err) {
+    console.error("[sales-calls] queueing the call back failed:", err instanceof Error ? err.message : err);
+    return null;
+  }
 }
 
 /**
@@ -381,6 +417,7 @@ export async function placeSalesCall(admin: AdminClient, row: SalesCallRow, opti
           callbackNumber,
           voicemail: inputs.settings.voicemail,
           attempt: claimed.attempt,
+          callback: claimed.reason === "customer_callback",
           // The page they asked from, if it has a session (linked before the call is dialled).
           screen: await demoCallHasPage(row.id, { admin }),
         })
@@ -479,8 +516,13 @@ export async function processDueSalesCalls(admin: AdminClient, fixedNowMs?: numb
       .update({ status: "failed", last_error: "no call result from Retell" })
       .eq("status", "placed")
       .lt("placed_at", new Date(clock() - NO_RESULT_MS).toISOString())
-      .select("id");
+      .select("*");
     result.failed += ((stuck ?? []) as unknown[]).length;
+    // A call back booked on such a call is still owed: they were told a time.
+    for (const row of (stuck ?? []) as SalesCallRow[]) {
+      const requested = readRequestedCallback(row.outcome);
+      if (requested) await scheduleRequestedCallback(admin, row, requested, clock());
+    }
   } catch (err) {
     console.error("[sales-calls] sweep failed:", err instanceof Error ? err.message : err);
   }
@@ -550,8 +592,17 @@ export function salesCallResultText(input: {
   summary: string | null;
   durationMs: number | null;
   attempt: number;
+  /** The call back queued from this call, as "tomorrow at 9:00 am", or null. */
+  callbackWhen?: string | null;
 }): string {
-  const head = input.reason === "speed_to_lead" ? `New-lead call - ${input.who}` : input.reason === "quote_follow_up" ? `Quote follow-up call - ${input.who}` : `Sales call - ${input.who}`;
+  const head =
+    input.reason === "speed_to_lead"
+      ? `New-lead call - ${input.who}`
+      : input.reason === "quote_follow_up"
+        ? `Quote follow-up call - ${input.who}`
+        : input.reason === "customer_callback"
+          ? `Call back they asked for - ${input.who}`
+          : `Sales call - ${input.who}`;
   const sentence = (t: string) => (/[.!?]$/.test(t) ? t : `${t}.`);
   if (!input.reached) {
     const missed = input.inVoicemail ? "voicemail" : "no answer";
@@ -560,7 +611,12 @@ export function salesCallResultText(input: {
   }
   const mins = input.durationMs != null && input.durationMs > 0 ? ` (${Math.max(1, Math.round(input.durationMs / 60000))} min)` : "";
   const label = input.analysis.doNotCall ? OUTCOME_LABEL.do_not_call : OUTCOME_LABEL[input.analysis.salesOutcome ?? "no_conversation"];
-  const parts = [`${head}: ${label}${input.analysis.salesOutcome === "call_back_later" && input.analysis.callbackTime ? ` (${input.analysis.callbackTime})` : ""}.`];
+  const callbackBooked = input.callbackWhen && !input.analysis.doNotCall ? input.callbackWhen : null;
+  const parts = [
+    callbackBooked
+      ? `${head}: asked to be called back. I'll call them ${callbackBooked}.`
+      : `${head}: ${label}${input.analysis.salesOutcome === "call_back_later" && input.analysis.callbackTime ? ` (${input.analysis.callbackTime})` : ""}.`,
+  ];
   if (input.analysis.instructionsResult && !input.analysis.doNotCall) parts.push(sentence(`Your instructions: ${input.analysis.instructionsResult}`));
   if (input.analysis.servicesInterested && !input.analysis.doNotCall) parts.push(sentence(`Interested in: ${input.analysis.servicesInterested}`));
   if (input.summary && !input.analysis.doNotCall) parts.push(sentence(clip(input.summary, SUMMARY_MAX)));
@@ -624,6 +680,8 @@ export async function recordSalesCallOutcome(admin: AdminClient, input: SalesCal
     // person's answer, not a missed call, so it counts as reached — no retry two hours later.
     const reached = classified.reached || pickedUpThenHungUp(input, inVoicemail);
     const analysis = readSalesAnalysis(input.customAnalysisData);
+    // Booked during the call by schedule_callback (callback-request.ts), kept through the close.
+    const requested = readRequestedCallback(row.outcome);
     const inputs = await loadInputs(admin, row);
     const phone = input.dialedNumber ?? inputs?.contact.phone ?? null;
     const wrongNumber = analysis.salesOutcome === "wrong_number";
@@ -640,8 +698,10 @@ export async function recordSalesCallOutcome(admin: AdminClient, input: SalesCal
     }
 
     const updated = await setStatus(admin, row.id, ["placed", "dialing"], {
-      status: reached || inVoicemail || analysis.doNotCall ? "completed" : "failed",
+      // Someone who booked a call back was reached, whatever Retell's verdict on the call.
+      status: reached || inVoicemail || analysis.doNotCall || requested ? "completed" : "failed",
       outcome: toJson({
+        ...(requested ? { requestedCallback: requested } : {}),
         reached,
         inVoicemail,
         salesOutcome: analysis.salesOutcome,
@@ -658,8 +718,11 @@ export async function recordSalesCallOutcome(admin: AdminClient, input: SalesCal
     // A redelivered webhook finds the row already closed: nothing more to do.
     if (!updated) return { notified: false, retryId: null };
 
+    // The call back they asked for. Never for "don't call me" or a wrong number.
+    const callback = requested && !analysis.doNotCall && !wrongNumber ? await scheduleRequestedCallback(admin, row, requested, nowMs) : null;
+
     let retryId: string | null = null;
-    if (!reached && !analysis.doNotCall && !wrongNumber && row.attempt < row.max_attempts && inputs) {
+    if (!callback && !requested && !reached && !analysis.doNotCall && !wrongNumber && row.attempt < row.max_attempts && inputs) {
       const runAtMs = nextCallableAt(nowMs + inputs.settings.retryMinutes * 60_000, inputs.timeZone, inputs.settings.anyTime);
       const next = await scheduleSalesCall(admin, {
         scope,
@@ -688,8 +751,9 @@ export async function recordSalesCallOutcome(admin: AdminClient, input: SalesCal
       reason: salesCallReason(row),
       // Someone spoke (they asked not to be called / it's not their number) even if Retell
       // judged the call unsuccessful.
-      reached: reached || analysis.doNotCall || wrongNumber,
+      reached: reached || analysis.doNotCall || wrongNumber || Boolean(callback),
       inVoicemail,
+      callbackWhen: callback && inputs ? spokenCallbackTime(Date.parse(callback.run_at), nowMs, inputs.timeZone) : null,
       analysis,
       summary: input.callSummary,
       durationMs: input.durationMs,

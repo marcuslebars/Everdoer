@@ -16,7 +16,7 @@
  */
 import { toneLine, voiceName, type AgentPersona } from "@/server/agent/profile";
 import { screenPromptLines } from "@/server/services/demo-sessions/screen-sections";
-import { NATURAL_SPEECH_LINES, openingLines, voicemailLines } from "@/server/services/retell/outbound-prompt";
+import { CALL_BACK_LINES, NATURAL_SPEECH_LINES, openingLines, voicemailLines } from "@/server/services/retell/outbound-prompt";
 
 /** The company whose web leads get the Everly demo call, or null when the feature is off. */
 export function everdoerCallbackCompanyId(env: Record<string, string | undefined> = process.env): string | null {
@@ -51,6 +51,8 @@ export interface EverdoerDemoCallContext {
    * sections of it (demo-sessions/screen.ts). Absent or false: the prompt says nothing of screens.
    */
   screen?: boolean;
+  /** This is the call back they asked for on an earlier call (reason customer_callback). */
+  callback?: boolean;
 }
 
 function quoted(text: string): string {
@@ -58,9 +60,10 @@ function quoted(text: string): string {
 }
 
 /** What she says once they've answered: who, why we're calling, that it's automated and may be recorded. PURE. */
-export function everdoerDemoOpeningLine(ctx: Pick<EverdoerDemoCallContext, "customerName" | "persona">): string {
+export function everdoerDemoOpeningLine(ctx: Pick<EverdoerDemoCallContext, "customerName" | "persona" | "callback">): string {
   const hello = ctx.customerName ? "Hey, it's" : "Hi there, it's";
-  return `${hello} ${voiceName(ctx.persona)}, the AI receptionist from Everdoer — you asked for a call on everdoer.com, so here I am! Just so you know, calls are recorded.`;
+  const why = ctx.callback ? "calling you back like you asked" : "you asked for a call on everdoer.com, so here I am";
+  return `${hello} ${voiceName(ctx.persona)}, the AI receptionist from Everdoer — ${why}! Just so you know, calls are recorded.`;
 }
 
 const INTRO = (me: string) =>
@@ -108,14 +111,16 @@ export function buildEverdoerDemoCallPrompt(ctx: EverdoerDemoCallContext): strin
   const me = voiceName(ctx.persona);
   const founder = EVERDOER_FOUNDER_NAME;
   const lines = [
-    `${INTRO(me)} This is a call YOU placed to ${name}, who runs a trades business. A moment ago they filled in the form on everdoer.com and ticked the box saying Everdoer may call them with an automated assistant.`,
-    ...(ctx.note ? [`What they wrote on the form: ${quoted(ctx.note)}.`] : []),
+    ctx.callback
+      ? `${INTRO(me)} This is a call YOU placed to ${name}, who runs a trades business. You spoke with them earlier, after they asked for a call on everdoer.com, and they asked you to call back at this time.`
+      : `${INTRO(me)} This is a call YOU placed to ${name}, who runs a trades business. A moment ago they filled in the form on everdoer.com and ticked the box saying Everdoer may call them with an automated assistant.`,
+    ...(ctx.note ? [ctx.callback ? `What the call back is about: ${quoted(ctx.note)}.` : `What they wrote on the form: ${quoted(ctx.note)}.`] : []),
     ...toneLines(ctx.persona),
     `${openingLines({ customerName: ctx.customerName, intro: everdoerDemoOpeningLine(ctx), keep: "keeping who you are, that you're an AI, and that calls are recorded" })} Then check they've got a couple of minutes. If they ask whether you're a real person, say plainly that you're an AI — that's the point of the call.`,
     "",
     ...NATURAL_SPEECH_LINES,
     "",
-    "If it's not a good time: ask when would be better, thank them, and end the call.",
+    ...CALL_BACK_LINES,
     "If they say they don't want calls, ask to be taken off the list, or are annoyed you called: apologise, tell them they won't get any more calls from us, and end the call politely. Don't try to change their mind.",
     "If you reached the wrong person: apologise and end the call.",
     "",

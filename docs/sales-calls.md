@@ -254,6 +254,38 @@ reached: no retry.
 
 **Voicemail.** A recorded greeting followed by a beep or silence is voicemail; anyone saying hello or talking back, even over the carrier's greeting, is a person, and the AI starts the call normally. On real voicemail it leaves two sentences at most: who's calling, from which business, and the number to call back on. It never says "we'll text you": nothing sends that text (the owner is asked "Want me to text them?" instead). It never repeats the owner's instructions or prices in the message. The same rule (`voicemailLines` in `outbound-prompt.ts`) is used for owner `call_customer` calls and Everdoer's own callback.
 
+## Call backs they ask for
+
+"Call me back Tuesday at three." On a sales call or Everly's demo call the assistant books it
+with its `schedule_callback` tool (`sales-calls/callback-request.ts`, route
+`/api/retell/functions/schedule-callback`):
+
+- **What she passes:** `in_minutes` ("in half an hour"), or `day` ("today", "tomorrow", a
+  weekday, or `YYYY-MM-DD`) with `time` (24-hour `HH:MM`; "3:30 pm" is also read), and an
+  optional `note`. The day and time are read in the business's time zone. A weekday is the next
+  one; a bare time that has gone by today means tomorrow. Bounds: at least 2 minutes from now, at
+  most 14 days ahead. Anything else comes back with why, so she asks again.
+- **Which call** is never hers to say: it is the queued call in Retell's trusted call metadata.
+- **During the call** the time is written on that call's row
+  (`sales_calls.outcome.requestedCallback`). Nothing is queued yet: a customer has one open call
+  at a time, and this one is still open. A second ask on the same call replaces the first.
+- **When the call ends** (`recordSalesCallOutcome`) a new row is queued for that time with
+  reason `customer_callback` (migration `20261230100000`), and the owner's result text says
+  "asked to be called back. I'll call them tomorrow at 9:00 am." No no-answer retry is added on
+  top. "Don't call me" or a wrong number on the same call cancels it. If Retell never sends a
+  result, the sweep that closes the stuck call still queues the call back.
+- **Dialling it:** every rule still applies (consent, do-not-call, the daily cap, minutes). It
+  is dropped if they rang the business themselves in the meantime. It is dialled at the time
+  they named even outside calling hours (`askedForThisTime`: first attempt only, within 10
+  minutes of the time); a retry after no answer waits for calling hours.
+- **How it opens:** "you're calling back like they asked", and the note they gave is what the
+  call is about.
+- A call back the assistant did not book with the tool is still only a note to the owner
+  (`sales_outcome: call_back_later`, `callback_time`).
+
+After deploying a change to the tool, run `job:retell-sales-agent -- --apply` so the live agent
+has it.
+
 ## Everdoer's own callback ("Have Everly call me now")
 
 everdoer.com has a form where a trades owner asks Everly to call them now. It is an ordinary
@@ -300,7 +332,7 @@ the Everdoer company; nothing needs a deploy. Keep them in step with everdoer.co
 ## Files
 
 `src/server/services/sales-calls/` (`settings.ts`, `compliance.ts`, `queue.ts`,
-`speed-to-lead.ts`, `owner-request.ts`, `app-request.ts`, `everdoer-callback.ts`, `everdoer-inbound.ts`, `everdoer-callback-setup.ts`
+`speed-to-lead.ts`, `callback-request.ts`, `owner-request.ts`, `app-request.ts`, `everdoer-callback.ts`, `everdoer-inbound.ts`, `everdoer-callback-setup.ts`
 + `jobs/everdoer-callback-setup.ts`), `retell/outbound-prompt.ts` (`buildSalesCallPrompt`),
 `voice/sales-agent.ts` + `jobs/retell-sales-agent.ts`, `voice.ts` (`sales` option),
 `retell/functions.ts` (outbound normalisation), `retell/lead-adapter.ts` (outcome routing),
