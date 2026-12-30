@@ -176,7 +176,7 @@ export interface SalesCallContext extends OutboundCallContext {
    * speed_to_lead: they enquired and ticked "you can call me"; owner_request: the owner asked;
    * quote_follow_up: their quote has sat unanswered (or the owner asked to follow it up).
    */
-  reason: "speed_to_lead" | "owner_request" | "quote_follow_up";
+  reason: "speed_to_lead" | "owner_request" | "quote_follow_up" | "customer_callback";
   /** quote_follow_up: the quote. */
   quote?: QuoteCallContext | null;
   /** What they asked about / what the owner wants covered (≤ 400 chars), or null. */
@@ -205,6 +205,15 @@ export function salesOpeningLine(ctx: Pick<SalesCallContext, "companyName" | "cu
   const hello = ctx.customerName ? `Hey, ${me}` : `Hi there, ${me}`;
   return `${hello}. Just so you know, calls are recorded.`;
 }
+
+/**
+ * "Call me back later": the sales agent books it with its schedule_callback tool
+ * (sales-calls/callback-request.ts). Used by the sales call and Everdoer's demo call. PURE text.
+ */
+export const CALL_BACK_LINES: readonly string[] = [
+  "If it's not a good time, or they ask you to call back later: ask what day and time suits them, then use schedule_callback with that day and time (or in_minutes for \"in half an hour\"). Say back the time it confirms, thank them, and end the call.",
+  "Only promise a call back that schedule_callback confirmed. If it can't book the time, ask for another; if it can't book at all, use message_owner and tell them a person will call them back.",
+];
 
 /**
  * How every outbound call should SOUND (sales, owner-instruction and Everdoer calls): a relaxed,
@@ -266,20 +275,22 @@ export function buildSalesCallPrompt(ctx: SalesCallContext): string {
   const quote = ctx.reason === "quote_follow_up" ? (ctx.quote ?? null) : null;
   const why = quote
     ? `${capitalize(ownerRef(ctx))} sent ${name} a quote ${quote.sentAgo}${quote.services ? ` for ${quote.services}` : ""} (${quote.total})${quote.approvedUnpaid ? ". They approved it but haven't paid the deposit yet" : quote.viewed ? ". They've opened it but haven't replied" : ". They haven't replied yet"}. You're calling to see if they have any questions and whether they'd like to go ahead. They said it was OK to call them.`
-    : ctx.reason === "speed_to_lead"
-      ? `${name} just enquired with ${ctx.companyName}${about ? ` about ${about}` : ""} and said it was OK to call them.`
+    : ctx.reason === "customer_callback"
+      ? `You spoke with ${name} earlier and they asked you to call back at this time${about ? `. It is about ${about}` : ""}.`
+      : ctx.reason === "speed_to_lead"
+        ? `${name} just enquired with ${ctx.companyName}${about ? ` about ${about}` : ""} and said it was OK to call them.`
       : instructions
         ? `${ownerAsker(ctx)} asked you to call ${name} and gave you instructions for the call (below).`
         : `${ownerAsker(ctx)} asked you to call ${name}${about ? ` about ${about}` : " to follow up on their enquiry"}.`;
   const lines = [
     `You are ${voiceName(ctx.persona)}, the AI phone assistant for ${ctx.companyName}. This is a call YOU placed to ${name}. ${why}`,
     ...(toneLine(ctx.persona) ? [toneLine(ctx.persona) as string] : []),
-    `${openingLines({ customerName: ctx.customerName, intro: salesOpeningLine(ctx), keep: "keeping your name, the business, and that calls are recorded" })} Then say why you're calling in a few casual words${ctx.reason === "speed_to_lead" ? " (they asked about it a moment ago)" : quote ? ` ("just following up on the quote ${ownerRef(ctx)} sent over")` : ""} and check it's an OK time. ${aiHonestyLine(ctx.companyName)}`,
+    `${openingLines({ customerName: ctx.customerName, intro: salesOpeningLine(ctx), keep: "keeping your name, the business, and that calls are recorded" })} Then say why you're calling in a few casual words${ctx.reason === "customer_callback" ? " (you're calling back like they asked)" : ctx.reason === "speed_to_lead" ? " (they asked about it a moment ago)" : quote ? ` ("just following up on the quote ${ownerRef(ctx)} sent over")` : ""} and check it's an OK time. ${aiHonestyLine(ctx.companyName)}`,
     ...ownerNameLines(ctx),
     "",
     ...NATURAL_SPEECH_LINES,
     "",
-    "If it's not a good time: ask when would be better, thank them, and end the call.",
+    ...CALL_BACK_LINES,
     "If they say they don't want calls, ask to be taken off the list, or are annoyed you called: apologise, tell them they won't get any more calls from us, and end the call politely. Don't try to change their mind.",
     "If you reached the wrong person: apologise and end the call.",
     "",
@@ -318,7 +329,7 @@ export function buildSalesCallPrompt(ctx: SalesCallContext): string {
     ...voicemailLines({
       hangUp: ctx.voicemail === "hang_up",
       who: `${voiceName(ctx.persona)} from ${ctx.companyName}`,
-      about: ctx.reason === "speed_to_lead" ? "returning their enquiry" : quote ? "following up on the quote we sent" : null,
+      about: ctx.reason === "customer_callback" ? "calling back as they asked" : ctx.reason === "speed_to_lead" ? "returning their enquiry" : quote ? "following up on the quote we sent" : null,
       callbackNumber: ctx.callbackNumber,
       keepOut: `Don't mention prices or details${instructions ? `, or anything from ${ownerPossessive(ctx)} instructions` : ""}.`,
     }),

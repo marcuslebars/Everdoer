@@ -162,6 +162,7 @@ export const SERVICE_ROLE_ALLOWLIST = [
   "src/server/services/retell/tools/run-phone-quote.ts",
   "src/server/services/reviews/click.ts",
   "src/server/services/reviews/send.ts",
+  "src/server/services/sales-calls/callback-request.ts",
   "src/server/services/scheduling/deposits.ts",
   "src/server/services/staff/customer-care/care-visit.ts",
   "src/server/services/staff/service-plans/prepaid.ts",

@@ -14,6 +14,7 @@
  */
 import { buildDemoScreenTools } from "@/server/services/demo-sessions/screen";
 import type { RetellClient } from "@/server/services/retell/provision";
+import { buildScheduleCallbackTool } from "@/server/services/sales-calls/callback-request";
 import { buildReceptionistTools } from "@/server/services/retell/receptionist-tools";
 import { isSpeechToSpeechModel, modelFields } from "@/server/services/voice/retell-models";
 
@@ -97,6 +98,8 @@ export function buildSalesAgentTools(input: SalesAgentConfigInput): Array<Record
     ...tools.map((t) =>
       t.name === "end_call" ? { ...t, description: "End the call politely once you've wrapped up, they asked not to be called, or it's a wrong number." } : t,
     ),
+    // "Call me back Tuesday at three" (sales-calls/callback-request.ts), on every company's calls.
+    buildScheduleCallbackTool(input),
     // Everdoer's own demo call-back only (docs/live-demo.md → "Everly and the page"). On every
     // other company's call no prompt mentions them, and the route answers that there is no page.
     ...buildDemoScreenTools(input),
